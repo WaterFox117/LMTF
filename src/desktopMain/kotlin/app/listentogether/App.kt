@@ -153,8 +153,19 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, onExit: 
                             }
                         }
                         if (app.page !is Page.Stage) {
-                            // 和页面内容的左右内边距对齐（主页 38dp），胶囊不再比卡片更靠外
-                            Box(Modifier.padding(start = contentStart + 38.dp, end = 56.dp, bottom = 16.dp, top = 10.dp)) {
+                            // 页面内容左右各留 30dp（HomePage / SearchPage 等）：卡片左缘在 contentStart+30，
+                            // 右缘距窗口右边 18+30。播放胶囊再各外扩 8dp，让「推荐歌单」卡片的边线落在胶囊
+                            // 内部一点点——看起来是胶囊包住内容，而不是被卡片边界卡住。
+                            val pagePadding = 30.dp
+                            val capsuleOverhang = 8.dp
+                            Box(
+                                Modifier.padding(
+                                    start = contentStart + pagePadding - capsuleOverhang,
+                                    end = 18.dp + pagePadding - capsuleOverhang,
+                                    bottom = 16.dp,
+                                    top = 10.dp,
+                                ),
+                            ) {
                                 PlayerBar(compact = compact)
                             }
                         }

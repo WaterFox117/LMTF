@@ -1,0 +1,108 @@
+# 进度与上下文（会话交接）
+
+> 目的：新会话不必翻聊天记录就能接上进度。这里只记「现状 / 为什么 / 下一步」，
+> 设计层面的硬规则在 [DESIGN.md](DESIGN.md)，分层与协议在 [ARCHITECTURE.md](ARCHITECTURE.md)。
+> 最近更新：2026-11-30，版本 1.4.0。
+
+## 一、现在长什么样
+
+Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，左侧 60dp 竖坞常驻，
+中间是页面内容，底部是悬浮的「播放胶囊」（舞台页除外）。主题三套：液态玻璃 / 深色 / 浅色，
+默认浅色，配置项在 `config.json` 的 `theme`。播放队列从右侧以 390dp 浮层滑出。
+
+页面：舞台（StagePage）、发现（HomePage）、搜索、一起听（PartyPage）、设置、歌单详情。
+导航状态在 `AppState.page`，`App.kt` 负责窗口级布局，页面只负责内容。
+
+## 二、最近完成（从新到旧）
+
+| 提交 | 内容 |
+|---|---|
+| `3f8a324` | 首页主卡恢复深色对比（视觉落点）；播放胶囊与内容对齐；坞随页面切换按内容中心 spring 滑移 |
+| `1fdea66` | 音量条改成连体自绘滑块，浅色下不再出现断头滑块 |
+| `86b887c` | 弹窗 / 输入框等浮层改用主题色，浅色下不再出现深色块（**只改了一部分**，见第五节） |
+| `7b06fcd` | 舞台播放控制三段式居中 + 音量 / 音质 / 队列工具行 |
+| `43b3a47` | 坞固定为窗口级悬浮；舞台封面按宽高双约束自适应 |
+| `6bc12f1` | 封面点击统一进入舞台页；歌词可点击跳转进度 |
+| `e06321d` | 亚克力真透明 + 圆角窗口 + 连体进度条 + 浅色默认 + 首页 hero 去渐变 |
+| `742715c` | 舞台页 + 竖坞 + 三主题 |
+| `8edbda1` | 设计规范 |
+
+本会话（2026-11-30 晚）在此基础上补了两处浅色主题细节：
+
+1. **播放队列浮层浅色化**（`ui/components/QueueDrawer.kt`）
+   - 浅色：面板改为不透明的 `surface → surfaceHigh` 竖向渐变，左侧 1dp `panelBorder` 分隔线，
+     遮罩从 33% 黑降到 20% 黑；
+   - 深色 / 玻璃：保持原来的深色渐变与 33% 遮罩，不回归。
+2. **播放胶囊比卡片再外扩 8dp**（`App.kt`）
+   - 页面内容左右内边距是 30dp，胶囊原本是 `contentStart + 38 / 56`，等于比「推荐歌单」卡片
+     两边各**缩进** 8dp；现在改成 `contentStart + 22 / 40`，即两边各**外扩** 8dp。
+
+验证截图（本机 175% 缩放、窗口 1200×740dp）：`build/screens/v4-home.png`、
+`build/screens/v7-queue-filled.png`（build/ 不入库，重装可能没有）。
+
+## 三、主题系统怎么工作
+
+- `ui/theme/Theme.kt`：`AppColors` 是一张 `mutableStateOf` 的全局颜色表，`apply(theme)` 一次性
+  写入整套值；因为字段可观察，切主题时所有界面自动重组，不需要重启。
+- 文字只用 `text / textDim / textFaint`；浮层用 `surface / surfaceHigh`；功能层（坞、胶囊）
+  用 `panelFill / panelBorder`；悬停叠色用 `hover / selected`。
+- **不要硬编码颜色**。例外只有两类：
+  1. 首页主卡 `HeroCard` 有意保持深色（`Color(0xFF1E1226)`），无论主题，作为一屏的视觉落点；
+  2. 封面遮罩、唱片、logo 这类装饰性深色。
+- 玻璃只允许用在功能层（坞、播放胶囊、悬浮面板），列表和正文保持实底，理由见 DESIGN.md。
+- `ListenTheme` 同步 Material3 的 `lightColorScheme / darkColorScheme`，下拉菜单、输入框等
+  Material 组件跟着主题走。
+
+## 四、布局关键数字
+
+| 位置 | 值 |
+|---|---|
+| 窗口 | 无边框、`transparent`、根容器圆角 14dp；浅 0x8CFFFFFF / 玻璃 0x590B0912 亚克力 |
+| 标题栏 | 44dp |
+| 内容行 | `padding(start = contentStart, end = 18.dp)`；窗口 < 940dp 时 `contentStart = 86dp`，否则 96dp |
+| 页面内边距 | 首页 / 搜索 / 设置 / 一起听 / 歌单都是水平 30dp；舞台 34dp |
+| 播放胶囊 | 高 88dp、圆角 28dp、内边距 18dp；水平 = `contentStart + 30 - 8` 到 `18 + 30 - 8`，即比卡片两边各宽 8dp；底部 16dp |
+| 竖坞 | 宽 60dp、圆角 30dp、内边距 10dp，左 16dp 垂直居中；非舞台页整体上移 53dp（spring） |
+| 队列浮层 | 宽 390dp、内边距 18dp；浅色 surface 渐变 + 左 1dp 描边；遮罩浅 20% / 深 33% |
+| 字体 | 实际字号在 `AppTypography`（44/30/24/18/15/14/13/11）；DESIGN.md 里的 5 档是目标规范 |
+
+## 五、已知问题 / 下一步
+
+按优先级：
+
+1. **登录浮层在浅色下几乎不可读**：`LoginOverlay` 面板仍是硬编码深色渐变
+   （`0xFF211A2E → 0xFF100C18`），而文字用 `AppColors.text`，浅色主题下是深色字叠深色底。
+   同一文件里的输入框还用 `Color.White.copy(alpha = …)` 做底，在浅色面板上会消失。
+   处理方式与本次队列浮层一致：浅色用 `surface / surfaceHigh` + `panelBorder`，深色保留原渐变。
+2. **GhostPill 在浅色下没有底**：它是 5% 白底 + 10% 白描边，浅色页面上几乎只剩文字。
+   建议改成 `AppColors.hover` + `AppColors.border`（深色下观感变化很小），需要统一回归一次。
+3. 队列行没有 hover 态（选中态有），鼠标扫过时反馈偏弱。
+4. 队列浮层打开时会盖住窗口右上角的最小化 / 最大化 / 关闭按钮，属既有行为，暂未处理。
+5. 编译期还有一批 `Icons.Rounded.*` / `LocalClipboardManager` 的弃用警告，不影响构建。
+
+## 六、构建与验证
+
+本机环境：JDK 21（Zulu 21.0.3）、Gradle 8.14.3 在 `tools/` 下、依赖缓存在**工程内**的
+`.gradle-home/`。**必须带 `-g .gradle-home`**，否则会去 `~/.gradle` 找缓存，离线构建会失败。
+
+```powershell
+# 只打可执行 jar
+.\gradlew.bat --offline -g .gradle-home packageUberJarForCurrentOS
+
+# 打带运行时的应用目录（验证 UI 用这个）
+.\gradlew.bat --offline -g .gradle-home createDistributable
+# 产物：build\compose\binaries\main\app\ListenTogether\ListenTogether.exe
+```
+
+**验证 UI 的坑**：不要用 `java -jar` 跑 jar。Zulu 的 `java.exe` 不是 DPI-aware，在 175%
+缩放下窗口只渲染左上 1200×740 物理像素，其余是亚克力，会让人误以为布局坏了。
+必须跑 `createDistributable` 出来的 `ListenTogether.exe`（自带 JBR，缩放正常）。
+
+截图可以先 `python build/screens/shot.py shot out.png`（DPI-aware + Pillow，见 build/screens/），
+点击用 `python build/screens/shot.py click <窗口内x> <窗口内y>`。注意这些脚本在 `build/` 下，
+`build/` 不入库，下一次会话可能需要重写。
+
+发布目录 `dist/`（不入库）：`ListenTogether-windows-x64-1.4.0.jar`、解压后的
+`ListenTogether-windows-x64-1.4.0/`、同名 zip 和 `SHA256SUMS.txt`。更新时复制 jar 与
+`createDistributable` 的 `app/` + `ListenTogether.exe`，重新压缩（zip 根目录是
+`ListenTogether-windows-x64/`），再刷新两个 SHA256。

@@ -43,71 +43,91 @@ import app.listentogether.ui.theme.AppColors
 fun QueueDrawer() {
     val app = LocalApp.current
     val state by app.player.state.collectAsState()
+    // 浅色主题下队列面板是 L4 浮层：不透明 surface + 1dp 描边，不能沿用深色玻璃，
+    // 否则整块深色会压在浅色内容上，像一块没跟着换主题的补丁。
+    val light = AppColors.isLight
+    val panelFill = if (light) {
+        Brush.verticalGradient(listOf(AppColors.surface, AppColors.surfaceHigh))
+    } else {
+        Brush.verticalGradient(listOf(Color(0xFA15111F), Color(0xFC0C0A13)))
+    }
     Row(Modifier.fillMaxSize()) {
         Box(
             Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .background(Color(0x55000000))
+                .background(if (light) Color(0x33000000) else Color(0x55000000))
                 .clickable { app.queueOpen = false },
         )
-        Column(
+        Box(
             Modifier
                 .width(390.dp)
                 .fillMaxHeight()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xFA15111F), Color(0xFC0C0A13)),
-                    ),
-                )
-                .padding(18.dp),
+                .background(panelFill),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.QueueMusic, null, tint = AppColors.accent, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(9.dp))
-                Text("播放队列", color = AppColors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.width(8.dp))
-                Text("${state.queue.size} 首", color = AppColors.textFaint, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                if (state.queue.isNotEmpty()) {
-                    Text(
-                        "清空",
-                        color = AppColors.textDim,
-                        fontSize = 11.sp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { app.player.clearQueue() }
-                            .padding(6.dp),
-                    )
-                }
+            if (light) {
+                // 只画左侧 1dp 描边：面板贴着窗口右边，其余三边是窗口边缘。
                 Box(
                     Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(AppColors.hover)
-                        .clickable { app.queueOpen = false },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("×", color = AppColors.textDim, fontSize = 16.sp)
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            if (state.queue.isEmpty()) {
-                EmptyState(
-                    "队列是空的",
-                    "在歌单或搜索里点一首歌开始",
-                    Modifier.fillMaxSize(),
-                    icon = Icons.Rounded.QueueMusic,
+                        .align(Alignment.CenterStart)
+                        .width(1.dp)
+                        .fillMaxHeight()
+                        .background(AppColors.panelBorder),
                 )
-            } else {
-                LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    itemsIndexed(state.queue, key = { _, t -> t.key }) { index, track ->
-                        QueueRow(
-                            track = track,
-                            index = index,
-                            isCurrent = state.current?.key == track.key,
-                            onClick = { app.player.playAt(index) },
-                            onRemove = { app.player.removeFromQueue(index) },
+            }
+            Column(Modifier.fillMaxSize().padding(18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.QueueMusic, null, tint = AppColors.accent, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(9.dp))
+                    Text("播放队列", color = AppColors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "${state.queue.size} 首",
+                        color = AppColors.textFaint,
+                        fontSize = 11.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (state.queue.isNotEmpty()) {
+                        Text(
+                            "清空",
+                            color = AppColors.textDim,
+                            fontSize = 11.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { app.player.clearQueue() }
+                                .padding(6.dp),
                         )
+                    }
+                    Box(
+                        Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(AppColors.hover)
+                            .clickable { app.queueOpen = false },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("×", color = AppColors.textDim, fontSize = 16.sp)
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                if (state.queue.isEmpty()) {
+                    EmptyState(
+                        "队列是空的",
+                        "在歌单或搜索里点一首歌开始",
+                        Modifier.fillMaxSize(),
+                        icon = Icons.Rounded.QueueMusic,
+                    )
+                } else {
+                    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        itemsIndexed(state.queue, key = { _, t -> t.key }) { index, track ->
+                            QueueRow(
+                                track = track,
+                                index = index,
+                                isCurrent = state.current?.key == track.key,
+                                onClick = { app.player.playAt(index) },
+                                onRemove = { app.player.removeFromQueue(index) },
+                            )
+                        }
                     }
                 }
             }
