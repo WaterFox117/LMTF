@@ -1,4 +1,4 @@
-# LMTF · 一起听（Listen to Music Together, Fox）
+# LMTF · 一起听（Listen to Music Together Fox）
 
 > 一款 Windows / Linux 桌面音乐播放器：在同一个界面里搜索网易云音乐和 QQ 音乐，歌词、封面、歌单俱全，还能创建房间和朋友“一起听”。
 >
