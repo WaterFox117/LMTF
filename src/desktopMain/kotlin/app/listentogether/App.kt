@@ -121,6 +121,8 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, onExit: 
             BoxWithConstraints(Modifier.fillMaxSize().background(Color.Transparent)) {
                 val compact = maxWidth < 980.dp
                 val sidebarWidth = if (compact) 198.dp else 228.dp
+                // 窄窗口时收紧左侧留白，保证 1366×768、125%/150% 缩放下也不挤
+                val contentStart = if (maxWidth < 940.dp) 86.dp else 96.dp
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -130,11 +132,12 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, onExit: 
                     Backdrop(cover)
                     Column(Modifier.fillMaxSize()) {
                         TitleBar(window, windowState, onExit, sidebarWidth)
-                        Row(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 18.dp)) {
-                            Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
-                                Dock()
-                            }
-                            Spacer(Modifier.width(18.dp))
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .padding(start = contentStart, end = 18.dp),
+                        ) {
                             Box(Modifier.weight(1f).fillMaxHeight()) {
                                 Crossfade(app.page, label = "page") { page ->
                                     when (page) {
@@ -149,11 +152,13 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, onExit: 
                             }
                         }
                         if (app.page !is Page.Stage) {
-                            Box(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp, top = 4.dp)) {
+                            Box(Modifier.padding(start = contentStart, end = 18.dp, bottom = 14.dp, top = 4.dp)) {
                                 PlayerBar(compact = compact)
                             }
                         }
                     }
+                    // 坞固定在窗口左侧垂直居中：有没有底部播放条都不会移动，视觉锚点始终一致。
+                    Dock(Modifier.align(Alignment.CenterStart).padding(start = 16.dp))
 
                     AnimatedVisibility(
                         visible = app.queueOpen,

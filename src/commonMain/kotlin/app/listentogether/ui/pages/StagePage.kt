@@ -74,14 +74,20 @@ fun StagePage() {
 
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 34.dp, vertical = 20.dp)) {
         val stageWidth = maxWidth
+        val stageHeight = maxHeight
         val wide = stageWidth > 860.dp
+        // 封面同时受宽度和高度约束：4K 下不会无限放大，1366×768 下也不会把控制挤到屏幕外
+        val coverSize = minOf(
+            stageWidth * (if (wide) 0.42f else 0.5f),
+            stageHeight - 190.dp,
+        ).coerceAtLeast(180.dp)
         if (track == null) {
             EmptyStage()
             return@BoxWithConstraints
         }
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             // 左：封面 + 进度 + 控制
-            Column(Modifier.width(if (wide) stageWidth * 0.42f else stageWidth * 0.5f)) {
+            Column(Modifier.width(coverSize)) {
                 Box(
                     Modifier
                         .fillMaxWidth()
