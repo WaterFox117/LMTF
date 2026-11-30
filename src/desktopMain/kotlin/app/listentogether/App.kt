@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -152,13 +153,27 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, onExit: 
                             }
                         }
                         if (app.page !is Page.Stage) {
-                            Box(Modifier.padding(start = contentStart, end = 18.dp, bottom = 14.dp, top = 4.dp)) {
+                            // 和页面内容的左右内边距对齐（主页 38dp），胶囊不再比卡片更靠外
+                            Box(Modifier.padding(start = contentStart + 38.dp, end = 56.dp, bottom = 16.dp, top = 10.dp)) {
                                 PlayerBar(compact = compact)
                             }
                         }
                     }
-                    // 坞固定在窗口左侧垂直居中：有没有底部播放条都不会移动，视觉锚点始终一致。
-                    Dock(Modifier.align(Alignment.CenterStart).padding(start = 16.dp))
+                    // 坞的对齐基准是“内容区中心”（不含底部播放条），和旧版一致；
+                    // 切到/切离舞台页时用 spring 平滑滑过去，而不是瞬移。                    val dockLift by androidx.compose.animation.core.animateDpAsState(
+                        targetValue = if (app.page !is Page.Stage) 53.dp else 0.dp,
+                        animationSpec = androidx.compose.animation.core.spring(
+                            dampingRatio = 0.85f,
+                            stiffness = 380f,
+                        ),
+                        label = "dockLift",
+                    )
+                    Dock(
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = 16.dp)
+                            .offset(y = -dockLift),
+                    )
 
                     AnimatedVisibility(
                         visible = app.queueOpen,

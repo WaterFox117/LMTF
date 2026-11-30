@@ -161,23 +161,41 @@ private fun HeroCard(playlist: Playlist?, showVinyl: Boolean = true) {
     val cover by produceState<ImageBitmap?>(initialValue = null, playlist?.coverUrl) {
         value = playlist?.coverUrl?.takeIf { it.isNotBlank() }?.let { runCatching { loader.load(it) }.getOrNull() }
     }
+    // 无论浅色还是深色主题，这张主卡都保持深色：和周围浅色界面形成对比，成为视觉落点。
     Box(
         Modifier
             .fillMaxWidth()
             .height(210.dp)
-            .shadow(18.dp, RoundedCornerShape(28.dp), clip = false, ambientColor = AppColors.panelShadow, spotColor = AppColors.panelShadow)
             .clip(RoundedCornerShape(28.dp))
-            .background(AppColors.panelFill)
-            .border(1.dp, AppColors.panelBorder, RoundedCornerShape(28.dp)),
+            .background(Color(0xFF1E1226)),
     ) {
+        val image = cover
+        if (image != null) {
+            Image(
+                bitmap = image,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                alpha = 0.32f,
+            )
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color(0xEE241022), Color(0xAA201135), Color(0x55101020)),
+                    ),
+                ),
+        )
         Row(
-            Modifier.fillMaxSize().padding(horizontal = 38.dp, vertical = 30.dp),
+            Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 28.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
                     "今晚，听点什么？",
-                    color = AppColors.text,
+                    color = Color.White,
                     fontSize = 34.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.8).sp,
@@ -185,30 +203,70 @@ private fun HeroCard(playlist: Playlist?, showVinyl: Boolean = true) {
                 Spacer(Modifier.height(10.dp))
                 Text(
                     "从网易云和 QQ 音乐里挑一首，或者和朋友同步到同一秒。",
-                    color = AppColors.textDim,
+                    color = Color.White.copy(alpha = 0.72f),
                     fontSize = 13.sp,
                 )
                 Spacer(Modifier.height(24.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PrimaryPill(
-                        "随便听听",
-                        { app.surpriseMe() },
-                        icon = Icons.Rounded.PlayArrow,
-                    )
-                    GhostPill("搜索歌曲", { app.page = Page.Search }, icon = Icons.Rounded.Search)
+                    PrimaryPill("随便听听", { app.surpriseMe() }, icon = Icons.Rounded.PlayArrow)
+                    DarkGhostPill("搜索歌曲", { app.page = Page.Search }, icon = Icons.Rounded.Search)
                 }
             }
-            if (showVinyl) {
-                Box(
-                    Modifier
-                        .size(148.dp)
-                        .shadow(22.dp, RoundedCornerShape(24.dp), clip = false, ambientColor = Color.Black.copy(alpha = 0.45f), spotColor = Color.Black.copy(alpha = 0.3f))
-                        .clip(RoundedCornerShape(24.dp)),
-                ) {
-                    CoverArt(playlist?.coverUrl.orEmpty(), Modifier.fillMaxSize(), corner = 24.dp)
-                }
+            if (showVinyl) Vinyl(cover)
+        }
+    }
+}
+
+@Composable
+private fun DarkGhostPill(text: String, onClick: () -> Unit, icon: androidx.compose.ui.graphics.vector.ImageVector? = null) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color.White.copy(alpha = 0.12f))
+            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(7.dp))
+        }
+        Text(text, color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun Vinyl(cover: ImageBitmap?) {
+    Box(Modifier.size(158.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(158.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF0E0A14)),
+        )
+        Box(
+            Modifier
+                .size(132.dp)
+                .clip(CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.06f), CircleShape),
+        )
+        if (cover != null) {
+            Image(
+                bitmap = cover,
+                contentDescription = null,
+                modifier = Modifier.size(82.dp).clip(CircleShape),
+                contentScale = ContentScale.Crop,
+            )
+        } else {
+            Box(
+                Modifier.size(82.dp).clip(CircleShape).background(AppColors.accent),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.PlayArrow, null, tint = Color(0xFF23101A), modifier = Modifier.size(28.dp))
             }
         }
+        Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF07060A)))
     }
 }
 @Composable
