@@ -261,7 +261,7 @@ fun PlayerBar(modifier: Modifier = Modifier, compact: Boolean = false) {
                 }
                 Spacer(Modifier.width(6.dp))
                 if (track != null) {
-                    QualityChip(app, state)
+                    QualitySelector(app, state)
                     Spacer(Modifier.width(8.dp))
                 }
                 PlayerIcon(Icons.Rounded.QueueMusic, size = 18.dp) { app.queueOpen = !app.queueOpen }
@@ -288,56 +288,4 @@ private fun PlayerIcon(
     }
 }
 
-/** 音量右侧的音质按钮：点开列出当前歌曲实际可用的档位，切换只影响这一首。 */
-@Composable
-private fun QualityChip(app: AppState, state: PlayerState) {
-    var open by remember { mutableStateOf(false) }
-    val current = state.qualityOptions.firstOrNull { it.key == state.quality }
-    val label = current?.label?.substringBefore(' ') ?: when (state.quality) {
-        "standard" -> "标准"
-        "higher" -> "较高"
-        else -> "极高"
-    }
-    Box {
-        Row(
-            Modifier
-                .clip(RoundedCornerShape(50))
-                .background(AppColors.accent.copy(alpha = 0.14f))
-                .clickable { open = true }
-                .padding(horizontal = 8.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                Icons.Rounded.GraphicEq,
-                contentDescription = "音质",
-                tint = AppColors.accentSoft,
-                modifier = Modifier.size(12.dp),
-            )
-            Spacer(Modifier.width(3.dp))
-            Text(label, color = AppColors.accentSoft, fontSize = 10.sp)
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            if (state.qualityOptions.isEmpty()) {
-                DropdownMenuItem(
-                    text = { Text("正在探测可用的音质…", color = AppColors.textDim, fontSize = 12.sp) },
-                    onClick = { open = false },
-                )
-            }
-            state.qualityOptions.sortedByDescending { it.br }.forEach { option ->
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            option.label + if (option.key == state.quality) "   ✓" else "",
-                            color = AppColors.text,
-                            fontSize = 12.sp,
-                        )
-                    },
-                    onClick = {
-                        open = false
-                        app.player.switchQuality(option.key)
-                    },
-                )
-            }
-        }
-    }
-}
+

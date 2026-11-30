@@ -25,11 +25,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.VolumeDown
+import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -37,7 +41,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +58,7 @@ import app.listentogether.core.RepeatMode
 import app.listentogether.core.formatDuration
 import app.listentogether.ui.LocalApp
 import app.listentogether.ui.components.CoverArt
+import app.listentogether.ui.components.QualitySelector
 import app.listentogether.ui.components.SeekBar
 import app.listentogether.ui.theme.AppColors
 
@@ -108,21 +115,55 @@ fun StagePage() {
                     )
                     Text(formatDuration(state.durationMs), color = AppColors.textFaint, fontSize = 10.sp, modifier = Modifier.width(38.dp))
                 }
-                Spacer(Modifier.height(14.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.height(18.dp))
+                // 三段式排布：左右两个次要操作贴边，播放/切歌严格居中，和进度条同宽
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     CircleIcon(Icons.Rounded.Shuffle, 17.dp, tint = if (state.shuffle) AppColors.accent else AppColors.textFaint) { app.player.toggleShuffle() }
-                    Spacer(Modifier.width(14.dp))
-                    CircleIcon(Icons.Rounded.SkipPrevious, 22.dp) { app.player.previous() }
-                    Spacer(Modifier.width(14.dp))
-                    PlayOrb(state.buffering && !state.playing, state.playing) { app.player.toggle() }
-                    Spacer(Modifier.width(14.dp))
-                    CircleIcon(Icons.Rounded.SkipNext, 22.dp) { app.player.next() }
-                    Spacer(Modifier.width(14.dp))
+                    Spacer(Modifier.weight(1f))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    ) {
+                        CircleIcon(Icons.Rounded.SkipPrevious, 22.dp) { app.player.previous() }
+                        PlayOrb(state.buffering && !state.playing, state.playing) { app.player.toggle() }
+                        CircleIcon(Icons.Rounded.SkipNext, 22.dp) { app.player.next() }
+                    }
+                    Spacer(Modifier.weight(1f))
                     CircleIcon(
                         if (state.repeat == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                         17.dp,
                         tint = if (state.repeat != RepeatMode.OFF) AppColors.accent else AppColors.textFaint,
                     ) { app.player.cycleRepeat() }
+                }
+                Spacer(Modifier.height(16.dp))
+                // 工具行：音量、音质、队列。视觉重量低于主控制，作为“底座”
+                var lastVolume by remember { androidx.compose.runtime.mutableFloatStateOf(0.8f) }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    val volIcon = when {
+                        state.volume <= 0.01f -> Icons.Rounded.VolumeOff
+                        state.volume < 0.45f -> Icons.Rounded.VolumeDown
+                        else -> Icons.Rounded.VolumeUp
+                    }
+                    CircleIcon(volIcon, 17.dp) {
+                        if (state.volume > 0.01f) {
+                            lastVolume = state.volume
+                            app.setVolume(0f)
+                        } else {
+                            app.setVolume(if (lastVolume > 0.01f) lastVolume else 0.7f)
+                        }
+                    }
+                    if (coverSize > 250.dp) {
+                        Spacer(Modifier.width(4.dp))
+                        SeekBar(
+                            progress = state.volume,
+                            onSeek = { app.setVolume(it) },
+                            modifier = Modifier.width(104.dp),
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    QualitySelector(app, state)
+                    Spacer(Modifier.width(10.dp))
+                    CircleIcon(Icons.Rounded.QueueMusic, 18.dp) { app.queueOpen = !app.queueOpen }
                 }
             }
 

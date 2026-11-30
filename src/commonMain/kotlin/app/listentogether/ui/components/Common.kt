@@ -38,10 +38,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -77,8 +80,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.listentogether.core.AppState
 import app.listentogether.core.MusicSource
 import app.listentogether.core.ToastKind
+import app.listentogether.core.PlayerState
 import app.listentogether.core.Track
 import app.listentogether.core.formatDuration
 import app.listentogether.ui.LocalApp
@@ -596,3 +601,57 @@ fun TagChip(text: String, selected: Boolean = false, onClick: () -> Unit) {
 
 fun sourceColor(source: MusicSource): Color =
     if (source == MusicSource.NETEASE) Color(0xFFFF5C7A) else Color(0xFF39C5BB)
+
+/** 音量右侧的音质按钮：点开列出当前歌曲实际可用的档位，切换只影响这一首。 */
+@Composable
+fun QualitySelector(app: AppState, state: PlayerState) {
+    var open by remember { mutableStateOf(false) }
+    val current = state.qualityOptions.firstOrNull { it.key == state.quality }
+    val label = current?.label?.substringBefore(' ') ?: when (state.quality) {
+        "standard" -> "标准"
+        "higher" -> "较高"
+        else -> "极高"
+    }
+    Box {
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(50))
+                .background(AppColors.accent.copy(alpha = 0.14f))
+                .clickable { open = true }
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Rounded.GraphicEq,
+                contentDescription = "音质",
+                tint = AppColors.accentSoft,
+                modifier = Modifier.size(12.dp),
+            )
+            Spacer(Modifier.width(3.dp))
+            Text(label, color = AppColors.accentSoft, fontSize = 10.sp)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (state.qualityOptions.isEmpty()) {
+                DropdownMenuItem(
+                    text = { Text("正在探测可用的音质…", color = AppColors.textDim, fontSize = 12.sp) },
+                    onClick = { open = false },
+                )
+            }
+            state.qualityOptions.sortedByDescending { it.br }.forEach { option ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            option.label + if (option.key == state.quality) "   ✓" else "",
+                            color = AppColors.text,
+                            fontSize = 12.sp,
+                        )
+                    },
+                    onClick = {
+                        open = false
+                        app.player.switchQuality(option.key)
+                    },
+                )
+            }
+        }
+    }
+}
