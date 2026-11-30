@@ -156,13 +156,6 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, onExit: 
                     }
 
                     AnimatedVisibility(
-                        visible = app.nowPlayingOpen,
-                        enter = slideInVertically(initialOffsetY = { it / 3 }) + fadeIn(),
-                        exit = slideOutVertically(targetOffsetY = { it / 3 }) + fadeOut(),
-                    ) {
-                        NowPlayingOverlay()
-                    }
-                    AnimatedVisibility(
                         visible = app.queueOpen,
                         enter = fadeIn(),
                         exit = fadeOut(),

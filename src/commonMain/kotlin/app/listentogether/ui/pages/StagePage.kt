@@ -162,6 +162,11 @@ fun StagePage() {
                                 fontSize = if (isActive) 20.sp else 16.sp,
                                 fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
                                 lineHeight = if (isActive) 28.sp else 24.sp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { app.player.seekTo(line.timeMs) }
+                                    .padding(vertical = 2.dp),
                             )
                         }
                         item { Spacer(Modifier.height(40.dp)) }

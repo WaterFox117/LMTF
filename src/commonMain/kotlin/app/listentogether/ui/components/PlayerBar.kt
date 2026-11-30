@@ -94,7 +94,7 @@ fun PlayerBar(modifier: Modifier = Modifier, compact: Boolean = false) {
                     Modifier
                         .size(56.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable(enabled = track != null) { app.nowPlayingOpen = true },
+                        .clickable(enabled = track != null) { app.page = Page.Stage },
                 ) {
                     CoverArt(track?.coverUrl.orEmpty(), Modifier.size(56.dp), corner = 14.dp)
                 }

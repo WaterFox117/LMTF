@@ -509,7 +509,7 @@ private fun Room(app: AppState, party: PartyUiState) {
                             )
                         }
                         if (snapshot?.track != null) {
-                            GhostPill("打开播放页", { app.nowPlayingOpen = true })
+                            GhostPill("打开播放页", { app.page = Page.Stage })
                         }
                     }
                 }
