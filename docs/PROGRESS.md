@@ -2,7 +2,7 @@
 
 > 目的：新会话不必翻聊天记录就能接上进度。这里只记「现状 / 为什么 / 下一步」，
 > 设计层面的硬规则在 [DESIGN.md](DESIGN.md)，分层与协议在 [ARCHITECTURE.md](ARCHITECTURE.md)。
-> 最近更新：2026-11-30，版本 1.4.0。
+> 最近更新：2026-12-01，版本 1.5.0。
 
 ## 一、现在长什么样
 
@@ -27,7 +27,7 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
 | `742715c` | 舞台页 + 竖坞 + 三主题 |
 | `8edbda1` | 设计规范 |
 
-本会话（2026-11-30 晚）在此基础上补了两处浅色主题细节：
+本会话（2026-11-30 深夜至 12-01 凌晨）在此基础上补了：
 
 1. **播放队列浮层浅色化**（`ui/components/QueueDrawer.kt`）
    - 浅色：面板改为不透明的 `surface → surfaceHigh` 竖向渐变，左侧 1dp `panelBorder` 分隔线，
@@ -62,6 +62,11 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
    - 歌曲行点击改成 `playTrack(track)`（内部 queue = 单曲）；
    - 「播放全部 / 随机播放」仍然带整张歌单，行尾的“+”仍然只往现有队列追加一首；
    - 云房间的 PLAY_TRACK 请求因此通常不再带 `tracks`，只有“播放全部”才带。
+7. **Firebase 规则 v2 + 版本 1.5.0**
+   - `docs/firebase-rules.json`：统一为规则版本 2（接管 400000ms、`queue`/`tracks` 400000 字符），
+     与设置页「复制规则」内容完全一致；新增 [FIREBASE_RULES.md](FIREBASE_RULES.md) 说明部署与安全边界。
+   - README 的 Firebase 章节改为引用规则文件，并补了匿名登录、relay 和 1.5.0 同步协议的说明。
+   - 版本号 1.4.0 → 1.5.0（`build.gradle.kts`、README、本文档）。
 
 验证截图（本机 175% 缩放、窗口 1200×740dp）：`build/screens/v4-home.png`、
 `build/screens/v7-queue-filled.png`、`build/screens/stage-after3.png`、
@@ -138,7 +143,7 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
 点击用 `python build/screens/shot.py click <窗口内x> <窗口内y>`。注意这些脚本在 `build/` 下，
 `build/` 不入库，下一次会话可能需要重写。
 
-发布目录 `dist/`（不入库）：`ListenTogether-windows-x64-1.4.0.jar`、解压后的
-`ListenTogether-windows-x64-1.4.0/`、同名 zip 和 `SHA256SUMS.txt`。更新时复制 jar 与
+发布目录 `dist/`（不入库）：`ListenTogether-windows-x64-1.5.0.jar`、解压后的
+`ListenTogether-windows-x64-1.5.0/`、同名 zip 和 `SHA256SUMS.txt`。更新时复制 jar 与
 `createDistributable` 的 `app/` + `ListenTogether.exe`，重新压缩（zip 根目录是
 `ListenTogether-windows-x64/`），再刷新两个 SHA256。

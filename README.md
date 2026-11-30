@@ -88,8 +88,8 @@ gradlew.bat run
 
 仓库里的 `dist/` 已经包含构建好的 Windows x64 便携版：
 
-- `dist/ListenTogether-windows-x64/ListenTogether.exe`（整个文件夹，或直接下载 `dist/ListenTogether-windows-x64-1.4.0.zip`）
-- `dist/ListenTogether-windows-x64-1.4.0.jar`（需要系统 JDK 21 才能直接 `java -jar` 运行）
+- `dist/ListenTogether-windows-x64/ListenTogether.exe`（整个文件夹，或直接下载 `dist/ListenTogether-windows-x64-1.5.0.zip`）
+- `dist/ListenTogether-windows-x64-1.5.0.jar`（需要系统 JDK 21 才能直接 `java -jar` 运行）
 
 整个 `ListenTogether-windows-x64` 文件夹可以拷贝到其他 Windows 电脑直接运行，不需要安装 JDK。
 
@@ -184,90 +184,24 @@ Cookie 只保存在本机配置目录，不会上传，也不会在“一起听�
 3. 在播放器“设置 → Firebase 云房间”填入 Database URL，保存。
 4. 在“一起听”页面切到 **Firebase 云端**，创建 / 加入 6 位口令房间。
 
-有两种连接方式：
+连接方式推荐用**匿名登录**：
 
-- **公开规则（最简单，国内网络可用）**：API Key 留空，Realtime Database 规则设为允许读写 `rooms` 和 `clock`。房间码相当于密码。
+1. **Authentication → Sign-in method → Anonymous → 启用**；
+2. 把 **项目设置 → 常规 → Web API Key** 填到应用设置里；
+3. 把 [docs/firebase-rules.json](docs/firebase-rules.json) 的完整内容粘贴到 **Realtime Database → 规则** 并发布（规则版本 2，对应应用 1.5.0；应用「设置 → Firebase 云房间 → 复制规则」给的是同一份）。
 
-```json
-{
-  "rules": {
-    "rooms": {
-      "$code": {
-        ".read": "auth != null",
-        ".write": "auth != null && (!data.exists() || data.child('host').val() === auth.uid || data.child('members').child(data.child('host').val()).child('lastSeen').val() < now - 600000)",
-        ".validate": "$code.length <= 16 && newData.hasChildren(['host']) && (newData.child('host').val() === auth.uid || newData.child('host').val() === data.child('host').val())",
-        "host": { ".validate": "newData.isString() && newData.val().length <= 128" },
-        "hostName": { ".validate": "newData.isString() && newData.val().length <= 64" },
-        "protocol": { ".validate": "newData.isNumber()" },
-        "memberControl": { ".validate": "newData.isBoolean()" },
-        "createdAt": { ".validate": "newData.isNumber()" },
-        "members": {
-          "$uid": {
-            ".write": "auth != null && auth.uid === $uid && root.child('rooms').child($code).exists()",
-            ".validate": "$uid.length <= 128 && newData.hasChildren(['lastSeen'])",
-            "name": { ".validate": "newData.isString() && newData.val().length <= 64" },
-            "failedTrack": { ".validate": "newData.isString() && newData.val().length <= 256" },
-            "lastSeen": { ".validate": "newData.isNumber()" },
-            "$other": { ".validate": false }
-          }
-        },
-        "state": {
-          "trackId": { ".validate": "newData.isNumber()" },
-          "source": { ".validate": "newData.isString() && newData.val().length <= 16" },
-          "nativeId": { ".validate": "newData.isString() && newData.val().length <= 64" },
-          "mediaId": { ".validate": "newData.isString() && newData.val().length <= 64" },
-          "albumId": { ".validate": "newData.isString() && newData.val().length <= 64" },
-          "name": { ".validate": "newData.isString() && newData.val().length <= 1024" },
-          "artists": { ".validate": "newData.isString() && newData.val().length <= 2048" },
-          "cover": { ".validate": "newData.isString() && newData.val().length <= 4096" },
-          "duration": { ".validate": "newData.isNumber()" },
-          "pos": { ".validate": "newData.isNumber()" },
-          "playing": { ".validate": "newData.isBoolean()" },
-          "at": { ".validate": "newData.isNumber()" },
-          "queueRev": { ".validate": "newData.isNumber()" },
-          "$other": { ".validate": false }
-        },
-        "queue": {
-          ".write": "auth != null && root.child('rooms').child($code).child('host').val() === auth.uid",
-          ".validate": "newData.isString() && newData.val().length <= 600000"
-        },
-        "req": {
-          ".write": "auth != null && root.child('rooms').child($code).child('members').child(auth.uid).exists() && root.child('rooms').child($code).child('memberControl').val() === true",
-          "id": { ".validate": "newData.isString() && newData.val().length <= 64" },
-          "by": { ".validate": "newData.isString() && newData.val() === auth.uid" },
-          "byName": { ".validate": "newData.isString() && newData.val().length <= 64" },
-          "op": { ".validate": "newData.isString() && newData.val().length <= 16" },
-          "trackId": { ".validate": "newData.isNumber()" },
-          "source": { ".validate": "newData.isString() && newData.val().length <= 16" },
-          "nativeId": { ".validate": "newData.isString() && newData.val().length <= 64" },
-          "mediaId": { ".validate": "newData.isString() && newData.val().length <= 64" },
-          "albumId": { ".validate": "newData.isString() && newData.val().length <= 64" },
-          "name": { ".validate": "newData.isString() && newData.val().length <= 1024" },
-          "artists": { ".validate": "newData.isString() && newData.val().length <= 2048" },
-          "cover": { ".validate": "newData.isString() && newData.val().length <= 4096" },
-          "duration": { ".validate": "newData.isNumber()" },
-          "pos": { ".validate": "newData.isNumber()" },
-          "at": { ".validate": "newData.isNumber()" },
-          "tracks": { ".validate": "newData.isString() && newData.val().length <= 600000" },
-          "$other": { ".validate": false }
-        },
-        "$other": { ".validate": false }
-      }
-    },
-    "clock": {
-      "$uid": {
-        ".read": "auth != null && auth.uid == $uid",
-        ".write": "auth != null && auth.uid == $uid",
-        ".validate": "newData.isNumber()"
-      }
-    }
-  }
-}
-```
+规则要点：
 
-> 这段是 DangoMusic 规则的超集：保留它全部校验，额外补了 `queue` 节点（只有房主可写）和 `state.queueRev`，本应用所有功能（房间同步、待播放队列、客人切歌）都能用。`queue` 是一个 JSON 字符串节点，只在队列变化时写一次，不会每秒上传。
+- 房间口令是唯一门槛：`rooms/$code` 对所有已登录用户可读，知道口令就能加入并（在房主允许时）控制播放；不要公开到不可信的地方，口令建议 6 位以上；
+- `members/$uid` 只能写自己的节点；`state`/`queue` 只有房主能写；`req` 只有成员且 `memberControl=true` 时能写；
+- 1.5.0 起 `state`/`req` 只传歌曲身份（`source/id/mediaId`）和播放位置，歌名、歌手、封面由客户端本地缓存或按 ID 回查，**不再进数据库**；`queue` 也压缩成 `source|id|mediaId` 行格式，1000 首约 25KB；
+- 房主 400 秒没有心跳时，其他成员可以接管房间（房主崩溃后的恢复手段）。
 
-- **匿名登录（更安全，但需要能访问 Google）**：**Authentication → Sign-in method → Anonymous → 启用**，把 **项目设置 → 常规 → Web API Key** 一并填入；规则改为 `auth != null` 才能读写。若直连 Google 超时，填写可选中转地址 `relayUrl`（把 `/id`、`/token`、`/db` 转发到 Firebase 的 Worker）。
+> 填了 `relayUrl` 时，所有 `/db`、`/id`、`/token` 请求走中转站，数据库规则和额度由中转站决定；要使用你自己的规则，请清空 `relayUrl` 直连。
+
+> **房间里不同步 / 对方点了没反应？** 先确认规则已按上面发布；再看客机数据目录 `app.log` 里的 `firebase put 失败`（`req` 过大或 401）。1.5.0 起普通点歌不再携带整张歌单，`req` 通常只有几百字节。
+
+> 云房间只保存歌曲身份、播放位置和成员；音频、Cookie、歌名/封面都不会上传。聊天当前只在本机显示（规则里没有 `chats` 节点）。6 位口令相当于房间密码。
 
 也可以直接把 DangoMusic 的 `firebase.properties` 放到本应用数据目录，格式相同：
 
@@ -279,10 +213,7 @@ databaseUrl=https://xxx-default-rtdb.firebaseio.com
 relayUrl=
 ```
 
-> **房间里不同步 / 对方点了没反应？** 八成是数据库规则太严：本应用需要能写 `rooms/$code` 下的 `state`、`req/<uid>`、`chats`、`members/<uid>`。如果规则只放过了 `members`，表现就是「房主播客人没反应、客人点播放也没反应」。把设置页「Firebase 云房间 → 数据库规则」里那段 JSON 整个粘贴到 Firebase 控制台的规则里发布，然后重新建房即可。
->> 项目不内置公共 Firebase：房间数据必须放在你自己的 Firebase 项目里，否则任何人都能读写你的房间。没有 Firebase 项目时请使用局域网模式。
->
-> 云房间只保存歌曲元数据、播放位置、成员和聊天；音频、Cookie 不会上传。6 位口令相当于房间密码，不要公开到不可信的群。
+> 项目不内置公共 Firebase：房间数据必须放在你自己的 Firebase 项目里，否则任何人都能读写你的房间。没有 Firebase 项目时请使用局域网模式。
 
 #### 同一账号在多地点登录
 

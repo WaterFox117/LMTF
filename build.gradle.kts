@@ -9,7 +9,7 @@ plugins {
 }
 
 group = "app.listentogether"
-version = "1.4.0"
+version = "1.5.0"
 
 kotlin {
     jvm("desktop") {
@@ -58,7 +58,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb)
             packageName = "ListenTogether"
-            packageVersion = "1.4.0"
+            packageVersion = "1.5.0"
             description = "一起听 - 网易云 / QQ 音乐桌面播放器"
             vendor = "ListenTogether"
             modules("java.desktop", "java.net.http", "jdk.unsupported")

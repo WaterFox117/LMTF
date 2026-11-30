@@ -64,7 +64,7 @@ private val FIREBASE_RULES_JSON = """
     "rooms": {
       "@@code": {
         ".read": "auth != null",
-        ".write": "auth != null && (!data.exists() || data.child('host').val() === auth.uid || data.child('members').child(data.child('host').val()).child('lastSeen').val() < now - 600000)",
+        ".write": "auth != null && (!data.exists() || data.child('host').val() === auth.uid || data.child('members').child(data.child('host').val()).child('lastSeen').val() < now - 400000)",
         ".validate": "@@code.length <= 16 && newData.hasChildren(['host']) && (newData.child('host').val() === auth.uid || newData.child('host').val() === data.child('host').val())",
         "host": { ".validate": "newData.isString() && newData.val().length <= 128" },
         "hostName": { ".validate": "newData.isString() && newData.val().length <= 64" },
@@ -99,7 +99,7 @@ private val FIREBASE_RULES_JSON = """
         },
         "queue": {
           ".write": "auth != null && root.child('rooms').child(@@code).child('host').val() === auth.uid",
-          ".validate": "newData.isString() && newData.val().length <= 600000"
+          ".validate": "newData.isString() && newData.val().length <= 400000"
         },
         "req": {
           ".write": "auth != null && root.child('rooms').child(@@code).child('members').child(auth.uid).exists() && root.child('rooms').child(@@code).child('memberControl').val() === true",
@@ -118,7 +118,7 @@ private val FIREBASE_RULES_JSON = """
           "duration": { ".validate": "newData.isNumber()" },
           "pos": { ".validate": "newData.isNumber()" },
           "at": { ".validate": "newData.isNumber()" },
-          "tracks": { ".validate": "newData.isString() && newData.val().length <= 600000" },
+          "tracks": { ".validate": "newData.isString() && newData.val().length <= 400000" },
           "@@other": { ".validate": false }
         },
         "@@other": { ".validate": false }
@@ -462,7 +462,10 @@ fun SettingsPage() {
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "Firebase 控制台 → Realtime Database → 规则，把下面这段整个替换进去并发布。这是 DangoMusic 规则的超集：保留它全部校验，额外补了 queue 节点（房主可写）和 state.queueRev，房间同步、成员、当前歌曲、播放/暂停/拖动、客人切歌、待播放队列全部可用。",
+                "Firebase 控制台 → Realtime Database → 规则，把下面这段整个替换进去并发布（规则版本 2 · 2026-12-01）。" +
+                    "在 DangoMusic 的校验基础上补了 queue 节点（房主可写）和 state.queueRev。" +
+                    "1.5.0 起 state/req 只传歌曲身份（source/id/mediaId），歌名、封面等由本地缓存或按 ID 回查，不再进数据库。" +
+                    "注意：填了 relayUrl 时请求走中转站的库，这段规则只对你自己的数据库生效。",
                 color = AppColors.textDim,
                 fontSize = 11.sp,
                 lineHeight = 18.sp,
