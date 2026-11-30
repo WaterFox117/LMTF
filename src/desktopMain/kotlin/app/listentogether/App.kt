@@ -64,13 +64,14 @@ import app.listentogether.ui.components.LoginOverlay
 import app.listentogether.ui.components.NowPlayingOverlay
 import app.listentogether.ui.components.PlayerBar
 import app.listentogether.ui.components.QueueDrawer
-import app.listentogether.ui.components.Sidebar
+import app.listentogether.ui.components.Dock
 import app.listentogether.ui.components.ToastHost
 import app.listentogether.ui.pages.HomePage
 import app.listentogether.ui.pages.PartyPage
 import app.listentogether.ui.pages.PlaylistPage
 import app.listentogether.ui.pages.SearchPage
 import app.listentogether.ui.pages.SettingsPage
+import app.listentogether.ui.pages.StagePage
 import app.listentogether.ui.theme.AppColors
 import app.listentogether.ui.theme.ListenTheme
 import java.awt.Frame
@@ -100,11 +101,15 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, onExit: 
                     Backdrop(cover)
                     Column(Modifier.fillMaxSize()) {
                         TitleBar(window, windowState, onExit, sidebarWidth)
-                        Row(Modifier.fillMaxWidth().weight(1f)) {
-                            Sidebar(Modifier.width(sidebarWidth).fillMaxHeight())
+                        Row(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 18.dp)) {
+                            Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
+                                Dock()
+                            }
+                            Spacer(Modifier.width(18.dp))
                             Box(Modifier.weight(1f).fillMaxHeight()) {
                                 Crossfade(app.page, label = "page") { page ->
                                     when (page) {
+                                        is Page.Stage -> StagePage()
                                         is Page.Home -> HomePage()
                                         is Page.Search -> SearchPage()
                                         is Page.Party -> PartyPage()
@@ -114,7 +119,11 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, onExit: 
                                 }
                             }
                         }
-                        PlayerBar(compact = compact)
+                        if (app.page !is Page.Stage) {
+                            Box(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp, top = 4.dp)) {
+                                PlayerBar(compact = compact)
+                            }
+                        }
                     }
 
                     AnimatedVisibility(
@@ -134,7 +143,7 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, onExit: 
                     if (app.loginOpen) {
                         LoginOverlay()
                     }
-                    ToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = 104.dp))
+                    ToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = 120.dp))
                     ResizeHandles(window)
                 }
             }
@@ -152,7 +161,7 @@ private fun TitleBar(window: ComposeWindow, windowState: WindowState, onExit: ()
         Modifier
             .fillMaxWidth()
             .height(44.dp)
-            .background(Color(0x330C0A12)),
+            .background(AppColors.panelFill),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -163,7 +172,7 @@ private fun TitleBar(window: ComposeWindow, windowState: WindowState, onExit: ()
                 Modifier
                     .size(26.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Brush.linearGradient(listOf(AppColors.accent, AppColors.violet))),
+                    .background(AppColors.accent),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Rounded.MusicNote, null, tint = Color(0xFF1A0710), modifier = Modifier.size(15.dp))

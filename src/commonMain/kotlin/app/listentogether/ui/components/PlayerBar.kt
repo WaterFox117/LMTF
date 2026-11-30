@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -78,13 +80,12 @@ fun PlayerBar(modifier: Modifier = Modifier, compact: Boolean = false) {
     Column(
         modifier
             .fillMaxWidth()
-            .height(92.dp)
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xF715111F), Color(0xFF0B0912)),
-                ),
-            )
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .height(88.dp)
+            .shadow(18.dp, RoundedCornerShape(28.dp), clip = false, ambientColor = AppColors.panelShadow, spotColor = AppColors.panelShadow)
+            .clip(RoundedCornerShape(28.dp))
+            .background(AppColors.panelFill)
+            .border(1.dp, AppColors.panelBorder, RoundedCornerShape(28.dp))
+            .padding(horizontal = 18.dp, vertical = 10.dp),
     ) {
         Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
             // 左：歌曲信息
@@ -154,11 +155,7 @@ fun PlayerBar(modifier: Modifier = Modifier, compact: Boolean = false) {
                         Modifier
                             .size(42.dp)
                             .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(AppColors.accent, AppColors.violet),
-                                ),
-                            )
+                            .background(AppColors.accent)
                             .clickable(enabled = track != null) { app.player.toggle() },
                         contentAlignment = Alignment.Center,
                     ) {

@@ -28,6 +28,8 @@ data class AppConfig(
     val roomPort: Int = 25888,
     val nickname: String = "",
     val accent: String = "pink",
+    /** 主题：GLASS / DARK / LIGHT */
+    val theme: String = "GLASS",
     val quality: String = "exhigh",
     val showLyricsOnPlayer: Boolean = true,
     /** Java Sound Mixer 名称；空 = 系统默认设备 */

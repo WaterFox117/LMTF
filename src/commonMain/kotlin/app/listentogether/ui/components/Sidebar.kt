@@ -1,6 +1,7 @@
 package app.listentogether.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -36,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -56,10 +58,11 @@ fun Sidebar(modifier: Modifier = Modifier) {
     Column(
         modifier
             .fillMaxHeight()
-            .background(
-                Brush.horizontalGradient(listOf(Color(0x400E0B16), Color(0x150E0B16))),
-            )
-            .padding(horizontal = 14.dp, vertical = 16.dp),
+            .shadow(16.dp, RoundedCornerShape(26.dp), clip = false, ambientColor = AppColors.panelShadow, spotColor = AppColors.panelShadow)
+            .clip(RoundedCornerShape(26.dp))
+            .background(AppColors.panelFill)
+            .border(1.dp, AppColors.panelBorder, RoundedCornerShape(26.dp))
+            .padding(horizontal = 12.dp, vertical = 14.dp),
     ) {
         NavItem(Icons.Rounded.Home, "发现音乐", page is Page.Home) { app.page = Page.Home }
         Spacer(Modifier.height(4.dp))

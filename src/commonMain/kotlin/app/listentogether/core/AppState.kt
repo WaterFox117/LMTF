@@ -15,6 +15,8 @@ import app.listentogether.core.player.PlaybackController
 import app.listentogether.core.source.netease.NeteaseApi
 import app.listentogether.core.source.netease.NeteaseQrLogin
 import app.listentogether.core.source.qq.QqApi
+import app.listentogether.ui.theme.AppColors
+import app.listentogether.ui.theme.AppTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -70,7 +72,7 @@ class AppState(
     val firebaseConfigured: Boolean
         get() = config.firebaseDatabaseUrl.isNotBlank()
 
-    var page by mutableStateOf<Page>(Page.Home)
+    var page by mutableStateOf<Page>(Page.Stage)
     var home by mutableStateOf(HomeUiState())
     var search by mutableStateOf(SearchUiState(source = initialConfig.sourceOrDefault()))
     var playlistUi by mutableStateOf(PlaylistUiState())
@@ -81,6 +83,9 @@ class AppState(
     var nowPlayingOpen by mutableStateOf(false)
     var loginOpen by mutableStateOf(false)
     var loginTab by mutableStateOf(0) // 0 = 网易云扫码，1 = QQ Cookie
+    /** 主题 key：GLASS / DARK / LIGHT */
+    var themeKey by mutableStateOf(initialConfig.theme)
+        private set
     /** Compose 可观察的登录态：CookieJar 本身不是 State，直接用 netease.loggedIn 不会触发重组。 */
     var neteaseLoggedIn by mutableStateOf(initialConfig.neteaseCookie.isNotBlank())
         private set
@@ -250,6 +255,14 @@ class AppState(
             if (deviceId.isBlank()) "已切换为系统默认音频设备" else "音频输出已切换：$deviceId",
             ToastKind.SUCCESS,
         )
+    }
+
+    fun setTheme(key: String) {
+        if (themeKey == key) return
+        themeKey = key
+        config = config.copy(theme = key)
+        AppColors.apply(AppTheme.fromKey(key))
+        saveConfigNow()
     }
 
     fun setQuality(quality: String) {

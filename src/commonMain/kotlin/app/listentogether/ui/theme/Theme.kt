@@ -3,32 +3,167 @@ package app.listentogether.ui.theme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
+/** 三套主题：深色、浅色、液态玻璃（默认）。 */
+enum class AppTheme(val label: String, val key: String) {
+    GLASS("液态玻璃", "GLASS"),
+    DARK("深色", "DARK"),
+    LIGHT("浅色", "LIGHT");
+
+    companion object {
+        fun fromKey(key: String): AppTheme =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: GLASS
+    }
+}
+
+/**
+ * 颜色是 Compose 可观察的：切主题时所有界面会自动重组。
+ * 保留原有字段名，避免满项目改引用。
+ */
 object AppColors {
-    val bg = Color(0xFF08070D)
-    val bgSoft = Color(0xFF0F0D18)
-    val surface = Color(0xFF17141F)
-    val surfaceHigh = Color(0xFF201B2C)
-    val glass = Color(0x12FFFFFF)
-    val glassStrong = Color(0x1FFFFFFF)
-    val border = Color(0x1FFFFFFF)
-    val borderSoft = Color(0x0FFFFFFF)
-    val accent = Color(0xFFFF6B9D)
-    val accentSoft = Color(0xFFFFA7C4)
-    val violet = Color(0xFF9B7BFF)
-    val cyan = Color(0xFF67E8F9)
-    val text = Color(0xFFF6F2FF)
-    val textDim = Color(0xFFA8A2BF)
-    val textFaint = Color(0xFF6F6987)
-    val success = Color(0xFF57D9A3)
-    val danger = Color(0xFFFF6B6B)
-    val warning = Color(0xFFFFC36B)
+    var theme by mutableStateOf(AppTheme.GLASS)
+        private set
+
+    var bg by mutableStateOf(Color(0xFF0B0912))
+        private set
+    var bgSoft by mutableStateOf(Color(0xFF121018))
+        private set
+    var surface by mutableStateOf(Color(0xFF17141F))
+        private set
+    var surfaceHigh by mutableStateOf(Color(0xFF211C2D))
+        private set
+    var glass by mutableStateOf(Color(0x14FFFFFF))
+        private set
+    var glassStrong by mutableStateOf(Color(0x24FFFFFF))
+        private set
+    var border by mutableStateOf(Color(0x26FFFFFF))
+        private set
+    var borderSoft by mutableStateOf(Color(0x12FFFFFF))
+        private set
+    var accent by mutableStateOf(Color(0xFFFF6B9D))
+        private set
+    var accentSoft by mutableStateOf(Color(0xFFFFA7C4))
+        private set
+    var violet by mutableStateOf(Color(0xFF9B7BFF))
+        private set
+    var cyan by mutableStateOf(Color(0xFF67E8F9))
+        private set
+    var text by mutableStateOf(Color(0xFFF6F2FF))
+        private set
+    var textDim by mutableStateOf(Color(0xFFA8A2BF))
+        private set
+    var textFaint by mutableStateOf(Color(0xFF6F6987))
+        private set
+    var success by mutableStateOf(Color(0xFF57D9A3))
+        private set
+    var danger by mutableStateOf(Color(0xFFFF6B6B))
+        private set
+    var warning by mutableStateOf(Color(0xFFFFC36B))
+        private set
+
+    /** 面板填充：玻璃主题最透，深色次之，浅色用白色磨砂。 */
+    var panelFill by mutableStateOf(Color(0x1CFFFFFF))
+        private set
+    var panelBorder by mutableStateOf(Color(0x2EFFFFFF))
+        private set
+    var panelShadow by mutableStateOf(Color(0x66000000))
+        private set
+    /** 悬停 / 选中时叠加的一层（浅色主题用黑色）。 */
+    var hover by mutableStateOf(Color(0x14FFFFFF))
+        private set
+    var selected by mutableStateOf(Color(0x1FFFFFFF))
+        private set
+
+    val isLight: Boolean get() = theme == AppTheme.LIGHT
+
+    fun apply(theme: AppTheme) {
+        if (this.theme == theme) return
+        this.theme = theme
+        when (theme) {
+            AppTheme.GLASS -> applyGlass()
+            AppTheme.DARK -> applyDark()
+            AppTheme.LIGHT -> applyLight()
+        }
+    }
+
+    private fun applyGlass() {
+        bg = Color(0xFF0B0912)
+        bgSoft = Color(0xFF121018)
+        surface = Color(0xFF17141F)
+        surfaceHigh = Color(0xFF211C2D)
+        glass = Color(0x14FFFFFF)
+        glassStrong = Color(0x26FFFFFF)
+        border = Color(0x30FFFFFF)
+        borderSoft = Color(0x14FFFFFF)
+        text = Color(0xFFF6F2FF)
+        textDim = Color(0xFFB0AAC6)
+        textFaint = Color(0xFF7A7492)
+        accent = Color(0xFFFF6B9D)
+        accentSoft = Color(0xFFFFA7C4)
+        violet = Color(0xFF9B7BFF)
+        cyan = Color(0xFF67E8F9)
+        panelFill = Color(0x1CFFFFFF)
+        panelBorder = Color(0x33FFFFFF)
+        panelShadow = Color(0x55000000)
+        hover = Color(0x14FFFFFF)
+        selected = Color(0x22FFFFFF)
+    }
+
+    private fun applyDark() {
+        bg = Color(0xFF0A0910)
+        bgSoft = Color(0xFF121019)
+        surface = Color(0xFF1A1722)
+        surfaceHigh = Color(0xFF221D2E)
+        glass = Color(0x10FFFFFF)
+        glassStrong = Color(0x1FFFFFFF)
+        border = Color(0x22FFFFFF)
+        borderSoft = Color(0x0FFFFFFF)
+        text = Color(0xFFF2EEFA)
+        textDim = Color(0xFFA29CB6)
+        textFaint = Color(0xFF6A6480)
+        accent = Color(0xFFFF6B9D)
+        accentSoft = Color(0xFFFFA7C4)
+        violet = Color(0xFF9B7BFF)
+        cyan = Color(0xFF67E8F9)
+        panelFill = Color(0xFF17141F)
+        panelBorder = Color(0x1AFFFFFF)
+        panelShadow = Color(0x66000000)
+        hover = Color(0x14FFFFFF)
+        selected = Color(0x20FFFFFF)
+    }
+
+    private fun applyLight() {
+        bg = Color(0xFFF2EFF7)
+        bgSoft = Color(0xFFEDE9F4)
+        surface = Color(0xFFFFFFFF)
+        surfaceHigh = Color(0xFFF7F4FC)
+        glass = Color(0x99FFFFFF)
+        glassStrong = Color(0xCCFFFFFF)
+        border = Color(0x1F1B1725)
+        borderSoft = Color(0x0F1B1725)
+        text = Color(0xFF1B1725)
+        textDim = Color(0xFF57506B)
+        textFaint = Color(0xFF8A84A0)
+        accent = Color(0xFFE24E86)
+        accentSoft = Color(0xFFC23A6E)
+        violet = Color(0xFF7C5CE0)
+        cyan = Color(0xFF0E9DB5)
+        panelFill = Color(0xB3FFFFFF)
+        panelBorder = Color(0xFFE4DFEE)
+        panelShadow = Color(0x1F1B1725)
+        hover = Color(0x0F1B1725)
+        selected = Color(0x171B1725)
+    }
 }
 
 val AppTypography = Typography(
@@ -84,27 +219,40 @@ val AppTypography = Typography(
     ),
 )
 
-private val AppScheme = darkColorScheme(
-    primary = AppColors.accent,
-    onPrimary = Color(0xFF2A0713),
-    primaryContainer = AppColors.accent.copy(alpha = 0.2f),
-    secondary = AppColors.violet,
-    tertiary = AppColors.cyan,
-    background = AppColors.bg,
-    onBackground = AppColors.text,
-    surface = AppColors.surface,
-    onSurface = AppColors.text,
-    surfaceVariant = AppColors.surfaceHigh,
-    onSurfaceVariant = AppColors.textDim,
-    error = AppColors.danger,
-    outline = AppColors.border,
-)
-
 @Composable
 fun ListenTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = AppScheme,
-        typography = AppTypography,
-        content = content,
-    )
+    val scheme = if (AppColors.isLight) {
+        lightColorScheme(
+            primary = AppColors.accent,
+            onPrimary = Color.White,
+            primaryContainer = AppColors.accent.copy(alpha = 0.16f),
+            secondary = AppColors.violet,
+            tertiary = AppColors.cyan,
+            background = AppColors.bg,
+            onBackground = AppColors.text,
+            surface = AppColors.surface,
+            onSurface = AppColors.text,
+            surfaceVariant = AppColors.surfaceHigh,
+            onSurfaceVariant = AppColors.textDim,
+            error = AppColors.danger,
+            outline = AppColors.border,
+        )
+    } else {
+        darkColorScheme(
+            primary = AppColors.accent,
+            onPrimary = Color(0xFF2A0713),
+            primaryContainer = AppColors.accent.copy(alpha = 0.2f),
+            secondary = AppColors.violet,
+            tertiary = AppColors.cyan,
+            background = AppColors.bg,
+            onBackground = AppColors.text,
+            surface = AppColors.surface,
+            onSurface = AppColors.text,
+            surfaceVariant = AppColors.surfaceHigh,
+            onSurfaceVariant = AppColors.textDim,
+            error = AppColors.danger,
+            outline = AppColors.border,
+        )
+    }
+    MaterialTheme(colorScheme = scheme, typography = AppTypography, content = content)
 }

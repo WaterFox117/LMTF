@@ -1,0 +1,266 @@
+package app.listentogether.ui.pages
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.listentogether.core.Page
+import app.listentogether.core.RepeatMode
+import app.listentogether.core.formatDuration
+import app.listentogether.ui.LocalApp
+import app.listentogether.ui.components.CoverArt
+import app.listentogether.ui.components.SeekBar
+import app.listentogether.ui.theme.AppColors
+
+/**
+ * 舞台页：整个应用的主视角。
+ * 左半是封面与播放控制，右半是标题与歌词；不再有“列表 + 底部条”的传统形态。
+ */
+@Composable
+fun StagePage() {
+    val app = LocalApp.current
+    val state by app.player.state.collectAsState()
+    val track = state.current
+    val lyrics = state.lyrics
+    val listState = rememberLazyListState()
+    val active = lyrics?.indexAt(state.positionMs) ?: -1
+
+    LaunchedEffect(active) {
+        if (active >= 0) runCatching { listState.animateScrollToItem((active - 2).coerceAtLeast(0)) }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 34.dp, vertical = 20.dp)) {
+        val stageWidth = maxWidth
+        val wide = stageWidth > 860.dp
+        if (track == null) {
+            EmptyStage()
+            return@BoxWithConstraints
+        }
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            // 左：封面 + 进度 + 控制
+            Column(Modifier.width(if (wide) stageWidth * 0.42f else stageWidth * 0.5f)) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .shadow(36.dp, RoundedCornerShape(30.dp), clip = false, ambientColor = Color.Black.copy(alpha = 0.5f), spotColor = Color.Black.copy(alpha = 0.35f))
+                        .clip(RoundedCornerShape(30.dp))
+                        .border(1.dp, AppColors.panelBorder, RoundedCornerShape(30.dp)),
+                ) {
+                    CoverArt(track.coverUrl, Modifier.fillMaxSize(), corner = 30.dp)
+                }
+                Spacer(Modifier.height(22.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(formatDuration(state.positionMs), color = AppColors.textFaint, fontSize = 10.sp, modifier = Modifier.width(38.dp))
+                    SeekBar(
+                        progress = if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f,
+                        onSeek = { v -> if (state.durationMs > 0) app.player.seekTo((v * state.durationMs).toLong()) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(formatDuration(state.durationMs), color = AppColors.textFaint, fontSize = 10.sp, modifier = Modifier.width(38.dp))
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircleIcon(Icons.Rounded.Shuffle, 17.dp, tint = if (state.shuffle) AppColors.accent else AppColors.textFaint) { app.player.toggleShuffle() }
+                    Spacer(Modifier.width(14.dp))
+                    CircleIcon(Icons.Rounded.SkipPrevious, 22.dp) { app.player.previous() }
+                    Spacer(Modifier.width(14.dp))
+                    PlayOrb(state.buffering && !state.playing, state.playing) { app.player.toggle() }
+                    Spacer(Modifier.width(14.dp))
+                    CircleIcon(Icons.Rounded.SkipNext, 22.dp) { app.player.next() }
+                    Spacer(Modifier.width(14.dp))
+                    CircleIcon(
+                        if (state.repeat == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                        17.dp,
+                        tint = if (state.repeat != RepeatMode.OFF) AppColors.accent else AppColors.textFaint,
+                    ) { app.player.cycleRepeat() }
+                }
+            }
+
+            Spacer(Modifier.width(if (wide) 54.dp else 30.dp))
+
+            // 右：标题 + 歌词
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                Spacer(Modifier.height(6.dp))
+                Text("正在播放", color = AppColors.textFaint, fontSize = 10.sp, letterSpacing = 2.sp)
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    track.name,
+                    color = AppColors.text,
+                    fontSize = if (wide) 38.sp else 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = if (wide) 46.sp else 36.sp,
+                    letterSpacing = (-0.5).sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    listOf(track.artists, track.album).filter { it.isNotBlank() }.joinToString("  ·  "),
+                    color = AppColors.textDim,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(30.dp))
+                if (lyrics == null || lyrics.lines.isEmpty()) {
+                    Text(
+                        if (state.lyricsLoading) "歌词加载中…" else "这首歌还没有歌词",
+                        color = AppColors.textFaint,
+                        fontSize = 13.sp,
+                    )
+                } else {
+                    LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        itemsIndexed(lyrics.lines) { index, line ->
+                            val isActive = index == active
+                            Text(
+                                line.text.ifBlank { "…" },
+                                color = if (isActive) AppColors.text else AppColors.textFaint,
+                                fontSize = if (isActive) 20.sp else 16.sp,
+                                fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                                lineHeight = if (isActive) 28.sp else 24.sp,
+                            )
+                        }
+                        item { Spacer(Modifier.height(40.dp)) }
+                    }
+                }
+                val next = state.queue.getOrNull(state.index + 1)
+                if (next != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("接下来", color = AppColors.textFaint, fontSize = 10.sp, letterSpacing = 1.sp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(next.name, color = AppColors.textDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.width(6.dp))
+                        Text("· ${next.artists}", color = AppColors.textFaint, fontSize = 11.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayOrb(buffering: Boolean, playing: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(64.dp)
+            .clip(CircleShape)
+            .background(AppColors.accent)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (buffering) {
+            androidx.compose.material3.CircularProgressIndicator(
+                modifier = Modifier.size(26.dp),
+                color = Color(0xFF23101A),
+                strokeWidth = 2.6.dp,
+            )
+        } else {
+            Icon(
+                if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                contentDescription = if (playing) "暂停" else "播放",
+                tint = Color(0xFF23101A),
+                modifier = Modifier.size(30.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CircleIcon(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    size: androidx.compose.ui.unit.Dp,
+    tint: Color = AppColors.textDim,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(size))
+    }
+}
+
+@Composable
+private fun EmptyStage() {
+    val app = LocalApp.current
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Box(
+            Modifier
+                .size(96.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(AppColors.panelFill)
+                .border(1.dp, AppColors.panelBorder, RoundedCornerShape(28.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = AppColors.textFaint, modifier = Modifier.size(34.dp))
+        }
+        Spacer(Modifier.height(22.dp))
+        Text("还没有在播放", color = AppColors.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(8.dp))
+        Text("从曲库里挑一首，或者直接搜索", color = AppColors.textFaint, fontSize = 12.sp)
+        Spacer(Modifier.height(20.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GhostAction("去曲库") { app.page = Page.Home }
+            GhostAction("搜索") { app.page = Page.Search }
+        }
+    }
+}
+
+@Composable
+private fun GhostAction(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(AppColors.panelFill)
+            .border(1.dp, AppColors.panelBorder, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+    ) {
+        Text(text, color = AppColors.text, fontSize = 12.sp)
+    }
+}

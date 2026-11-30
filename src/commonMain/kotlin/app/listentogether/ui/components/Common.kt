@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -79,24 +80,15 @@ import app.listentogether.ui.theme.AppColors
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
-    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(22.dp),
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(26.dp),
     content: @Composable () -> Unit,
 ) {
     Box(
         modifier
+            .shadow(16.dp, shape, clip = false, ambientColor = AppColors.panelShadow, spotColor = AppColors.panelShadow)
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.085f), Color.White.copy(alpha = 0.025f)),
-                ),
-            )
-            .border(
-                width = 1.dp,
-                brush = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.17f), Color.White.copy(alpha = 0.035f)),
-                ),
-                shape = shape,
-            ),
+            .background(AppColors.panelFill)
+            .border(1.dp, AppColors.panelBorder, shape),
     ) {
         content()
     }

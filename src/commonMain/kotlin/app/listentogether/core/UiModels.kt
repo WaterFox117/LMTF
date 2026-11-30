@@ -1,6 +1,8 @@
 package app.listentogether.core
 
 sealed interface Page {
+    /** 舞台：正在播放 + 歌词，默认首页 */
+    data object Stage : Page
     data object Home : Page
     data object Search : Page
     data object Party : Page

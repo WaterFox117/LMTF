@@ -18,6 +18,8 @@ import app.listentogether.platform.DesktopAudioEngine
 import app.listentogether.platform.DesktopImageLoader
 import app.listentogether.platform.DesktopQrRenderer
 import app.listentogether.platform.DesktopStorage
+import app.listentogether.ui.theme.AppColors
+import app.listentogether.ui.theme.AppTheme
 import java.awt.Dimension
 import java.awt.Toolkit
 import kotlin.math.min
@@ -31,6 +33,7 @@ fun main() {
     val localParty = DesktopPartyService()
     val cloudParty = FirebasePartyService(http, storage)
     val config = ConfigManager(storage).load()
+    AppColors.apply(AppTheme.fromKey(config.theme))
     val app = AppState(
         storage = storage,
         http = http,

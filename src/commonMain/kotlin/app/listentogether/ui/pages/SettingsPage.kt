@@ -56,6 +56,7 @@ import app.listentogether.ui.components.GlassSurface
 import app.listentogether.ui.components.PrimaryPill
 import app.listentogether.ui.components.SectionTitle
 import app.listentogether.ui.theme.AppColors
+import app.listentogether.ui.theme.AppTheme
 
 private val FIREBASE_RULES_JSON = """
 {
@@ -494,6 +495,26 @@ fun SettingsPage() {
             }
         }
 
+        SettingsCard("外观") {
+            Text("主题", color = AppColors.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppTheme.entries.forEach { theme ->
+                    val selected = app.themeKey == theme.key
+                    GhostPill(
+                        (if (selected) "✓ " else "") + theme.label,
+                        { app.setTheme(theme.key) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "液态玻璃会跟随当前封面做模糊背景，界面面板半透明；浅色适合明亮环境。切换立即生效并记住。",
+                color = AppColors.textFaint,
+                fontSize = 11.sp,
+                lineHeight = 18.sp,
+            )
+        }
         SettingsCard("关于") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
