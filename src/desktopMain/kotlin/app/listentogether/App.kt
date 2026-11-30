@@ -2,6 +2,10 @@ package app.listentogether
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -24,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -45,7 +50,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -69,6 +76,7 @@ import app.listentogether.ui.components.Backdrop
 import app.listentogether.ui.components.LoginOverlay
 import app.listentogether.ui.components.NowPlayingOverlay
 import app.listentogether.ui.components.PlayerBar
+import app.listentogether.ui.components.PlayerBarHeight
 import app.listentogether.ui.components.QueueDrawer
 import app.listentogether.ui.components.Dock
 import app.listentogether.ui.components.ToastHost
@@ -124,6 +132,17 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, onExit: 
                 val sidebarWidth = if (compact) 198.dp else 228.dp
                 // 窄窗口时收紧左侧留白，保证 1366×768、125%/150% 缩放下也不挤
                 val contentStart = if (maxWidth < 940.dp) 86.dp else 96.dp
+                val onStage = app.page is Page.Stage
+                // 播放胶囊只在非舞台页出现：去「正在播放」时向下沉、淡出，回来时再从底部升上来。
+                // 离场稍快、进场稍慢；两段都用有限动画，避免收起来的过程拖泥带水。
+                val barProgress by animateFloatAsState(
+                    targetValue = if (onStage) 0f else 1f,
+                    animationSpec = tween(
+                        durationMillis = if (onStage) 240 else 300,
+                        easing = if (onStage) FastOutLinearInEasing else LinearOutSlowInEasing,
+                    ),
+                    label = "playerBar",
+                )
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -152,21 +171,38 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, onExit: 
                                 }
                             }
                         }
-                        if (app.page !is Page.Stage) {
-                            // 页面内容左右各留 30dp（HomePage / SearchPage 等）：卡片左缘在 contentStart+30，
-                            // 右缘距窗口右边 18+30。播放胶囊再各外扩 8dp，让「推荐歌单」卡片的边线落在胶囊
-                            // 内部一点点——看起来是胶囊包住内容，而不是被卡片边界卡住。
-                            val pagePadding = 30.dp
-                            val capsuleOverhang = 8.dp
+                        // 页面内容左右各留 30dp（HomePage / SearchPage 等）：卡片左缘在 contentStart+30，
+                        // 右缘距窗口右边 18+30。播放胶囊再各外扩 8dp，让「推荐歌单」卡片的边线落在胶囊
+                        // 内部一点点——看起来是胶囊包住内容，而不是被卡片边界卡住。
+                        val pagePadding = 30.dp
+                        val capsuleOverhang = 8.dp
+                        val barTopGap = 10.dp
+                        val barBottomGap = 16.dp
+                        val barArea = PlayerBarHeight + barTopGap + barBottomGap
+                        if (barProgress > 0.001f) {
+                            // 容器高度收拢时，胶囊的顶边跟着容器顶边一起往下走，底边被窗口裁掉，
+                            // 于是看起来是“沉下去”而不是“被压扁”。requiredHeight 让内容保持原高度，
+                            // 只改变可视区域；alpha 保留原来那种淡出的消失感。
                             Box(
-                                Modifier.padding(
-                                    start = contentStart + pagePadding - capsuleOverhang,
-                                    end = 18.dp + pagePadding - capsuleOverhang,
-                                    bottom = 16.dp,
-                                    top = 10.dp,
-                                ),
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(barArea * barProgress)
+                                    .then(if (barProgress < 0.999f) Modifier.clipToBounds() else Modifier),
                             ) {
-                                PlayerBar(compact = compact)
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .requiredHeight(barArea)
+                                        .alpha(barProgress)
+                                        .padding(
+                                            start = contentStart + pagePadding - capsuleOverhang,
+                                            end = 18.dp + pagePadding - capsuleOverhang,
+                                            top = barTopGap,
+                                            bottom = barBottomGap,
+                                        ),
+                                ) {
+                                    PlayerBar(compact = compact)
+                                }
                             }
                         }
                     }

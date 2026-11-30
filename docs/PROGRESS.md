@@ -40,9 +40,17 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
    - 「正在播放 / 歌名 / 歌手」保持贴左；歌词和「接下来」作为一个正文块
      加 `padding(start = 16.dp)`；
    - 目的：标题和歌词不再共用同一条左边线，标题像封面、正文往后退一格，层级更清楚。
+4. **播放胶囊离开舞台页时向下收回**（`App.kt`）
+   - 原来 `if (page !is Stage)` 直接抽走；现在用 `animateFloatAsState` 驱动一个可视区域：
+     容器高度按进度收拢，胶囊用 `requiredHeight` 保持原高度、跟着容器顶边一起下沉，
+     底边被窗口裁掉，同时 alpha 淡出。去舞台 240ms（加速），回其他页 300ms（减速）。
+   - 页面内容（`Row(weight(1f))`）跟着高度平滑长高 / 缩短，不再瞬跳。
+   - 胶囊本体高度抽成 `PlayerBarHeight` 常量（`ui/components/PlayerBar.kt`），
+     收起时的可视区域按 10 + 88 + 16dp 计算。
 
 验证截图（本机 175% 缩放、窗口 1200×740dp）：`build/screens/v4-home.png`、
-`build/screens/v7-queue-filled.png`、`build/screens/stage-after3.png`
+`build/screens/v7-queue-filled.png`、`build/screens/stage-after3.png`、
+`build/screens/retract-strip.png`（收起动作的 2.4s 慢放截帧）
 （build/ 不入库，重装可能没有）。
 
 ## 三、主题系统怎么工作
@@ -70,6 +78,7 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
 | 竖坞 | 宽 60dp、圆角 30dp、内边距 10dp，左 16dp 垂直居中；非舞台页整体上移 53dp（spring） |
 | 队列浮层 | 宽 390dp、内边距 18dp；浅色 surface 渐变 + 左 1dp 描边；遮罩浅 20% / 深 33% |
 | 舞台右栏 | 标题块（正在播放 / 歌名 / 歌手）贴左；歌词正文块（含「接下来」）再右移 16dp |
+| 胶囊收起 | 可视区域高度 114dp（10 + 88 + 16）随动画收拢；离场 240ms 加速、进场 300ms 减速 |
 | 字体 | 实际字号在 `AppTypography`（44/30/24/18/15/14/13/11）；DESIGN.md 里的 5 档是目标规范 |
 
 ## 五、已知问题 / 下一步

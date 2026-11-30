@@ -65,6 +65,9 @@ import app.listentogether.core.formatDuration
 import app.listentogether.ui.LocalApp
 import app.listentogether.ui.theme.AppColors
 
+/** 播放胶囊本体高度。底部的收起/展开动画按这个高度算可视区域。 */
+val PlayerBarHeight = 88.dp
+
 @Composable
 fun PlayerBar(modifier: Modifier = Modifier, compact: Boolean = false) {
     val app = LocalApp.current
@@ -78,7 +81,7 @@ fun PlayerBar(modifier: Modifier = Modifier, compact: Boolean = false) {
     Column(
         modifier
             .fillMaxWidth()
-            .height(88.dp)
+            .height(PlayerBarHeight)
             .shadow(18.dp, RoundedCornerShape(28.dp), clip = false, ambientColor = AppColors.panelShadow, spotColor = AppColors.panelShadow)
             .clip(RoundedCornerShape(28.dp))
             .background(AppColors.panelFill)
