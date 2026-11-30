@@ -145,7 +145,8 @@ fun PlaylistPage(playlist: Playlist) {
                         index = index,
                         isCurrent = player.current?.key == track.key,
                         isPlaying = player.playing,
-                        onClick = { app.player.playTrack(track, ui.tracks) },
+                        // 点单曲只把这“一首”放进待播放列表；“播放全部/随机”才带整张歌单。
+                        onClick = { app.player.playTrack(track) },
                         onAddToQueue = { app.player.addToQueue(track) },
                     )
                 }

@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import app.listentogether.core.net.Http
 import app.listentogether.core.party.PartyMode
 import app.listentogether.core.party.PartyService
+import app.listentogether.core.party.PartyTrackResolver
+import app.listentogether.core.party.TrackRef
 import app.listentogether.core.platform.ImageLoader
 import app.listentogether.core.platform.Platform
 import app.listentogether.core.platform.QrRenderer
@@ -100,6 +102,7 @@ class AppState(
     private var saveJob: Job? = null
 
     init {
+        TrackMetaCache.attach(storage)
         audio.setOutputDevice(initialConfig.audioDevice)
         loadFirebaseProperties()
         // 兼容单独的 Cookie 文件：config.json 写入失败或被清理时仍能保持登录。
@@ -134,6 +137,57 @@ class AppState(
         }
 
         cloudParty.updateCloudConfig(config.firebaseApiKey, config.firebaseDatabaseUrl, config.firebaseRelayUrl)
+        // 云房间只传歌曲身份（source/id/mediaId）：展示信息先查本地缓存，
+        // 缓存没有再按 ID 回源平台详情接口，回源结果同样写回缓存。封面 URL 不进数据库。
+        cloudParty.setTrackResolver(object : PartyTrackResolver {
+            override suspend fun resolveOne(source: MusicSource, id: String, mediaId: String): Track? {
+                if (id.isBlank()) return null
+                TrackMetaCache.find(source, id)?.let { return it }
+                val track = runCatching {
+                    when (source) {
+                        MusicSource.NETEASE -> netease.songDetails(listOf(id)).firstOrNull()
+                        MusicSource.QQ -> qq.songDetail(id, mediaId)
+                    }
+                }.getOrNull() ?: return null
+                TrackMetaCache.remember(track)
+                return track
+            }
+
+            override suspend fun resolveMany(refs: List<TrackRef>): List<Track> {
+                if (refs.isEmpty()) return emptyList()
+                val resolved = arrayOfNulls<Track>(refs.size)
+                val misses = mutableListOf<Int>()
+                refs.forEachIndexed { index, ref ->
+                    val source = runCatching { MusicSource.valueOf(ref.source) }.getOrNull()
+                    val cached = source?.let { TrackMetaCache.find(it, ref.id) }
+                    if (cached != null) resolved[index] = cached else misses += index
+                }
+                misses.groupBy { refs[it].source }.forEach { (sourceName, indexes) ->
+                    val source = runCatching { MusicSource.valueOf(sourceName) }.getOrNull() ?: return@forEach
+                    when (source) {
+                        MusicSource.NETEASE -> indexes.chunked(100).forEach { chunk ->
+                            val found = runCatching { netease.songDetails(chunk.map { refs[it].id }) }
+                                .getOrDefault(emptyList())
+                            val byId = found.associateBy { it.id }
+                            chunk.forEach { i -> resolved[i] = byId[refs[i].id] }
+                        }
+                        // QQ 没有稳定的批量详情接口：队列回查设上限，其余先用身份占位，播到时再补。
+                        MusicSource.QQ -> indexes.take(40).forEach { i ->
+                            resolved[i] = resolveOne(source, refs[i].id, refs[i].mediaId)
+                        }
+                    }
+                }
+                return refs.mapIndexed { index, ref ->
+                    resolved[index] ?: Track(
+                        source = runCatching { MusicSource.valueOf(ref.source) }.getOrDefault(MusicSource.NETEASE),
+                        id = ref.id,
+                        name = "",
+                        artists = "",
+                        mediaId = ref.mediaId,
+                    )
+                }
+            }
+        })
         localParty.attach(player)
         cloudParty.attach(player)
         party.attach(player)
@@ -187,6 +241,7 @@ class AppState(
 
     fun flushConfig() {
         saveConfigNow()
+        TrackMetaCache.flush()
     }
 
     fun setNickname(name: String) {
@@ -338,7 +393,10 @@ class AppState(
             }
             if (search.source != source || search.query.trim() != query) return@launch
             search = result.fold(
-                onSuccess = { search.copy(results = it, loading = false) },
+                onSuccess = { tracks ->
+                    TrackMetaCache.rememberAll(tracks)
+                    search.copy(results = tracks, loading = false)
+                },
                 onFailure = { search.copy(loading = false, error = it.message ?: "搜索失败") },
             )
         }
@@ -357,7 +415,10 @@ class AppState(
                 }
             }
             playlistUi = result.fold(
-                onSuccess = { PlaylistUiState(playlist = playlist, tracks = it, loading = false) },
+                onSuccess = { tracks ->
+                    TrackMetaCache.rememberAll(tracks)
+                    PlaylistUiState(playlist = playlist, tracks = tracks, loading = false)
+                },
                 onFailure = {
                     PlaylistUiState(
                         playlist = playlist,

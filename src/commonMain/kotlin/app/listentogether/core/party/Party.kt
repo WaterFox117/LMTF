@@ -1,5 +1,6 @@
 package app.listentogether.core.party
 
+import app.listentogether.core.MusicSource
 import app.listentogether.core.Track
 import kotlinx.coroutines.flow.StateFlow
 
@@ -65,6 +66,17 @@ interface PartyPlayback {
     fun currentSnapshot(): PartySnapshot
 }
 
+/**
+ * 云房间的歌曲元信息解析器：房间消息里只有身份（source/id/mediaId），
+ * 展示信息（歌名、歌手、封面）由这里查本地缓存，查不到再回源平台接口。
+ */
+interface PartyTrackResolver {
+    suspend fun resolveOne(source: MusicSource, id: String, mediaId: String): Track?
+
+    /** 批量解析队列。缓存命中的不应再发网络请求；平台支持批量时一次查完。 */
+    suspend fun resolveMany(refs: List<TrackRef>): List<Track>
+}
+
 /** 桌面端用 TCP 实现；Android 端以后可换成 WebSocket 或 Nearby 实现。 */
 interface PartyService {
     val state: StateFlow<PartyUiState>
@@ -97,6 +109,9 @@ interface PartyService {
 
     /** Firebase 模式下由 AppState 注入连接参数；TCP 实现忽略。 */
     fun updateCloudConfig(apiKey: String, databaseUrl: String, relayUrl: String = "") {}
+
+    /** 云房间注入歌曲元信息解析器；局域网实现忽略。 */
+    fun setTrackResolver(resolver: PartyTrackResolver) {}
 
     /** 设置页的“测试连接”；TCP 模式返回不支持。 */
     suspend fun testCloudConnection(): Result<String> =

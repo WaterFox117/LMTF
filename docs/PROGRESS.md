@@ -47,10 +47,26 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
    - 页面内容（`Row(weight(1f))`）跟着高度平滑长高 / 缩短，不再瞬跳。
    - 胶囊本体高度抽成 `PlayerBarHeight` 常量（`ui/components/PlayerBar.kt`），
      收起时的可视区域按 10 + 88 + 16dp 计算。
+5. **云房间只传歌曲身份，展示信息走本地缓存**
+   - `CloudModels.kt`：state / req 里 `name / artists / cover / albumId` 加
+     `@EncodeDefault(NEVER)`，值为空时直接不写进 JSON；只留 `source / id / mediaId /
+     duration / pos / playing / at`。`queue` 和 `req.tracks` 从“完整 Track JSON”改成
+     `source|id|mediaId` 一行一首，1000 首约 25KB；解码兼容旧 JSON。
+   - `core/TrackMetaCache.kt`：内存 + 数据目录 `track_meta.json` 的元信息缓存；
+     接收端先查缓存，没有再按 ID 回源（网易云 `/api/song/detail?ids=[...]` 批量，
+     QQ `fcg_play_single_song.fcg` 单首，队列回查上限 40）。
+   - `FirebasePartyService`：解析器注入、`state` 先解析当前曲再应用；`queue` 节点在
+     `state` 之前写，避免访客按新 rev 拉到旧队列；规则不支持 `queueRev` 时会清空旧队列。
+   - 实测：state 从约 250B 降到 121–133B；两首歌的 req 从约 674B 降到 200–265B。
+6. **点单曲只把这一首放进待播放列表**（`ui/pages/PlaylistPage.kt`、`SearchPage.kt`）
+   - 歌曲行点击改成 `playTrack(track)`（内部 queue = 单曲）；
+   - 「播放全部 / 随机播放」仍然带整张歌单，行尾的“+”仍然只往现有队列追加一首；
+   - 云房间的 PLAY_TRACK 请求因此通常不再带 `tracks`，只有“播放全部”才带。
 
 验证截图（本机 175% 缩放、窗口 1200×740dp）：`build/screens/v4-home.png`、
 `build/screens/v7-queue-filled.png`、`build/screens/stage-after3.png`、
-`build/screens/retract-strip.png`（收起动作的 2.4s 慢放截帧）
+`build/screens/retract-strip.png`（收起动作的 2.4s 慢放截帧）、
+`build/screens/queue-one.png`（点单曲后队列只有 1 首）
 （build/ 不入库，重装可能没有）。
 
 ## 三、主题系统怎么工作
@@ -94,6 +110,11 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
 3. 队列行没有 hover 态（选中态有），鼠标扫过时反馈偏弱。
 4. 队列浮层打开时会盖住窗口右上角的最小化 / 最大化 / 关闭按钮，属既有行为，暂未处理。
 5. 编译期还有一批 `Icons.Rounded.*` / `LocalClipboardManager` 的弃用警告，不影响构建。
+6. **每 5 秒的整房读取仍会带上 `queue` 节点**：普通点歌后队列只有 1 首（约 20B），
+   但“播放全部”的大歌单仍会每次被完整拉下来。下一步可以把心跳轮询拆成只读
+   `members` + `memberControl`，完全不碰 `state/queue/req`。
+7. QQ 的队列回查上限是 40 首，超过的部分先用身份占位，播到时再由
+   `PlaybackController.fillMetadata()` 补；如果以后 QQ 房间用得多，可以找批量详情接口。
 
 ## 六、构建与验证
 

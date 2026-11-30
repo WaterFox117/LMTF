@@ -114,7 +114,8 @@ fun SearchPage() {
                             index = index,
                             isCurrent = player.current?.key == track.key,
                             isPlaying = player.playing,
-                            onClick = { app.player.playTrack(track, search.results) },
+                            // 点单曲只把这“一首”放进待播放列表，不把整个搜索结果都塞进去。
+                            onClick = { app.player.playTrack(track) },
                             onAddToQueue = { app.player.addToQueue(track) },
                         )
                     }

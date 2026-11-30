@@ -2,7 +2,9 @@ package app.listentogether.core.party
 
 import app.listentogether.core.Log
 import app.listentogether.core.MusicException
+import app.listentogether.core.MusicSource
 import app.listentogether.core.Track
+import app.listentogether.core.TrackMetaCache
 import app.listentogether.core.net.Http
 import app.listentogether.core.net.str
 import app.listentogether.core.platform.Platform
@@ -21,6 +23,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.encodeToString
@@ -108,8 +111,15 @@ class FirebasePartyService(
     private var lastFetchedQueueRev: Int = -1
     private var remoteQueue: List<Track> = emptyList()
 
+    /** 房间消息只有身份，展示信息由这个解析器查本地缓存/平台接口。 */
+    private var trackResolver: PartyTrackResolver? = null
+
     override fun attach(playback: PartyPlayback) {
         this.playback = playback
+    }
+
+    override fun setTrackResolver(resolver: PartyTrackResolver) {
+        this.trackResolver = resolver
     }
 
     init {
@@ -260,6 +270,16 @@ class FirebasePartyService(
                 Log.e("firebase auth 失败", error)
                 return@launch
             }
+            // 先写 queue、再写 state：state 里的 queueRev 一旦发出去，队列节点必须已经是新的，
+            // 否则访客可能按新 rev 拉到旧队列。队列只在变化时写，内容是身份三元组（1000 首约 25KB）。
+            if (queueChanged && queueSyncSupported) {
+                val queueRefs = encodeTrackRefs(snapshot.queue)
+                runCatching { put("rooms/$roomCode/queue", JsonPrimitive(queueRefs).toString(), auth) }
+                    .onFailure {
+                        queueSyncSupported = false
+                        Log.e("firebase 写队列失败（规则未包含 queue 节点）", it)
+                    }
+            }
             val base = snapshot.copy(atEpochMs = Platform.nowEpochMs() + serverOffset).toCloudState()
             // 队列能同步时才带 queueRev；旧规则不认这个字段，会 401，此时退回「只同步当前歌曲」。
             val withRev = if (queueSyncSupported && rev > 0) base.copy(queueRev = rev) else base.copy(queueRev = null)
@@ -271,15 +291,6 @@ class FirebasePartyService(
                     .onFailure { notifyDenied() }
             } else {
                 first.onFailure { notifyDenied() }
-            }
-            // 队列单独存一个字符串节点，只在变化时写一次，避免每秒随 state 重复上传。
-            if (queueChanged && queueSyncSupported) {
-                val queueJson = json.encodeToString(ListSerializer(Track.serializer()), snapshot.queue)
-                runCatching { put("rooms/$roomCode/queue", JsonPrimitive(queueJson).toString(), auth) }
-                    .onFailure {
-                        queueSyncSupported = false
-                        Log.e("firebase 写队列失败（规则未包含 queue 节点）", it)
-                    }
             }
         }
     }
@@ -422,7 +433,14 @@ class FirebasePartyService(
                     if (!sseActive) {
                         val request = getRequest(auth)
                         if (request != null && request.by.isNotBlank() && request.by != auth.uid) {
-                            if (_state.value.allowGuestControl) playback?.handleRemoteCommand(request.toCommand())
+                            if (_state.value.allowGuestControl) {
+                                playback?.handleRemoteCommand(
+                                    request.toCommand(
+                                        { source, id, mediaId -> resolveOne(source, id, mediaId) },
+                                        { refs -> resolveMany(refs) },
+                                    ),
+                                )
+                            }
                             runCatching { delete("rooms/$roomCode/req", auth) }
                         }
                     }
@@ -551,7 +569,14 @@ class FirebasePartyService(
         val node = extractDataNode(data) ?: return
         val request = runCatching { json.decodeFromJsonElement(CloudRequest.serializer(), node) }.getOrNull() ?: return
         if (request.by.isBlank() || request.by == auth.uid) return
-        if (_state.value.allowGuestControl) playback?.handleRemoteCommand(request.toCommand())
+        if (_state.value.allowGuestControl) {
+            playback?.handleRemoteCommand(
+                request.toCommand(
+                    { source, id, mediaId -> resolveOne(source, id, mediaId) },
+                    { refs -> resolveMany(refs) },
+                ),
+            )
+        }
         runCatching { delete("rooms/$roomCode/req", auth) }
     }
 
@@ -579,10 +604,15 @@ class FirebasePartyService(
         } else {
             state.pos
         }
-        var snapshot = state.toSnapshot().copy(positionMs = target, atEpochMs = serverNow)
+        var snapshot = state.toSnapshot { source, id, mediaId -> resolveOne(source, id, mediaId) }
+            .copy(positionMs = target, atEpochMs = serverNow)
         // 队列版本变了才去拉 queue 节点；平时只轮询 state，省流量。
         val rev = state.queueRev
-        if (rev != null && rev != lastFetchedQueueRev) {
+        if (rev == null) {
+            // 规则不支持 queueRev（或还没有过队列变更）：不要沿用上一轮的旧队列，
+            // 否则换歌单后会一直显示过期的待播放列表。
+            remoteQueue = emptyList()
+        } else if (rev != lastFetchedQueueRev) {
             lastFetchedQueueRev = rev
             runCatching { fetchQueue(auth) }.onSuccess { remoteQueue = it }
         }
@@ -593,14 +623,46 @@ class FirebasePartyService(
         playback?.applyRemoteSnapshot(snapshot)
     }
 
-    /** queue 节点存的是一个 JSON 字符串（规则要求 string），这里解出歌曲列表。 */
+    /** 单首解析：本地缓存优先，没有再回源平台详情接口。加超时，避免网络卡住把房间状态一起拖死。 */
+    private suspend fun resolveOne(source: MusicSource, id: String, mediaId: String): Track? {
+        if (id.isBlank()) return null
+        TrackMetaCache.find(source, id)?.let { return it }
+        val resolved = withTimeoutOrNull(6_000L) {
+            runCatching { trackResolver?.resolveOne(source, id, mediaId) }.getOrNull()
+        } ?: return null
+        TrackMetaCache.remember(resolved)
+        return resolved
+    }
+
+    /** 批量解析队列身份；解析器按顺序返回，缺的用空元信息占位，避免整条队列丢掉。 */
+    private suspend fun resolveMany(refs: List<TrackRef>): List<Track> {
+        if (refs.isEmpty()) return emptyList()
+        val resolved = withTimeoutOrNull(10_000L) {
+            runCatching { trackResolver?.resolveMany(refs) }.getOrNull()
+        }.orEmpty()
+        val byKey = resolved.associateBy { it.key }
+        return refs.map { ref ->
+            byKey["${ref.source}:${ref.id}"] ?: Track(
+                source = runCatching { MusicSource.valueOf(ref.source) }.getOrDefault(MusicSource.NETEASE),
+                id = ref.id,
+                name = "",
+                artists = "",
+                mediaId = ref.mediaId,
+            )
+        }
+    }
+
+    /** queue 节点存的是身份行格式（旧数据可能是完整 Track JSON），解出后按需回查元信息。 */
     private suspend fun fetchQueue(auth: Auth): List<Track> {
         val text = http.getText(roomUrl("rooms/$roomCode/queue", auth)).trim()
         if (text.isBlank() || text == "null") return emptyList()
         val raw = runCatching { Json.parseToJsonElement(text).jsonPrimitive.content }.getOrNull() ?: return emptyList()
-        return runCatching {
-            json.decodeFromString(ListSerializer(Track.serializer()), raw)
-        }.getOrDefault(emptyList())
+        val decoded = decodeTrackRefs(raw)
+        if (decoded.legacy.isNotEmpty()) {
+            TrackMetaCache.rememberAll(decoded.legacy)
+            return decoded.legacy
+        }
+        return resolveMany(decoded.refs)
     }
 
     private suspend fun heartbeat(auth: Auth) {

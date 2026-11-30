@@ -5,6 +5,7 @@ import app.listentogether.core.MusicException
 import app.listentogether.core.MusicSource
 import app.listentogether.core.Playlist
 import app.listentogether.core.Track
+import app.listentogether.core.TrackMetaCache
 import app.listentogether.core.lyrics.LyricsParser
 import app.listentogether.core.net.CookieJar
 import app.listentogether.core.net.Http
@@ -103,6 +104,43 @@ class QqApi(private val http: Http) {
 
     private fun cover(albumMid: String): String =
         if (albumMid.isBlank()) "" else "https://y.gtimg.cn/music/photo_new/T002R300x300M000$albumMid.jpg"
+
+    // ---------------------------------------------------------------- 歌曲详情（云房间按 ID 回查）
+
+    /**
+     * 按 songmid 查一首歌的详情。
+     *
+     * 云房间里只传身份，接收端缓存没有时用这个接口补歌名/歌手/封面。
+     * 这个接口匿名可访问，不需要 Cookie。
+     */
+    suspend fun songDetail(mid: String, mediaId: String = ""): Track? {
+        if (mid.isBlank()) return null
+        val text = runCatching {
+            http.getText(
+                "https://c.y.qq.com/v8/fcg-bin/fcg_play_single_song.fcg?songmid=${mid.encodeURLParameter()}&format=json&platform=yqq",
+                headers(),
+            )
+        }.getOrNull() ?: return null
+        val root = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return null
+        val data = root.arr("data")?.objects()?.firstOrNull() ?: return null
+        val name = data.str("name").ifBlank { data.str("title") }
+        if (name.isBlank()) return null
+        val album = data.obj("album")
+        val singers = data.arr("singer")?.objects()?.mapNotNull { it.str("name") }.orEmpty()
+        val track = Track(
+            source = MusicSource.QQ,
+            id = mid,
+            mediaId = mediaId.ifBlank { data.obj("file")?.str("media_mid").orEmpty() },
+            name = name,
+            artists = singers.joinToString(" / ").ifEmpty { "未知歌手" },
+            album = album?.str("name").orEmpty(),
+            coverUrl = cover(album?.str("mid").orEmpty()),
+            durationMs = data.long("interval") * 1000L,
+            link = "https://y.qq.com/n/ryqq/songDetail/$mid",
+        )
+        TrackMetaCache.remember(track)
+        return track
+    }
 
     // ---------------------------------------------------------------- 播放地址
 

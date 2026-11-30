@@ -8,6 +8,7 @@ import app.listentogether.core.MusicSource
 import app.listentogether.core.Playlist
 import app.listentogether.core.QualityInfo
 import app.listentogether.core.Track
+import app.listentogether.core.TrackMetaCache
 import app.listentogether.core.lyrics.LyricsParser
 import app.listentogether.core.net.CookieJar
 import app.listentogether.core.net.Http
@@ -125,6 +126,53 @@ class NeteaseApi(private val http: Http) {
                 link = "https://music.163.com/song?id=$id",
             )
         }
+    }
+
+    // ---------------------------------------------------------------- 歌曲详情（云房间按 ID 回查）
+
+    /**
+     * 按 ID 批量查歌曲详情。
+     *
+     * 云房间只传身份（source/id/mediaId），歌名、歌手、封面这些展示信息由接收端查本地缓存，
+     * 缓存没有时用这个接口补一次；老接口一次可以带多个 id，匿名也能访问。
+     */
+    suspend fun songDetails(ids: List<String>): List<Track> {
+        val clean = ids.map { it.trim() }
+            .filter { it.isNotEmpty() && it.all(Char::isDigit) }
+            .distinct()
+        if (clean.isEmpty()) return emptyList()
+        val text = runCatching {
+            http.getText("https://music.163.com/api/song/detail?ids=[${clean.joinToString(",")}]", headers())
+        }.getOrNull() ?: return emptyList()
+        val root = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return emptyList()
+        val songs = root.arr("songs")?.objects() ?: return emptyList()
+        val tracks = songs.mapNotNull { parseDetail(it) }
+        TrackMetaCache.rememberAll(tracks)
+        return tracks
+    }
+
+    suspend fun songDetail(id: String): Track? = songDetails(listOf(id)).firstOrNull()
+
+    private fun parseDetail(song: kotlinx.serialization.json.JsonObject): Track? {
+        val id = song.long("id")
+        if (id <= 0) return null
+        val artists = song.arr("artists")?.objects()?.mapNotNull { it.str("name") }
+            ?: song.arr("ar")?.objects()?.mapNotNull { it.str("name") }
+            ?: emptyList()
+        val album = song.obj("album") ?: song.obj("al")
+        val name = song.str("name")
+        if (name.isBlank()) return null
+        return Track(
+            source = MusicSource.NETEASE,
+            id = id.toString(),
+            name = name,
+            artists = artists.joinToString(" / ").ifEmpty { "未知歌手" },
+            album = album?.str("name").orEmpty(),
+            coverUrl = album?.str("picUrl").orEmpty(),
+            durationMs = song.long("duration").takeIf { it > 0 } ?: song.long("dt"),
+            fee = song.int("fee"),
+            link = "https://music.163.com/song?id=$id",
+        )
     }
 
     // ---------------------------------------------------------------- 播放地址

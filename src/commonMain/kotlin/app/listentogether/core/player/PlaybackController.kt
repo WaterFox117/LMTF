@@ -13,6 +13,7 @@ import app.listentogether.core.PlayerState
 import app.listentogether.core.RepeatMode
 import app.listentogether.core.Storage
 import app.listentogether.core.Track
+import app.listentogether.core.TrackMetaCache
 import app.listentogether.core.platform.Platform
 import app.listentogether.core.source.netease.NeteaseApi
 import app.listentogether.core.source.netease.ResolvedUrl
@@ -218,6 +219,7 @@ class PlaybackController(
         keepQuality: Boolean = false,
     ) {
         if (!keepQuality) quality = defaultQuality
+        TrackMetaCache.remember(track)
         val q = if (queue.isEmpty()) listOf(track) else queue
         val idx = q.indexOfFirst { it.key == track.key }.let { if (it < 0) 0 else it }
         _state.update {
@@ -238,6 +240,8 @@ class PlaybackController(
             )
         }
         val gen = ++generation
+        // 云房间只传身份时，队列里可能是一个没有歌名/封面的占位；播到它时补一次元信息。
+        if (track.name.isBlank()) fillMetadata(track)
         publish()
         loadLyrics(track, gen)
         if (track.source == MusicSource.NETEASE) {
@@ -284,6 +288,30 @@ class PlaybackController(
                         onNotice(msg)
                     }
                 }
+        }
+    }
+
+    /** 元信息缺失（云房间只传了身份）时按 ID 回查一次，回填当前曲和队列里的占位。 */
+    private fun fillMetadata(track: Track) {
+        scope.launch {
+            val full = runCatching {
+                TrackMetaCache.find(track.source, track.id) ?: when (track.source) {
+                    MusicSource.NETEASE -> netease.songDetails(listOf(track.id)).firstOrNull()
+                    MusicSource.QQ -> qq.songDetail(track.id, track.mediaId)
+                }
+            }.getOrNull() ?: return@launch
+            TrackMetaCache.remember(full)
+            _state.update { st ->
+                if (st.current?.key != full.key) {
+                    st
+                } else {
+                    st.copy(
+                        current = full,
+                        queue = st.queue.map { if (it.key == full.key) full else it },
+                        durationMs = if (st.durationMs > 0L) st.durationMs else full.durationMs,
+                    )
+                }
+            }
         }
     }
 
