@@ -83,7 +83,7 @@ fun QueueDrawer() {
                     Modifier
                         .size(26.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.07f))
+                        .background(AppColors.hover)
                         .clickable { app.queueOpen = false },
                     contentAlignment = Alignment.Center,
                 ) {

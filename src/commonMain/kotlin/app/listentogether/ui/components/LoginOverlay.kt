@@ -89,7 +89,7 @@ fun LoginOverlay() {
                     Modifier
                         .size(30.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.06f))
+                        .background(AppColors.hover)
                         .clickable { app.closeLogin() },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -106,7 +106,7 @@ fun LoginOverlay() {
             Row(
                 Modifier
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.04f))
+                    .background(AppColors.hover)
                     .padding(4.dp),
             ) {
                 LoginTab("网易云扫码", tab == 0) { tab = 0 }
@@ -189,7 +189,7 @@ fun LoginOverlay() {
                                 .height(62.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(Color.White.copy(alpha = 0.045f))
-                                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+                                .border(1.dp, AppColors.hover, RoundedCornerShape(10.dp))
                                 .padding(10.dp),
                             textStyle = TextStyle(color = AppColors.text, fontSize = 11.sp, lineHeight = 16.sp),
                             cursorBrush = SolidColor(AppColors.accent),
@@ -225,7 +225,7 @@ fun LoginOverlay() {
                             .height(110.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color.White.copy(alpha = 0.045f))
-                            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                            .border(1.dp, AppColors.hover, RoundedCornerShape(12.dp))
                             .padding(12.dp),
                         textStyle = TextStyle(color = AppColors.text, fontSize = 11.sp, lineHeight = 17.sp),
                         cursorBrush = SolidColor(AppColors.accent),

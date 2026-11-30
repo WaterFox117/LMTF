@@ -193,7 +193,7 @@ fun CircleIconButton(
     modifier: Modifier = Modifier,
     size: Dp = 36.dp,
     tint: Color = AppColors.text,
-    background: Color = Color.White.copy(alpha = 0.06f),
+    background: Color = AppColors.hover,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -479,7 +479,7 @@ fun EmptyState(
             Modifier
                 .size(74.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.05f)),
+                .background(AppColors.hover),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, null, tint = AppColors.textFaint, modifier = Modifier.size(32.dp))
@@ -558,9 +558,10 @@ fun ToastHost(modifier: Modifier = Modifier) {
                     }
                     Row(
                         Modifier
+                            .shadow(14.dp, RoundedCornerShape(50), clip = false, ambientColor = AppColors.panelShadow, spotColor = AppColors.panelShadow)
                             .clip(RoundedCornerShape(50))
-                            .background(Color(0xEE1A1524))
-                            .border(1.dp, color.copy(alpha = 0.3f), RoundedCornerShape(50))
+                            .background(AppColors.surface.copy(alpha = 0.96f))
+                            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(50))
                             .padding(horizontal = 16.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -590,9 +591,9 @@ fun TagChip(text: String, selected: Boolean = false, onClick: () -> Unit) {
             .background(
                 if (selected) AppColors.accent
                 else if (hovered) Color.White.copy(alpha = 0.1f)
-                else Color.White.copy(alpha = 0.05f),
+                else AppColors.hover,
             )
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(50))
+            .border(1.dp, AppColors.hover, RoundedCornerShape(50))
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),

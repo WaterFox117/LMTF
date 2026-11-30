@@ -223,7 +223,7 @@ fun SettingsPage() {
                     .height(86.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color.White.copy(alpha = 0.045f))
-                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                    .border(1.dp, AppColors.hover, RoundedCornerShape(12.dp))
                     .padding(12.dp),
                 textStyle = TextStyle(color = AppColors.text, fontSize = 11.sp, lineHeight = 17.sp),
                 cursorBrush = SolidColor(AppColors.accent),
@@ -355,8 +355,8 @@ fun SettingsPage() {
                         .width(110.dp)
                         .height(38.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color.White.copy(alpha = 0.05f))
-                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+                        .background(AppColors.hover)
+                        .border(1.dp, AppColors.hover, RoundedCornerShape(10.dp))
                         .padding(horizontal = 10.dp),
                     singleLine = true,
                     textStyle = TextStyle(color = AppColors.text, fontSize = 12.sp),
@@ -381,8 +381,8 @@ fun SettingsPage() {
                     .fillMaxWidth()
                     .height(38.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color.White.copy(alpha = 0.05f))
-                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+                    .background(AppColors.hover)
+                    .border(1.dp, AppColors.hover, RoundedCornerShape(10.dp))
                     .padding(horizontal = 10.dp),
                 singleLine = true,
                 textStyle = TextStyle(color = AppColors.text, fontSize = 12.sp),
@@ -579,7 +579,7 @@ private fun AccountRow(
                     .background(
                         Brush.linearGradient(
                             if (loggedIn) listOf(AppColors.accent, AppColors.violet)
-                            else listOf(Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.06f)),
+                            else listOf(Color.White.copy(alpha = 0.12f), AppColors.hover),
                         ),
                     ),
                 contentAlignment = Alignment.Center,
@@ -610,8 +610,8 @@ private fun SettingsInput(
             .fillMaxWidth()
             .height(40.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(Color.White.copy(alpha = 0.05f))
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+            .background(AppColors.hover)
+            .border(1.dp, AppColors.hover, RoundedCornerShape(10.dp))
             .padding(horizontal = 11.dp),
         singleLine = true,
         textStyle = TextStyle(color = AppColors.text, fontSize = 12.sp),

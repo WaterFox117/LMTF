@@ -138,7 +138,7 @@ private fun NavItem(
                     selected -> Brush.horizontalGradient(
                         listOf(AppColors.accent.copy(alpha = 0.18f), AppColors.violet.copy(alpha = 0.06f)),
                     )
-                    hovered -> Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.06f), Color.Transparent))
+                    hovered -> Brush.horizontalGradient(listOf(AppColors.hover, Color.Transparent))
                     else -> Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
                 },
             )

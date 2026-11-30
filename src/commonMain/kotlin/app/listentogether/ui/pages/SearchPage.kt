@@ -75,7 +75,7 @@ fun SearchPage() {
                 Modifier
                     .clip(RoundedCornerShape(50))
                     .background(Color.White.copy(alpha = 0.045f))
-                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(50))
+                    .border(1.dp, AppColors.hover, RoundedCornerShape(50))
                     .padding(4.dp),
             ) {
                 SourceSegment("网易云", search.source == MusicSource.NETEASE) {
@@ -137,7 +137,7 @@ private fun SearchField(
             .height(52.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(Color.White.copy(alpha = 0.055f))
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
+            .border(1.dp, AppColors.hover, RoundedCornerShape(16.dp))
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -162,7 +162,7 @@ private fun SearchField(
                 Modifier
                     .size(24.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.07f))
+                    .background(AppColors.hover)
                     .clickable(onClick = onClear),
                 contentAlignment = Alignment.Center,
             ) {

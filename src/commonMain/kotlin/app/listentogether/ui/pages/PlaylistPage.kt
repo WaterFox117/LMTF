@@ -61,7 +61,7 @@ fun PlaylistPage(playlist: Playlist) {
                 Modifier
                     .size(34.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.05f))
+                    .background(AppColors.hover)
                     .clickable { app.page = Page.Home },
                 contentAlignment = Alignment.Center,
             ) {

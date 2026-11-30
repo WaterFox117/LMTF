@@ -199,7 +199,7 @@ private fun Lobby(app: AppState, party: PartyUiState) {
                             Modifier
                                 .size(36.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.06f))
+                                .background(AppColors.hover)
                                 .clickable { hostCode = app.generateRoomCode() },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -365,7 +365,7 @@ private fun Room(app: AppState, party: PartyUiState) {
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color.White.copy(alpha = 0.06f))
+                                .background(AppColors.hover)
                                 .padding(horizontal = 9.dp, vertical = 4.dp),
                         )
                         Spacer(Modifier.width(10.dp))
@@ -382,7 +382,7 @@ private fun Room(app: AppState, party: PartyUiState) {
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color.White.copy(alpha = 0.06f))
+                            .background(AppColors.hover)
                             .padding(horizontal = 9.dp, vertical = 4.dp),
                     )
                     Spacer(Modifier.width(8.dp))
@@ -408,7 +408,7 @@ private fun Room(app: AppState, party: PartyUiState) {
                             fontSize = 12.sp,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color.White.copy(alpha = 0.04f))
+                                .background(AppColors.hover)
                                 .padding(horizontal = 9.dp, vertical = 4.dp),
                         )
                         Spacer(Modifier.width(6.dp))
@@ -424,7 +424,7 @@ private fun Room(app: AppState, party: PartyUiState) {
                                 .padding(end = 8.dp)
                                 .clip(RoundedCornerShape(50))
                                 .background(Color.White.copy(alpha = 0.055f))
-                                .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(50))
+                                .border(1.dp, AppColors.hover, RoundedCornerShape(50))
                                 .padding(horizontal = 9.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -625,8 +625,8 @@ private fun PartyField(
                 .fillMaxWidth()
                 .height(42.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(Color.White.copy(alpha = 0.05f))
-                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                .background(AppColors.hover)
+                .border(1.dp, AppColors.hover, RoundedCornerShape(12.dp))
                 .padding(horizontal = 12.dp),
             singleLine = true,
             textStyle = TextStyle(color = AppColors.text, fontSize = 13.sp),
