@@ -7,6 +7,17 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7F52FF?logo=kotlin)](https://kotlinlang.org/)
 [![Compose](https://img.shields.io/badge/Compose%20Multiplatform-1.8-4285F4)](https://www.jetbrains.com/lp/compose-multiplatform/)
 [![License](https://img.shields.io/badge/license-GPL--3.0-FF6B9D)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/WaterFox117/LMTF)](https://github.com/WaterFox117/LMTF/releases)
+
+## 下载
+
+到 [Releases](https://github.com/WaterFox117/LMTF/releases) 下载：
+
+- `ListenTogether-windows-x64-<版本>.zip`：免安装版，解压后运行 `ListenTogether.exe`（Windows x64）；
+- `ListenTogether-windows-x64-<版本>.jar`：单文件 jar，需要本机 JDK 21；
+- `SHA256SUMS.txt`：校验值。
+
+> 程序未做代码签名，首次运行可能被 SmartScreen 拦截：点「更多信息 → 仍要运行」一次即可（同一个 exe 只需放行一次）。
 
 ![首页](docs/screenshots/home.png)
 
