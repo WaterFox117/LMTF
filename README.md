@@ -8,6 +8,7 @@
 [![Compose](https://img.shields.io/badge/Compose%20Multiplatform-1.8-4285F4)](https://www.jetbrains.com/lp/compose-multiplatform/)
 [![License](https://img.shields.io/badge/license-GPL--3.0-FF6B9D)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/WaterFox117/LMTF)](https://github.com/WaterFox117/LMTF/releases)
+[![build-desktop](https://github.com/WaterFox117/LMTF/actions/workflows/build-desktop.yml/badge.svg)](https://github.com/WaterFox117/LMTF/actions/workflows/build-desktop.yml)
 
 ## 下载
 
