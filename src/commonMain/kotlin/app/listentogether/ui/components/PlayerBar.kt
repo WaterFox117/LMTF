@@ -38,8 +38,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -248,15 +246,11 @@ fun PlayerBar(modifier: Modifier = Modifier, compact: Boolean = false) {
                     }
                 }
                 if (!compact) {
-                    Slider(
-                        value = state.volume,
-                        onValueChange = { app.setVolume(it) },
-                        modifier = Modifier.width(82.dp).height(24.dp),
-                        colors = SliderDefaults.colors(
-                            thumbColor = AppColors.text,
-                            activeTrackColor = AppColors.textDim,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.12f),
-                        ),
+                    SeekBar(
+                        progress = state.volume,
+                        onSeek = { app.setVolume(it) },
+                        modifier = Modifier.width(96.dp),
+                        live = true,
                     )
                 }
                 Spacer(Modifier.width(6.dp))

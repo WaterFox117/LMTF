@@ -394,6 +394,8 @@ fun SeekBar(
     onSeek: (Float) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /** true 时拖动过程中持续回调（音量用），false 时只在松手后回调（进度条用） */
+    live: Boolean = false,
 ) {
     var dragging by remember { mutableStateOf(false) }
     var local by remember { mutableFloatStateOf(progress) }
@@ -430,6 +432,7 @@ fun SeekBar(
                 ) { change, _ ->
                     change.consume()
                     local = at(change.position.x)
+                    if (live) onSeek(local)
                 }
             },
     ) {
