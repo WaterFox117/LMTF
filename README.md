@@ -17,7 +17,11 @@
 - `ListenTogether-windows-x64-<版本>.jar`：单文件 jar，需要本机 JDK 21；
 - `SHA256SUMS.txt`：校验值。
 
-> 程序未做代码签名，首次运行可能被 SmartScreen 拦截：点「更多信息 → 仍要运行」一次即可（同一个 exe 只需放行一次）。
+> **代码签名**：Windows 构建通过 [SignPath Foundation](https://signpath.org/) 的免费开源代码签名服务签名，证书由 SignPath Foundation 签发。
+>
+> 在签名流程接入前发布的旧版本未签名，首次运行可能被 SmartScreen 拦截：点「更多信息 → 仍要运行」一次即可（同一个 exe 只需放行一次）。
+
+隐私说明见 [PRIVACY.md](PRIVACY.md)。
 
 ![首页](docs/screenshots/home.png)
 
