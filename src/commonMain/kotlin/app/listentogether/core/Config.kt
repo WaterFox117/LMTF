@@ -29,7 +29,7 @@ data class AppConfig(
     val nickname: String = "",
     val accent: String = "pink",
     /** 主题：GLASS / DARK / LIGHT */
-    val theme: String = "GLASS",
+    val theme: String = "LIGHT",
     val quality: String = "exhigh",
     val showLyricsOnPlayer: Boolean = true,
     /** Java Sound Mixer 名称；空 = 系统默认设备 */

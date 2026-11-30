@@ -20,6 +20,8 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -50,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -60,12 +63,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -209,14 +217,7 @@ fun PrimaryPill(
     Row(
         modifier
             .clip(RoundedCornerShape(50))
-            .background(
-                Brush.horizontalGradient(
-                    listOf(
-                        AppColors.accent.copy(alpha = if (hovered) 1f else 0.9f),
-                        AppColors.violet.copy(alpha = if (hovered) 1f else 0.85f),
-                    ),
-                ),
-            )
+            .background(AppColors.accent.copy(alpha = if (hovered) 1f else 0.92f))
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 10.dp),
@@ -391,29 +392,72 @@ fun SeekBar(
 ) {
     var dragging by remember { mutableStateOf(false) }
     var local by remember { mutableFloatStateOf(progress) }
-    LaunchedEffect(progress, dragging) {
-        if (!dragging) local = progress
-    }
-    Slider(
-        value = if (dragging) local else progress,
-        onValueChange = {
-            dragging = true
-            local = it
-        },
-        onValueChangeFinished = {
-            dragging = false
-            onSeek(local)
-        },
-        modifier = modifier.height(26.dp),
-        enabled = enabled,
-        colors = SliderDefaults.colors(
-            thumbColor = AppColors.accent,
-            activeTrackColor = AppColors.accent,
-            inactiveTrackColor = Color.White.copy(alpha = 0.12f),
-        ),
-    )
-}
+    LaunchedEffect(progress, dragging) { if (!dragging) local = progress }
+    var widthPx by remember { mutableIntStateOf(1) }
+    val shown = if (dragging) local else progress
 
+    fun at(x: Float): Float = if (widthPx <= 1) 0f else (x / widthPx).coerceIn(0f, 1f)
+
+    Canvas(
+        modifier
+            .fillMaxWidth()
+            .height(22.dp)
+            .onSizeChanged { widthPx = it.width }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures { offset ->
+                    local = at(offset.x)
+                    onSeek(local)
+                }
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        dragging = true
+                        local = at(offset.x)
+                    },
+                    onDragEnd = {
+                        dragging = false
+                        onSeek(local)
+                    },
+                    onDragCancel = { dragging = false },
+                ) { change, _ ->
+                    change.consume()
+                    local = at(change.position.x)
+                }
+            },
+    ) {
+        val cy = size.height / 2f
+        val trackH = 4.dp.toPx()
+        val thumbR = 6.dp.toPx()
+        val alpha = if (enabled) 1f else 0.4f
+
+        // 底轨：一整条，颜色很淡
+        drawRoundRect(
+            color = AppColors.text.copy(alpha = 0.14f * alpha),
+            topLeft = Offset(0f, cy - trackH / 2f),
+            size = Size(size.width, trackH),
+            cornerRadius = CornerRadius(trackH / 2f),
+        )
+        // 已播放：从 0 一直到滑块中心，和滑块连成一体
+        val x = thumbR + (size.width - 2 * thumbR) * shown.coerceIn(0f, 1f)
+        if (shown > 0.001f) {
+            drawRoundRect(
+                color = AppColors.accent.copy(alpha = alpha),
+                topLeft = Offset(0f, cy - trackH / 2f),
+                size = Size(x, trackH),
+                cornerRadius = CornerRadius(trackH / 2f),
+            )
+        }
+        // 滑块：圆形，落在已播放段末端
+        drawCircle(
+            color = AppColors.accent.copy(alpha = alpha),
+            radius = if (dragging) thumbR * 1.15f else thumbR,
+            center = Offset(x, cy),
+        )
+    }
+}
 @Composable
 fun EmptyState(
     title: String,

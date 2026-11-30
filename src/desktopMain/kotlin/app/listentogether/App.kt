@@ -35,6 +35,8 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +51,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.LocalDensity
 import java.awt.Cursor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -56,7 +59,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.window.WindowState
 import app.listentogether.core.AppState
+import app.listentogether.core.Log
 import app.listentogether.core.Page
+import app.listentogether.platform.WindowsGlass
 import app.listentogether.ui.LocalApp
 import app.listentogether.ui.LocalImageLoader
 import app.listentogether.ui.components.Backdrop
@@ -89,6 +94,30 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, onExit: 
         ListenTheme {
             val player by app.player.state.collectAsState()
             val cover = player.current?.coverUrl.orEmpty()
+            val density = LocalDensity.current.density
+            val glassRadius = (16 * density).toInt()
+
+            // 液态玻璃 / 浅色主题交给 DWM 做真正的“透到桌面并模糊”，深色主题用不透明底。
+            LaunchedEffect(app.themeKey) {
+                val light = app.themeKey.equals("LIGHT", ignoreCase = true)
+                val glass = app.themeKey.equals("GLASS", ignoreCase = true)
+                if (light || glass) {
+                    val ok = WindowsGlass.apply(window, if (light) 0x8CFFFFFF.toInt() else 0x590B0912.toInt(), glassRadius)
+                    Log.i("acrylic apply=$ok theme=${app.themeKey}")
+                } else {
+                    WindowsGlass.clear(window)
+                    WindowsGlass.roundCorners(window, glassRadius)
+                }
+            }
+            DisposableEffect(window) {
+                val listener = object : java.awt.event.ComponentAdapter() {
+                    override fun componentResized(e: java.awt.event.ComponentEvent) {
+                        WindowsGlass.roundCorners(window, glassRadius)
+                    }
+                }
+                window.addComponentListener(listener)
+                onDispose { window.removeComponentListener(listener) }
+            }
             BoxWithConstraints(Modifier.fillMaxSize().background(Color.Transparent)) {
                 val compact = maxWidth < 980.dp
                 val sidebarWidth = if (compact) 198.dp else 228.dp

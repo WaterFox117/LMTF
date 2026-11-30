@@ -44,6 +44,8 @@ kotlin {
                 implementation("io.ktor:ktor-client-cio:3.1.3")
                 implementation("javazoom:jlayer:1.0.1")
                 implementation("org.slf4j:slf4j-simple:2.0.17")
+                implementation("net.java.dev.jna:jna:5.14.0")
+                implementation("net.java.dev.jna:jna-platform:5.14.0")
             }
         }
     }

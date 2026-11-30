@@ -3,6 +3,7 @@ package app.listentogether.ui.pages
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -40,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -162,118 +164,53 @@ private fun HeroCard(playlist: Playlist?, showVinyl: Boolean = true) {
     Box(
         Modifier
             .fillMaxWidth()
-            .height(226.dp)
-            .clip(RoundedCornerShape(26.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(Color(0xFF3A1230), Color(0xFF241340), Color(0xFF10101E)),
-                ),
-            ),
+            .height(210.dp)
+            .shadow(18.dp, RoundedCornerShape(28.dp), clip = false, ambientColor = AppColors.panelShadow, spotColor = AppColors.panelShadow)
+            .clip(RoundedCornerShape(28.dp))
+            .background(AppColors.panelFill)
+            .border(1.dp, AppColors.panelBorder, RoundedCornerShape(28.dp)),
     ) {
-        val image = cover
-        if (image != null) {
-            Image(
-                bitmap = image,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                alpha = 0.22f,
-            )
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(Color(0xF2240F22), Color(0xB0201135), Color(0x33101020)),
-                        ),
-                    ),
-            )
-        }
-        Row(Modifier.fillMaxSize().padding(horizontal = 34.dp, vertical = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = 38.dp, vertical = 30.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(Modifier.weight(1f)) {
                 Text(
                     "今晚，听点什么？",
-                    color = Color.White,
-                    fontSize = 36.sp,
+                    color = AppColors.text,
+                    fontSize = 34.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.8).sp,
                 )
-                Spacer(Modifier.height(9.dp))
+                Spacer(Modifier.height(10.dp))
                 Text(
                     "从网易云和 QQ 音乐里挑一首，或者和朋友同步到同一秒。",
-                    color = Color.White.copy(alpha = 0.68f),
+                    color = AppColors.textDim,
                     fontSize = 13.sp,
                 )
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(24.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PrimaryPill("随便听听", { app.surpriseMe() }, icon = Icons.Rounded.PlayArrow)
+                    PrimaryPill(
+                        "随便听听",
+                        { app.surpriseMe() },
+                        icon = Icons.Rounded.PlayArrow,
+                    )
                     GhostPill("搜索歌曲", { app.page = Page.Search }, icon = Icons.Rounded.Search)
                 }
             }
-            if (showVinyl) Vinyl(cover = cover)
-        }
-    }
-}
-
-@Composable
-private fun Vinyl(cover: ImageBitmap?) {
-    Box(Modifier.size(170.dp), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier
-                .size(170.dp)
-                .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        listOf(Color(0xFF2A2030), Color(0xFF0C0A10)),
-                    ),
-                )
-                .padding(16.dp),
-        ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            listOf(
-                                Color.Transparent,
-                                Color.White.copy(alpha = 0.05f),
-                                Color.Transparent,
-                                Color.White.copy(alpha = 0.04f),
-                            ),
-                        ),
-                    ),
-            )
-        }
-        if (cover != null) {
-            Image(
-                bitmap = cover,
-                contentDescription = null,
-                modifier = Modifier
-                    .size(86.dp)
-                    .clip(CircleShape),
-                contentScale = ContentScale.Crop,
-            )
-        } else {
-            Box(
-                Modifier
-                    .size(86.dp)
-                    .clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(AppColors.accent, AppColors.violet))),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.PlayArrow, null, tint = Color(0xFF1A0710), modifier = Modifier.size(30.dp))
+            if (showVinyl) {
+                Box(
+                    Modifier
+                        .size(148.dp)
+                        .shadow(22.dp, RoundedCornerShape(24.dp), clip = false, ambientColor = Color.Black.copy(alpha = 0.45f), spotColor = Color.Black.copy(alpha = 0.3f))
+                        .clip(RoundedCornerShape(24.dp)),
+                ) {
+                    CoverArt(playlist?.coverUrl.orEmpty(), Modifier.fillMaxSize(), corner = 24.dp)
+                }
             }
         }
-        Box(
-            Modifier
-                .size(10.dp)
-                .clip(CircleShape)
-                .background(Color(0xFF0A0810)),
-        )
     }
 }
-
 @Composable
 private fun PlaylistCard(playlist: Playlist, modifier: Modifier = Modifier) {
     val app = LocalApp.current

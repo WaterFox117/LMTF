@@ -22,7 +22,7 @@ enum class AppTheme(val label: String, val key: String) {
 
     companion object {
         fun fromKey(key: String): AppTheme =
-            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: GLASS
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: LIGHT
     }
 }
 
