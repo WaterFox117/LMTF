@@ -193,41 +193,46 @@ fun StagePage() {
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(30.dp))
-                if (lyrics == null || lyrics.lines.isEmpty()) {
-                    Text(
-                        if (state.lyricsLoading) "歌词加载中…" else "这首歌还没有歌词",
-                        color = AppColors.textFaint,
-                        fontSize = 13.sp,
-                    )
-                } else {
-                    LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        itemsIndexed(lyrics.lines) { index, line ->
-                            val isActive = index == active
-                            Text(
-                                line.text.ifBlank { "…" },
-                                color = if (isActive) AppColors.text else AppColors.textFaint,
-                                fontSize = if (isActive) 20.sp else 16.sp,
-                                fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
-                                lineHeight = if (isActive) 28.sp else 24.sp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { app.player.seekTo(line.timeMs) }
-                                    .padding(vertical = 2.dp),
-                            )
+                // 歌词和「接下来」作为一个正文块整体右移 16dp：标题仍是左对齐的“封面”，
+                // 正文压在它右边一点，避免整列共用一条左边线、层级糊在一起。
+                val lyricsIndent = 16.dp
+                Column(Modifier.weight(1f).fillMaxWidth().padding(start = lyricsIndent)) {
+                    if (lyrics == null || lyrics.lines.isEmpty()) {
+                        Text(
+                            if (state.lyricsLoading) "歌词加载中…" else "这首歌还没有歌词",
+                            color = AppColors.textFaint,
+                            fontSize = 13.sp,
+                        )
+                    } else {
+                        LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            itemsIndexed(lyrics.lines) { index, line ->
+                                val isActive = index == active
+                                Text(
+                                    line.text.ifBlank { "…" },
+                                    color = if (isActive) AppColors.text else AppColors.textFaint,
+                                    fontSize = if (isActive) 20.sp else 16.sp,
+                                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                                    lineHeight = if (isActive) 28.sp else 24.sp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { app.player.seekTo(line.timeMs) }
+                                        .padding(vertical = 2.dp),
+                                )
+                            }
+                            item { Spacer(Modifier.height(40.dp)) }
                         }
-                        item { Spacer(Modifier.height(40.dp)) }
                     }
-                }
-                val next = state.queue.getOrNull(state.index + 1)
-                if (next != null) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("接下来", color = AppColors.textFaint, fontSize = 10.sp, letterSpacing = 1.sp)
-                        Spacer(Modifier.width(10.dp))
-                        Text(next.name, color = AppColors.textDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Spacer(Modifier.width(6.dp))
-                        Text("· ${next.artists}", color = AppColors.textFaint, fontSize = 11.sp, maxLines = 1)
+                    val next = state.queue.getOrNull(state.index + 1)
+                    if (next != null) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("接下来", color = AppColors.textFaint, fontSize = 10.sp, letterSpacing = 1.sp)
+                            Spacer(Modifier.width(10.dp))
+                            Text(next.name, color = AppColors.textDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.width(6.dp))
+                            Text("· ${next.artists}", color = AppColors.textFaint, fontSize = 11.sp, maxLines = 1)
+                        }
                     }
                 }
             }

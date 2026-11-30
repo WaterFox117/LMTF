@@ -36,9 +36,14 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
 2. **播放胶囊比卡片再外扩 8dp**（`App.kt`）
    - 页面内容左右内边距是 30dp，胶囊原本是 `contentStart + 38 / 56`，等于比「推荐歌单」卡片
      两边各**缩进** 8dp；现在改成 `contentStart + 22 / 40`，即两边各**外扩** 8dp。
+3. **舞台右栏歌词块右移 16dp**（`ui/pages/StagePage.kt`）
+   - 「正在播放 / 歌名 / 歌手」保持贴左；歌词和「接下来」作为一个正文块
+     加 `padding(start = 16.dp)`；
+   - 目的：标题和歌词不再共用同一条左边线，标题像封面、正文往后退一格，层级更清楚。
 
 验证截图（本机 175% 缩放、窗口 1200×740dp）：`build/screens/v4-home.png`、
-`build/screens/v7-queue-filled.png`（build/ 不入库，重装可能没有）。
+`build/screens/v7-queue-filled.png`、`build/screens/stage-after3.png`
+（build/ 不入库，重装可能没有）。
 
 ## 三、主题系统怎么工作
 
@@ -64,6 +69,7 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
 | 播放胶囊 | 高 88dp、圆角 28dp、内边距 18dp；水平 = `contentStart + 30 - 8` 到 `18 + 30 - 8`，即比卡片两边各宽 8dp；底部 16dp |
 | 竖坞 | 宽 60dp、圆角 30dp、内边距 10dp，左 16dp 垂直居中；非舞台页整体上移 53dp（spring） |
 | 队列浮层 | 宽 390dp、内边距 18dp；浅色 surface 渐变 + 左 1dp 描边；遮罩浅 20% / 深 33% |
+| 舞台右栏 | 标题块（正在播放 / 歌名 / 歌手）贴左；歌词正文块（含「接下来」）再右移 16dp |
 | 字体 | 实际字号在 `AppTypography`（44/30/24/18/15/14/13/11）；DESIGN.md 里的 5 档是目标规范 |
 
 ## 五、已知问题 / 下一步
