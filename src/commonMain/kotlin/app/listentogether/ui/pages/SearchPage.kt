@@ -1,0 +1,221 @@
+package app.listentogether.ui.pages
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.listentogether.core.MusicSource
+import app.listentogether.ui.LocalApp
+import app.listentogether.ui.components.EmptyState
+import app.listentogether.ui.components.ErrorState
+import app.listentogether.ui.components.LoadingState
+import app.listentogether.ui.components.SourceBadge
+import app.listentogether.ui.components.TagChip
+import app.listentogether.ui.components.TrackRow
+import app.listentogether.ui.theme.AppColors
+
+@Composable
+fun SearchPage() {
+    val app = LocalApp.current
+    val search = app.search
+    val player by app.player.state.collectAsState()
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 24.dp),
+    ) {
+        Text("搜索", style = MaterialTheme.typography.headlineLarge, color = AppColors.text)
+        Spacer(Modifier.height(5.dp))
+        Text("两个平台一起搜，找到就直接播放", color = AppColors.textDim, fontSize = 13.sp)
+        Spacer(Modifier.height(20.dp))
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SearchField(
+                value = search.query,
+                placeholder = "搜索歌曲、歌手、专辑…",
+                onValueChange = { app.updateSearchQuery(it) },
+                onClear = { app.updateSearchQuery("") },
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(14.dp))
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.045f))
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(50))
+                    .padding(4.dp),
+            ) {
+                SourceSegment("网易云", search.source == MusicSource.NETEASE) {
+                    app.switchSearchSource(MusicSource.NETEASE)
+                }
+                SourceSegment("QQ 音乐", search.source == MusicSource.QQ) {
+                    app.switchSearchSource(MusicSource.QQ)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(22.dp))
+        when {
+            search.loading -> LoadingState(text = "正在搜索 ${search.query}…")
+            search.error != null -> ErrorState(search.error) { app.performSearch() }
+            !search.searched && search.query.isBlank() -> SearchSuggestions()
+            search.results.isEmpty() -> EmptyState(
+                "没有找到结果",
+                "换个关键词，或者切换另一个平台试试",
+                Modifier.fillMaxSize(),
+            )
+            else -> {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "找到 ${search.results.size} 首",
+                        color = AppColors.textDim,
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    SourceBadge(search.source)
+                }
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    itemsIndexed(search.results, key = { _, t -> t.key }) { index, track ->
+                        TrackRow(
+                            track = track,
+                            index = index,
+                            isCurrent = player.current?.key == track.key,
+                            isPlaying = player.playing,
+                            onClick = { app.player.playTrack(track, search.results) },
+                            onAddToQueue = { app.player.addToQueue(track) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchField(
+    value: String,
+    placeholder: String,
+    onValueChange: (String) -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier
+            .height(52.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.White.copy(alpha = 0.055f))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Search, null, tint = AppColors.textDim, modifier = Modifier.size(19.dp))
+        Spacer(Modifier.width(12.dp))
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.weight(1f),
+            singleLine = true,
+            textStyle = TextStyle(color = AppColors.text, fontSize = 14.sp),
+            cursorBrush = SolidColor(AppColors.accent),
+            decorationBox = { inner ->
+                if (value.isEmpty()) {
+                    Text(placeholder, color = AppColors.textFaint, fontSize = 14.sp)
+                }
+                inner()
+            },
+        )
+        if (value.isNotEmpty()) {
+            Box(
+                Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.07f))
+                    .clickable(onClick = onClear),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Close, "清除", tint = AppColors.textDim, modifier = Modifier.size(13.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceSegment(label: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        label,
+        color = if (selected) Color(0xFF1A0710) else AppColors.textDim,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(
+                if (selected) Brush.horizontalGradient(listOf(AppColors.accent, AppColors.violet))
+                else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 15.dp, vertical = 8.dp),
+    )
+}
+
+@Composable
+private fun SearchSuggestions() {
+    val app = LocalApp.current
+    val keywords = listOf("周杰伦", "告五人", "林俊杰", "陈奕迅", "纯音乐", "Taylor Swift", "Lofi", "摇滚")
+    Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
+        Text("试试这些", color = AppColors.textDim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp))
+        Spacer(Modifier.height(14.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            keywords.chunked(4).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { keyword ->
+                        TagChip(keyword) {
+                            app.updateSearchQuery(keyword)
+                            app.performSearch()
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(28.dp))
+        Text(
+            "网易云需要登录才能播放；QQ 音乐需要粘贴登录 Cookie。\n搜索和歌词不需要登录。",
+            color = AppColors.textFaint,
+            fontSize = 12.sp,
+            lineHeight = 20.sp,
+            modifier = Modifier.padding(horizontal = 8.dp),
+        )
+    }
+}

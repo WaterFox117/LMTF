@@ -1,0 +1,117 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    kotlin("multiplatform") version "2.1.21"
+    kotlin("plugin.serialization") version "2.1.21"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.1.21"
+    id("org.jetbrains.compose") version "1.8.2"
+}
+
+group = "app.listentogether"
+version = "1.4.0"
+
+kotlin {
+    jvm("desktop") {
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_21)
+        }
+    }
+
+    jvmToolchain(21)
+
+    sourceSets {
+        val commonMain by getting {
+            dependencies {
+                implementation(compose.runtime)
+                implementation(compose.foundation)
+                implementation(compose.material3)
+                implementation(compose.materialIconsExtended)
+                implementation(compose.ui)
+                implementation(compose.components.resources)
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
+                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
+                implementation("io.ktor:ktor-client-core:3.1.3")
+                implementation("io.ktor:ktor-client-content-negotiation:3.1.3")
+                implementation("io.ktor:ktor-serialization-kotlinx-json:3.1.3")
+                implementation("com.google.zxing:core:3.5.3")
+            }
+        }
+        val desktopMain by getting {
+            dependencies {
+                implementation(compose.desktop.currentOs)
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
+                implementation("io.ktor:ktor-client-cio:3.1.3")
+                implementation("javazoom:jlayer:1.0.1")
+                implementation("org.slf4j:slf4j-simple:2.0.17")
+            }
+        }
+    }
+}
+
+compose.desktop {
+    application {
+        mainClass = "app.listentogether.MainKt"
+
+        nativeDistributions {
+            targetFormats(TargetFormat.Msi, TargetFormat.Deb)
+            packageName = "ListenTogether"
+            packageVersion = "1.4.0"
+            description = "一起听 - 网易云 / QQ 音乐桌面播放器"
+            vendor = "ListenTogether"
+            modules("java.desktop", "java.net.http", "jdk.unsupported")
+
+            windows {
+                iconFile.set(project.file("src/desktopMain/resources/icon.ico"))
+                menuGroup = "一起听"
+                shortcut = true
+                dirChooser = true
+                perUserInstall = true
+            }
+            linux {
+                packageName = "listentogether"
+                menuGroup = "Audio"
+                shortcut = true
+            }
+        }
+    }
+}
+
+/** 音频引擎冒烟测试：gradlew audioSmoke */
+tasks.register<JavaExec>("audioSmoke") {
+    group = "verification"
+    description = "下载一段 15 秒 MP3，验证 JLayer 解码、暂停、恢复和跳转"
+    val mainCompilation = kotlin.targets.getByName("desktop").compilations.getByName("main")
+    classpath = files(mainCompilation.output.allOutputs, mainCompilation.runtimeDependencyFiles)
+    mainClass.set("app.listentogether.AudioSmokeKt")
+    args = listOf(
+        (project.findProperty("audioUrl") as? String)
+            ?: "https://download.samplelib.com/mp3/sample-15s.mp3",
+    )
+}
+
+/** 网易云播放地址诊断：gradlew neteaseProbe -Pcookie=<path> -Pid=29999176 */
+tasks.register<JavaExec>("neteaseProbe") {
+    group = "verification"
+    description = "用真实 Cookie 请求网易云播放地址，打印真实异常"
+    val mainCompilation = kotlin.targets.getByName("desktop").compilations.getByName("main")
+    classpath = files(mainCompilation.output.allOutputs, mainCompilation.runtimeDependencyFiles)
+    mainClass.set("app.listentogether.NeteaseProbeKt")
+    args = listOf(
+        (project.findProperty("cookie") as? String) ?: "",
+        (project.findProperty("id") as? String) ?: "29999176",
+    )
+}
+
+/** 云房间自检：gradlew partyProbe -Pconfig=<config.json> */
+tasks.register<JavaExec>("partyProbe") {
+    group = "verification"
+    description = "同一进程内起房主+客人，验证 Firebase 云房间的同步与指令链路"
+    val mainCompilation = kotlin.targets.getByName("desktop").compilations.getByName("main")
+    classpath = files(mainCompilation.output.allOutputs, mainCompilation.runtimeDependencyFiles)
+    mainClass.set("app.listentogether.PartyProbeKt")
+    args = listOf(
+        (project.findProperty("config") as? String) ?: "",
+        (project.findProperty("mode") as? String) ?: "relay",
+    )
+}

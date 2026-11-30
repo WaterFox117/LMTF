@@ -1,0 +1,553 @@
+package app.listentogether.core.player
+
+import app.listentogether.core.Lyrics
+import app.listentogether.core.Log
+import app.listentogether.core.MusicException
+import app.listentogether.core.MusicSource
+import app.listentogether.core.party.PartyCommand
+import app.listentogether.core.party.PartyCommandKind
+import app.listentogether.core.party.PartyPlayback
+import app.listentogether.core.party.PartyService
+import app.listentogether.core.party.PartySnapshot
+import app.listentogether.core.PlayerState
+import app.listentogether.core.RepeatMode
+import app.listentogether.core.Storage
+import app.listentogether.core.Track
+import app.listentogether.core.platform.Platform
+import app.listentogether.core.source.netease.NeteaseApi
+import app.listentogether.core.source.netease.ResolvedUrl
+import app.listentogether.core.source.qq.QqApi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+/**
+ * 播放控制器：负责队列、取流、歌词、一起听同步。
+ */
+class PlaybackController(
+    private val audio: AudioEngine,
+    private val netease: NeteaseApi,
+    private val qq: QqApi,
+    private val storage: Storage,
+    private val scope: CoroutineScope,
+    initialVolume: Float,
+    initialQuality: String = "exhigh",
+    private val onNotice: (String) -> Unit,
+) : AudioEngine.Listener, PartyPlayback {
+
+    private val _state = MutableStateFlow(PlayerState(volume = initialVolume.coerceIn(0f, 1f)))
+    val state: StateFlow<PlayerState> = _state.asStateFlow()
+
+    var party: PartyService? = null
+        private set
+
+    private var loadJob: Job? = null
+    private var lyricsJob: Job? = null
+    private var generation = 0
+    private var pendingPause = false
+    private var applyingRemote = false
+    private var quality: String = initialQuality.lowercase()
+    private var defaultQuality: String = initialQuality.lowercase()
+    private val urlCache = LinkedHashMap<String, Pair<String, Long>>()
+
+    /** 设置页里的默认音质：之后每一首都按它取流。 */
+    fun setQuality(value: String) {
+        val next = value.lowercase()
+        defaultQuality = next
+        if (next == quality) return
+        quality = next
+        urlCache.clear()
+        _state.update { it.copy(quality = next) }
+        Log.i("player.defaultQuality=$next")
+    }
+
+    /** 播放页里只对当前这首歌即时切音质（不改默认），保持进度重取流。 */
+    fun switchQuality(value: String) {
+        val track = _state.value.current ?: return
+        val next = value.lowercase()
+        if (next == quality) return
+        quality = next
+        urlCache.clear()
+        _state.update { it.copy(quality = next) }
+        Log.i("player.switchQuality=$next id=${track.id}")
+        playInternal(track, _state.value.queue, _state.value.positionMs, autoPlay = true, keepQuality = true)
+    }
+
+    init {
+        audio.setListener(this)
+        audio.setVolume(initialVolume.coerceIn(0f, 1f))
+    }
+
+    fun attachParty(partyService: PartyService) {
+        party = partyService
+    }
+
+    // ------------------------------------------------------------ 对外操作
+
+    fun playTrack(track: Track, queue: List<Track> = emptyList()) {
+        if (requestGuestAction { party?.requestPlayTrack(track, queue) }) return
+        playInternal(track, queue, 0L, true)
+    }
+
+    fun playAt(index: Int) {
+        val st = _state.value
+        val track = st.queue.getOrNull(index) ?: return
+        if (requestGuestAction { party?.requestPlayTrack(track, st.queue) }) return
+        playInternal(track, st.queue, 0L, true)
+    }
+
+    /** 把歌曲加入待播放队列（只有房主能加，客人只会收到提示）。 */
+    fun addToQueue(track: Track) {
+        val ps = party?.state?.value
+        if (ps != null && ps.inRoom && !ps.isHost) {
+            onNotice("只有房主可以添加待播放歌曲")
+            return
+        }
+        val st = _state.value
+        if (st.current == null) {
+            playInternal(track, listOf(track), 0L, true)
+            return
+        }
+        if (st.queue.any { it.key == track.key }) {
+            onNotice("队列里已经有这首歌了")
+            return
+        }
+        _state.update { it.copy(queue = it.queue + track) }
+        publish()
+        Log.i("queue.add id=${track.id} size=${_state.value.queue.size}")
+    }
+
+    fun toggle() {
+        val st = _state.value
+        if (requestGuestAction { party?.requestToggle(!st.playing, st.positionMs) }) return
+        if (st.current == null) {
+            if (st.queue.isNotEmpty()) playInternal(st.queue[0], st.queue, 0L, true)
+            return
+        }
+        if (st.playing) {
+            audio.pause()
+            _state.update { it.copy(playing = false) }
+        } else {
+            if (st.error != null) {
+                playInternal(st.current, st.queue, st.positionMs, true)
+            } else {
+                audio.resume()
+                _state.update { it.copy(playing = true) }
+            }
+        }
+        publish()
+    }
+
+    fun next() {
+        if (requestGuestAction { party?.requestNext() }) return
+        advance(1)
+    }
+
+    fun previous() {
+        if (requestGuestAction { party?.requestPrevious() }) return
+        if (_state.value.positionMs > 3500L) {
+            seekTo(0L)
+        } else {
+            advance(-1)
+        }
+    }
+
+    fun seekTo(positionMs: Long) {
+        val target = positionMs.coerceAtLeast(0L)
+        if (requestGuestAction { party?.requestSeek(target) }) return
+        audio.seekTo(target)
+        _state.update { it.copy(positionMs = target) }
+        publish()
+    }
+
+    fun setVolume(volume: Float) {
+        val v = volume.coerceIn(0f, 1f)
+        audio.setVolume(v)
+        _state.update { it.copy(volume = v) }
+    }
+
+    fun cycleRepeat() {
+        val next = when (_state.value.repeat) {
+            RepeatMode.OFF -> RepeatMode.ALL
+            RepeatMode.ALL -> RepeatMode.ONE
+            RepeatMode.ONE -> RepeatMode.OFF
+        }
+        _state.update { it.copy(repeat = next) }
+    }
+
+    fun toggleShuffle() {
+        _state.update { it.copy(shuffle = !it.shuffle) }
+    }
+
+    fun removeFromQueue(index: Int) {
+        val st = _state.value
+        if (index !in st.queue.indices) return
+        val newQueue = st.queue.toMutableList().apply { removeAt(index) }
+        val newIndex = when {
+            newQueue.isEmpty() -> -1
+            index < st.index -> st.index - 1
+            index == st.index -> st.index.coerceAtMost(newQueue.lastIndex)
+            else -> st.index
+        }
+        _state.update { it.copy(queue = newQueue, index = newIndex) }
+        publish()
+    }
+
+    fun clearQueue() {
+        _state.update { it.copy(queue = emptyList(), index = -1) }
+        publish()
+    }
+
+    fun setQueue(queue: List<Track>, index: Int = 0) {
+        _state.update { it.copy(queue = queue, index = index.coerceIn(0, queue.lastIndex.coerceAtLeast(0))) }
+        publish()
+    }
+
+    // ------------------------------------------------------------ 内部播放
+
+    private fun playInternal(
+        track: Track,
+        queue: List<Track>,
+        startMs: Long,
+        autoPlay: Boolean,
+        keepQuality: Boolean = false,
+    ) {
+        if (!keepQuality) quality = defaultQuality
+        val q = if (queue.isEmpty()) listOf(track) else queue
+        val idx = q.indexOfFirst { it.key == track.key }.let { if (it < 0) 0 else it }
+        _state.update {
+            it.copy(
+                current = track,
+                queue = q,
+                index = idx,
+                playing = false,
+                positionMs = startMs,
+                durationMs = track.durationMs,
+                buffering = true,
+                bufferProgress = 0f,
+                error = null,
+                lyrics = Lyrics(emptyList()),
+                lyricsLoading = true,
+                quality = quality,
+                qualityOptions = emptyList(),
+            )
+        }
+        val gen = ++generation
+        publish()
+        loadLyrics(track, gen)
+        if (track.source == MusicSource.NETEASE) {
+            scope.launch {
+                val options = runCatching { netease.probeQualities(track) }.getOrDefault(emptyList())
+                if (gen == generation && options.isNotEmpty()) {
+                    _state.update { it.copy(qualityOptions = options) }
+                }
+            }
+        }
+
+        loadJob?.cancel()
+        loadJob = scope.launch {
+            val resolved = try {
+                resolveUrl(track)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // 被新的播放请求顶掉：静默退出，什么都不要提示，更不能降级成试听地址。
+                return@launch
+            } catch (e: Exception) {
+                if (gen == generation) {
+                    val msg = e.message ?: "无法获取播放地址"
+                    _state.update { it.copy(buffering = false, playing = false, error = msg, lyricsLoading = false) }
+                    onNotice(msg)
+                }
+                return@launch
+            }
+            if (gen != generation) return@launch
+            pendingPause = !autoPlay
+            audio.setVolume(_state.value.volume)
+            val cache = runCatching { cachePath(track) }.getOrElse { error ->
+                Log.e("cachePath 失败，改用数据目录根路径", error)
+                storage.appDir() + "/cache/audio/" + track.source.name + "-" + track.id + ".mp3"
+            }
+            Log.i("audio.play source=${track.source} id=${track.id} trial=${resolved.trial} cache=$cache")
+            if (resolved.trial && track.fee != 0) {
+                onNotice("当前账号只能试听这首歌（会员歌曲需要对应会员权益）")
+            }
+            runCatching { audio.play(resolved.url, cache, streamHeaders(track), startMs, autoPlay) }
+                .onFailure { error ->
+                    val msg = error.message ?: "播放器启动失败"
+                    Log.e("audio.play 抛异常", error)
+                    if (gen == generation) {
+                        _state.update { it.copy(buffering = false, playing = false, error = msg) }
+                        onNotice(msg)
+                    }
+                }
+        }
+    }
+
+    private suspend fun resolveUrl(track: Track): ResolvedUrl {
+        val cached = urlCache[track.key]
+        if (cached != null && Platform.nowEpochMs() - cached.second < 3 * 60_000L) {
+            return ResolvedUrl(cached.first, trial = false)
+        }
+        val resolved = when (track.source) {
+            MusicSource.NETEASE -> netease.resolve(track, quality)
+            MusicSource.QQ -> ResolvedUrl(qq.songUrl(track), trial = false)
+        }
+        if (resolved.url.isBlank()) throw MusicException("平台没有返回播放地址。")
+        // 试听地址不缓存，否则接下来 3 分钟都会拿它当正式地址。
+        if (!resolved.trial) {
+            urlCache[track.key] = resolved.url to Platform.nowEpochMs()
+            if (urlCache.size > 80) {
+                val oldest = urlCache.entries.minByOrNull { it.value.second }?.key
+                if (oldest != null) urlCache.remove(oldest)
+            }
+        }
+        return resolved
+    }
+
+    private fun streamHeaders(track: Track): Map<String, String> = when (track.source) {
+        MusicSource.NETEASE -> mapOf(
+            "Referer" to "https://music.163.com/",
+            "Cookie" to netease.cookies.header("os=pc; appver=2.10.13"),
+        )
+        MusicSource.QQ -> mapOf(
+            "Referer" to "https://y.qq.com/",
+            "Cookie" to qq.cookies.header(),
+        )
+    }
+
+    private fun cachePath(track: Track): String {
+        val safe = "${track.source.name}-${track.id}".replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return storage.cachePath("audio/$safe.mp3")
+    }
+
+    private fun loadLyrics(track: Track, gen: Int) {
+        lyricsJob?.cancel()
+        lyricsJob = scope.launch {
+            val lyrics = runCatching {
+                when (track.source) {
+                    MusicSource.NETEASE -> netease.lyrics(track)
+                    MusicSource.QQ -> qq.lyrics(track)
+                }
+            }.getOrElse { Lyrics(emptyList(), synced = false) }
+            if (gen == generation && _state.value.current?.key == track.key) {
+                _state.update { it.copy(lyrics = lyrics, lyricsLoading = false) }
+            }
+        }
+    }
+
+    private fun advance(direction: Int, auto: Boolean = false) {
+        val st = _state.value
+        if (st.queue.isEmpty()) {
+            if (auto) {
+                _state.update { it.copy(playing = false) }
+                publish()
+            }
+            return
+        }
+        if (st.repeat == RepeatMode.ONE && auto && direction > 0 && st.current != null) {
+            audio.seekTo(0L)
+            _state.update { it.copy(positionMs = 0L) }
+            if (!st.playing) {
+                audio.resume()
+                _state.update { it.copy(playing = true) }
+            }
+            publish()
+            return
+        }
+        val size = st.queue.size
+        val nextIndex = when {
+            st.shuffle && size > 1 -> {
+                var candidate = st.index
+                repeat(8) {
+                    val n = (0 until size).random()
+                    if (n != st.index) {
+                        candidate = n
+                        return@repeat
+                    }
+                }
+                if (candidate == st.index) (st.index + 1) % size else candidate
+            }
+            else -> {
+                val raw = st.index + direction
+                when {
+                    raw in 0 until size -> raw
+                    st.repeat == RepeatMode.ALL -> (raw + size) % size
+                    else -> {
+                        if (auto) {
+                            _state.update { it.copy(playing = false, positionMs = it.durationMs) }
+                            publish()
+                        }
+                        return
+                    }
+                }
+            }
+        }
+        val track = st.queue[nextIndex]
+        playInternal(track, st.queue, 0L, true)
+    }
+
+    private fun requestGuestAction(action: () -> Unit): Boolean {
+        val ps = party?.state?.value ?: return false
+        if (!ps.inRoom || ps.isHost) return false
+        if (!ps.allowGuestControl) {
+            onNotice("房主还没有开放播放控制")
+            return true
+        }
+        action()
+        return true
+    }
+
+    private fun publish() {
+        if (applyingRemote) return
+        val ps = party?.state?.value ?: return
+        if (!ps.inRoom || !ps.isHost) return
+        party?.publish(buildSnapshot())
+    }
+
+    private fun buildSnapshot(): PartySnapshot {
+        val st = _state.value
+        return PartySnapshot(
+            track = st.current,
+            positionMs = st.positionMs,
+            playing = st.playing,
+            queue = st.queue,
+            atEpochMs = Platform.nowEpochMs(),
+        )
+    }
+
+    // ------------------------------------------------------------ 音频回调
+
+    override fun onStarted() {
+        _state.update { it.copy(playing = !pendingPause, buffering = false, bufferProgress = 1f, error = null) }
+        if (pendingPause) {
+            audio.pause()
+            pendingPause = false
+        }
+        publish()
+    }
+
+    override fun onProgress(positionMs: Long, durationMs: Long) {
+        _state.update {
+            it.copy(
+                positionMs = positionMs.coerceAtLeast(0L),
+                durationMs = if (durationMs > 0) durationMs else it.durationMs,
+            )
+        }
+    }
+
+    override fun onBuffering(progress: Float) {
+        _state.update { it.copy(buffering = true, bufferProgress = progress.coerceIn(0f, 1f)) }
+    }
+
+    override fun onEnded() {
+        advance(1, auto = true)
+    }
+
+    override fun onError(message: String) {
+        _state.update { it.copy(playing = false, buffering = false, error = message) }
+        onNotice(message)
+    }
+
+    override fun onPaused() {
+        _state.update { it.copy(playing = false) }
+        publish()
+    }
+
+    // ------------------------------------------------------------ 一起听
+
+    override fun applyRemoteSnapshot(snapshot: PartySnapshot) {
+        val track = snapshot.track
+        applyingRemote = true
+        try {
+            if (track == null) {
+                audio.stop()
+                _state.update { it.copy(current = null, playing = false, positionMs = 0L) }
+                return
+            }
+            val st = _state.value
+            val targetQueue = snapshot.queue.ifEmpty { listOf(track) }
+            if (st.current?.key != track.key) {
+                playInternal(track, targetQueue, snapshot.positionMs, snapshot.playing)
+                return
+            }
+            if (st.queue.map { it.key } != targetQueue.map { it.key }) {
+                val idx = targetQueue.indexOfFirst { it.key == track.key }
+                _state.update { it.copy(queue = targetQueue, index = if (idx < 0) 0 else idx) }
+            }
+            if (snapshot.playing) {
+                if (!st.playing) {
+                    audio.resume()
+                    _state.update { it.copy(playing = true) }
+                }
+                if (abs(st.positionMs - snapshot.positionMs) > 1800L) {
+                    audio.seekTo(snapshot.positionMs)
+                    _state.update { it.copy(positionMs = snapshot.positionMs) }
+                }
+            } else {
+                if (st.playing) {
+                    audio.pause()
+                }
+                _state.update { it.copy(playing = false, positionMs = snapshot.positionMs) }
+            }
+        } finally {
+            applyingRemote = false
+        }
+    }
+
+    override fun handleRemoteCommand(command: PartyCommand) {
+        applyingRemote = true
+        try {
+            when (command.kind) {
+                PartyCommandKind.PLAY_TRACK -> {
+                    val track = command.track ?: return
+                    applyingRemote = false
+                    playInternal(track, command.queue, 0L, true)
+                    publish()
+                    return
+                }
+                PartyCommandKind.TOGGLE -> {
+                    if (command.playing) {
+                        audio.resume()
+                        _state.update { it.copy(playing = true, positionMs = command.positionMs) }
+                    } else {
+                        audio.pause()
+                        _state.update { it.copy(playing = false, positionMs = command.positionMs) }
+                    }
+                }
+                PartyCommandKind.SEEK -> {
+                    audio.seekTo(command.positionMs)
+                    _state.update { it.copy(positionMs = command.positionMs) }
+                }
+                PartyCommandKind.NEXT -> {
+                    applyingRemote = false
+                    advance(1)
+                    publish()
+                    return
+                }
+                PartyCommandKind.PREV -> {
+                    applyingRemote = false
+                    advance(-1)
+                    publish()
+                    return
+                }
+            }
+        } finally {
+            applyingRemote = false
+        }
+        publish()
+    }
+
+    override fun currentSnapshot(): PartySnapshot = buildSnapshot()
+
+    // ------------------------------------------------------------ 生命周期
+
+    fun release() {
+        loadJob?.cancel()
+        lyricsJob?.cancel()
+        audio.release()
+    }
+}

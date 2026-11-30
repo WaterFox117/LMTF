@@ -1,0 +1,622 @@
+package app.listentogether.core
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.listentogether.core.net.Http
+import app.listentogether.core.party.PartyMode
+import app.listentogether.core.party.PartyService
+import app.listentogether.core.platform.ImageLoader
+import app.listentogether.core.platform.Platform
+import app.listentogether.core.platform.QrRenderer
+import app.listentogether.core.player.AudioEngine
+import app.listentogether.core.player.PlaybackController
+import app.listentogether.core.source.netease.NeteaseApi
+import app.listentogether.core.source.netease.NeteaseQrLogin
+import app.listentogether.core.source.qq.QqApi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlin.random.Random
+
+/**
+ * 应用状态。UI 只读这里的 Compose 状态，操作通过方法发起。
+ */
+class AppState(
+    val storage: Storage,
+    val http: Http,
+    val images: ImageLoader,
+    val qrRenderer: QrRenderer,
+    val audio: AudioEngine,
+    private val localParty: PartyService,
+    private val cloudParty: PartyService,
+    initialConfig: AppConfig,
+) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    val netease = NeteaseApi(http)
+    val qq = QqApi(http)
+    private val configManager = ConfigManager(storage)
+
+    var config by mutableStateOf(initialConfig)
+        private set
+
+    val player = PlaybackController(
+        audio = audio,
+        netease = netease,
+        qq = qq,
+        storage = storage,
+        scope = scope,
+        initialVolume = initialConfig.volume,
+        initialQuality = initialConfig.quality,
+        onNotice = { message -> toast(message, ToastKind.ERROR) },
+    )
+
+    val login: NeteaseQrLogin
+
+    /** 当前一起听后端：局域网 TCP 或 Firebase 云房间。 */
+    var party by mutableStateOf<PartyService>(
+        if (initialConfig.partyMode.equals("FIREBASE", ignoreCase = true)) cloudParty else localParty,
+    )
+        private set
+
+    val activePartyMode: PartyMode
+        get() = if (party === cloudParty) PartyMode.FIREBASE else PartyMode.LOCAL
+
+    val firebaseConfigured: Boolean
+        get() = config.firebaseDatabaseUrl.isNotBlank()
+
+    var page by mutableStateOf<Page>(Page.Home)
+    var home by mutableStateOf(HomeUiState())
+    var search by mutableStateOf(SearchUiState(source = initialConfig.sourceOrDefault()))
+    var playlistUi by mutableStateOf(PlaylistUiState())
+    var userPlaylists by mutableStateOf<List<Playlist>>(emptyList())
+    var userPlaylistsLoading by mutableStateOf(false)
+
+    var queueOpen by mutableStateOf(false)
+    var nowPlayingOpen by mutableStateOf(false)
+    var loginOpen by mutableStateOf(false)
+    var loginTab by mutableStateOf(0) // 0 = 网易云扫码，1 = QQ Cookie
+    /** Compose 可观察的登录态：CookieJar 本身不是 State，直接用 netease.loggedIn 不会触发重组。 */
+    var neteaseLoggedIn by mutableStateOf(initialConfig.neteaseCookie.isNotBlank())
+        private set
+    var qqLoggedIn by mutableStateOf(initialConfig.qqCookie.isNotBlank())
+        private set
+    var publicIp by mutableStateOf<String?>(null)
+    var cacheBytes by mutableStateOf(0L)
+
+    val toasts = mutableStateListOf<ToastMessage>()
+    private var toastSeq = 0L
+    private var searchJob: Job? = null
+    private var saveJob: Job? = null
+
+    init {
+        audio.setOutputDevice(initialConfig.audioDevice)
+        loadFirebaseProperties()
+        // 兼容单独的 Cookie 文件：config.json 写入失败或被清理时仍能保持登录。
+        val savedNeteaseCookie = config.neteaseCookie.ifBlank { storage.readText("netease_cookie.txt").orEmpty() }
+        if (savedNeteaseCookie.isNotBlank() && config.neteaseCookie.isBlank()) {
+            config = config.copy(neteaseCookie = savedNeteaseCookie)
+        }
+        netease.setCookie(savedNeteaseCookie)
+        qq.setCookie(config.qqCookie)
+        neteaseLoggedIn = netease.loggedIn
+        qqLoggedIn = qq.loggedIn
+        Log.i("init appDir=${storage.appDir()} cookieLen=${savedNeteaseCookie.length} loggedIn=${netease.loggedIn} nickname=${config.nickname}")
+        if (config.nickname.isBlank()) {
+            config = config.copy(nickname = "听友" + Random.nextInt(1000, 9999))
+            saveConfigNow()
+        }
+
+        login = NeteaseQrLogin(netease, qrRenderer, scope) { cookie, name ->
+            runCatching { storage.writeText("netease_cookie.txt", cookie) }
+                .onFailure { Log.e("netease_cookie.txt 写入失败", it) }
+            Log.i("netease login success name=$name cookieLen=${cookie.length}")
+            config = config.copy(
+                neteaseCookie = cookie,
+                neteaseNickname = name,
+                neteaseAvatar = netease.avatarUrl,
+            )
+            saveConfigNow()
+            neteaseLoggedIn = netease.loggedIn
+            toast("已登录网易云音乐：$name", ToastKind.SUCCESS)
+            refreshUserPlaylists()
+            loginOpen = false
+        }
+
+        cloudParty.updateCloudConfig(config.firebaseApiKey, config.firebaseDatabaseUrl, config.firebaseRelayUrl)
+        localParty.attach(player)
+        cloudParty.attach(player)
+        party.attach(player)
+        player.attachParty(party)
+
+        cacheBytes = runCatching { storage.cacheSizeBytes() }.getOrDefault(0L)
+        loadHome()
+        refreshUserPlaylists()
+        if (netease.loggedIn) syncNeteaseAccount()
+    }
+
+    // ---------------------------------------------------------------- 配置
+
+    fun saveConfig() {
+        saveJob?.cancel()
+        saveJob = scope.launch {
+            delay(350)
+            saveConfigNow()
+        }
+    }
+
+    private fun saveConfigNow() {
+        configManager.save(config)
+    }
+
+    /** 兼容 DangoMusic 的 firebase.properties：放到数据目录即可导入 apiKey / databaseUrl / relayUrl。 */
+    private fun loadFirebaseProperties() {
+        val raw = storage.readText("firebase.properties") ?: return
+        val values = raw.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") && it.contains('=') }
+            .associate { line ->
+                line.substringBefore('=').trim() to line.substringAfter('=').trim()
+            }
+        val next = config.copy(
+            firebaseApiKey = config.firebaseApiKey.ifBlank { values["apiKey"].orEmpty() },
+            firebaseDatabaseUrl = config.firebaseDatabaseUrl.ifBlank { values["databaseUrl"].orEmpty() },
+            firebaseRelayUrl = config.firebaseRelayUrl.ifBlank { values["relayUrl"].orEmpty() },
+        )
+        if (next != config) {
+            config = next
+            saveConfigNow()
+        }
+    }
+
+    fun setVolume(volume: Float) {
+        player.setVolume(volume)
+        config = config.copy(volume = volume)
+        saveConfig()
+    }
+
+    fun flushConfig() {
+        saveConfigNow()
+    }
+
+    fun setNickname(name: String) {
+        config = config.copy(nickname = name.take(24))
+        saveConfig()
+    }
+
+    fun hostRoomPortSave(port: Int) {
+        config = config.copy(roomPort = port)
+        saveConfigNow()
+        toast("端口已保存：$port", ToastKind.SUCCESS)
+    }
+
+    fun usePartyMode(mode: PartyMode) {
+        if (party.state.value.inRoom) {
+            toast("请先离开当前房间，再切换连接方式", ToastKind.INFO)
+            return
+        }
+        if (mode == activePartyMode) return
+        party = if (mode == PartyMode.FIREBASE) cloudParty else localParty
+        player.attachParty(party)
+        config = config.copy(partyMode = mode.name)
+        saveConfigNow()
+        toast("一起听方式：${mode.label}", ToastKind.SUCCESS)
+    }
+
+    private fun applyFirebaseConfig(apiKey: String, databaseUrl: String, relayUrl: String) {
+        config = config.copy(
+            firebaseApiKey = apiKey.trim(),
+            firebaseDatabaseUrl = databaseUrl.trim(),
+            firebaseRelayUrl = relayUrl.trim(),
+        )
+        cloudParty.updateCloudConfig(config.firebaseApiKey, config.firebaseDatabaseUrl, config.firebaseRelayUrl)
+        saveConfigNow()
+    }
+
+    fun saveFirebaseConfig(apiKey: String, databaseUrl: String, relayUrl: String) {
+        applyFirebaseConfig(apiKey, databaseUrl, relayUrl)
+        toast(
+            if (firebaseConfigured) "Firebase 配置已保存" else "Firebase 配置不完整",
+            if (firebaseConfigured) ToastKind.SUCCESS else ToastKind.ERROR,
+        )
+    }
+
+    fun testFirebaseConfig(apiKey: String, databaseUrl: String, relayUrl: String) {
+        applyFirebaseConfig(apiKey, databaseUrl, relayUrl)
+        if (!firebaseConfigured) {
+            toast("请先填写 Firebase Database URL", ToastKind.ERROR)
+            return
+        }
+        toast("正在测试 Firebase 连接…", ToastKind.INFO)
+        scope.launch {
+            cloudParty.testCloudConnection()
+                .onSuccess { toast(it, ToastKind.SUCCESS) }
+                .onFailure { toast(it.message ?: "Firebase 连接失败", ToastKind.ERROR) }
+        }
+    }
+
+    fun setAudioDevice(deviceId: String) {
+        config = config.copy(audioDevice = deviceId)
+        audio.setOutputDevice(deviceId)
+        saveConfigNow()
+        val position = player.state.value.positionMs
+        if (player.state.value.current != null) player.seekTo(position)
+        toast(
+            if (deviceId.isBlank()) "已切换为系统默认音频设备" else "音频输出已切换：$deviceId",
+            ToastKind.SUCCESS,
+        )
+    }
+
+    fun setQuality(quality: String) {
+        config = config.copy(quality = quality)
+        player.setQuality(quality)
+        saveConfig()
+    }
+
+    // ---------------------------------------------------------------- 首页
+
+    fun loadHome() {
+        if (home.loading) return
+        home = home.copy(loading = true, error = null)
+        scope.launch {
+            val result = runCatching {
+                val recommended = netease.recommendPlaylists(12)
+                val neteaseTops = netease.toplists().take(6)
+                recommended to (neteaseTops + qq.toplists())
+            }
+            home = result.fold(
+                onSuccess = { (rec, tops) ->
+                    HomeUiState(
+                        playlists = rec,
+                        toplists = tops,
+                        loading = false,
+                        error = if (rec.isEmpty()) "推荐歌单加载失败，请检查网络后重试" else null,
+                    )
+                },
+                onFailure = { e ->
+                    HomeUiState(
+                        loading = false,
+                        error = e.message ?: "加载失败，请检查网络",
+                    )
+                },
+            )
+        }
+    }
+
+    // ---------------------------------------------------------------- 搜索
+
+    fun updateSearchQuery(text: String) {
+        search = search.copy(query = text)
+        searchJob?.cancel()
+        if (text.isBlank()) {
+            search = search.copy(results = emptyList(), searched = false, error = null, loading = false)
+            return
+        }
+        searchJob = scope.launch {
+            delay(420)
+            performSearch()
+        }
+    }
+
+    fun switchSearchSource(source: MusicSource) {
+        if (search.source == source) return
+        search = search.copy(source = source, results = emptyList(), searched = false, error = null)
+        config = config.copy(lastSource = source.name)
+        saveConfig()
+        if (search.query.isNotBlank()) performSearch()
+    }
+
+    fun performSearch() {
+        val query = search.query.trim()
+        if (query.isEmpty()) return
+        val source = search.source
+        search = search.copy(loading = true, error = null, searched = true)
+        scope.launch {
+            val result = runCatching {
+                when (source) {
+                    MusicSource.NETEASE -> netease.search(query, 50)
+                    MusicSource.QQ -> qq.search(query, 50)
+                }
+            }
+            if (search.source != source || search.query.trim() != query) return@launch
+            search = result.fold(
+                onSuccess = { search.copy(results = it, loading = false) },
+                onFailure = { search.copy(loading = false, error = it.message ?: "搜索失败") },
+            )
+        }
+    }
+
+    // ---------------------------------------------------------------- 歌单
+
+    fun openPlaylist(playlist: Playlist) {
+        page = Page.PlaylistDetail(playlist)
+        playlistUi = PlaylistUiState(playlist = playlist, loading = true)
+        scope.launch {
+            val result = runCatching {
+                when (playlist.source) {
+                    MusicSource.NETEASE -> netease.playlistTracks(playlist.id)
+                    MusicSource.QQ -> qq.playlistTracks(playlist.id)
+                }
+            }
+            playlistUi = result.fold(
+                onSuccess = { PlaylistUiState(playlist = playlist, tracks = it, loading = false) },
+                onFailure = {
+                    PlaylistUiState(
+                        playlist = playlist,
+                        loading = false,
+                        error = it.message ?: "歌单加载失败",
+                    )
+                },
+            )
+        }
+    }
+
+    fun playPlaylist(playlist: Playlist) {
+        if (playlistUi.playlist?.id == playlist.id && playlistUi.tracks.isNotEmpty()) {
+            player.playTrack(playlistUi.tracks.first(), playlistUi.tracks)
+        } else {
+            scope.launch {
+                val tracks = runCatching {
+                    when (playlist.source) {
+                        MusicSource.NETEASE -> netease.playlistTracks(playlist.id)
+                        MusicSource.QQ -> qq.playlistTracks(playlist.id)
+                    }
+                }.getOrElse {
+                    toast(it.message ?: "歌单加载失败", ToastKind.ERROR)
+                    return@launch
+                }
+                if (tracks.isNotEmpty()) player.playTrack(tracks.first(), tracks)
+            }
+        }
+    }
+
+    fun surpriseMe() {
+        val pool = (home.playlists + home.toplists).filter { it.trackCount != 0 }
+        val playlist = pool.randomOrNull() ?: run {
+            toast("推荐还在路上，稍后再试", ToastKind.INFO)
+            return
+        }
+        scope.launch {
+            val tracks = runCatching {
+                when (playlist.source) {
+                    MusicSource.NETEASE -> netease.playlistTracks(playlist.id)
+                    MusicSource.QQ -> qq.playlistTracks(playlist.id)
+                }
+            }.getOrElse {
+                toast(it.message ?: "播放失败", ToastKind.ERROR)
+                return@launch
+            }
+            if (tracks.isNotEmpty()) player.playTrack(tracks.first(), tracks)
+        }
+    }
+
+    fun refreshUserPlaylists() {
+        if (!netease.loggedIn) {
+            userPlaylists = emptyList()
+            return
+        }
+        if (userPlaylistsLoading) return
+        userPlaylistsLoading = true
+        scope.launch {
+            val result = runCatching { netease.userPlaylists() }
+            userPlaylists = result.getOrDefault(emptyList())
+            userPlaylistsLoading = false
+        }
+    }
+
+    // ---------------------------------------------------------------- 账号
+
+    private fun syncNeteaseAccount() {
+        scope.launch {
+            val ok = netease.refreshAccount()
+            if (ok) {
+                config = config.copy(
+                    neteaseNickname = netease.nickname,
+                    neteaseAvatar = netease.avatarUrl,
+                )
+                saveConfigNow()
+                refreshUserPlaylists()
+            }
+        }
+    }
+
+    fun openLogin(tab: Int = 0) {
+        loginTab = tab
+        loginOpen = true
+        if (tab == 0) login.start()
+    }
+
+    fun closeLogin() {
+        login.cancel()
+        loginOpen = false
+    }
+
+    fun logoutNetease() {
+        netease.setCookie("")
+        runCatching { storage.writeText("netease_cookie.txt", "") }
+        config = config.copy(neteaseCookie = "", neteaseNickname = "", neteaseAvatar = "")
+        neteaseLoggedIn = false
+        saveConfigNow()
+        userPlaylists = emptyList()
+        toast("已退出网易云音乐", ToastKind.INFO)
+    }
+
+    /** 扫码异常时，允许直接粘贴浏览器里的 MUSIC_U / Cookie。 */
+    fun saveNeteaseCookie(raw: String): Boolean {
+        val input = raw.trim()
+        if (input.isBlank()) {
+            toast("网易云 Cookie 不能为空", ToastKind.ERROR)
+            return false
+        }
+        val cookie = if (input.contains('=')) input else "MUSIC_U=$input"
+        netease.setCookie(cookie)
+        if (!netease.loggedIn) {
+            toast("Cookie 里没有 MUSIC_U，请从 music.163.com 重新复制", ToastKind.ERROR)
+            return false
+        }
+        scope.launch {
+            if (!netease.refreshAccount()) {
+                toast("网易云 Cookie 无效或已过期，请重新扫码 / 重新复制", ToastKind.ERROR)
+                return@launch
+            }
+            runCatching { storage.writeText("netease_cookie.txt", netease.cookieExport()) }
+            config = config.copy(
+                neteaseCookie = netease.cookieExport(),
+                neteaseNickname = netease.nickname,
+                neteaseAvatar = netease.avatarUrl,
+            )
+            neteaseLoggedIn = netease.loggedIn
+            saveConfigNow()
+            refreshUserPlaylists()
+            loginOpen = false
+            toast("网易云登录成功：${netease.nickname.ifBlank { "已登录" }}", ToastKind.SUCCESS)
+        }
+        return true
+    }
+
+    fun saveQqCookie(raw: String): Boolean {        if (raw.isBlank()) {
+            toast("Cookie 不能为空", ToastKind.ERROR)
+            return false
+        }
+        qq.setCookie(raw)
+        if (!qq.loggedIn) {
+            toast("Cookie 缺少 uin 或 qqmusic_key，请从 y.qq.com 完整复制", ToastKind.ERROR)
+            return false
+        }
+        val name = "QQ 用户"
+        config = config.copy(qqCookie = raw, qqNickname = name)
+        qqLoggedIn = qq.loggedIn
+        saveConfigNow()
+        toast("QQ 音乐 Cookie 已保存", ToastKind.SUCCESS)
+        return true
+    }
+
+    fun logoutQq() {
+        qq.setCookie("")
+        config = config.copy(qqCookie = "", qqNickname = "")
+        qqLoggedIn = false
+        saveConfigNow()
+        toast("已清除 QQ 音乐登录", ToastKind.INFO)
+    }
+
+    /** 把当前账号 Cookie 打包成一段 JSON，方便同一账号在另一台设备登录。 */
+    fun exportAccountBundle(): String {
+        val bundle = AccountBundle(
+            neteaseCookie = config.neteaseCookie,
+            neteaseNickname = config.neteaseNickname,
+            neteaseAvatar = config.neteaseAvatar,
+            qqCookie = config.qqCookie,
+            qqNickname = config.qqNickname,
+        )
+        return Json { encodeDefaults = true }.encodeToString(AccountBundle.serializer(), bundle)
+    }
+
+    fun importAccountBundle(raw: String): Boolean {
+        val bundle = runCatching {
+            Json { ignoreUnknownKeys = true }.decodeFromString(AccountBundle.serializer(), raw.trim())
+        }.getOrNull()
+        if (bundle == null) {
+            toast("登录状态格式不正确，请重新复制完整内容", ToastKind.ERROR)
+            return false
+        }
+        if (bundle.neteaseCookie.isBlank() && bundle.qqCookie.isBlank()) {
+            toast("这段内容里没有登录信息", ToastKind.ERROR)
+            return false
+        }
+        if (bundle.neteaseCookie.isNotBlank()) {
+            netease.setCookie(bundle.neteaseCookie)
+            config = config.copy(
+                neteaseCookie = bundle.neteaseCookie,
+                neteaseNickname = bundle.neteaseNickname,
+                neteaseAvatar = bundle.neteaseAvatar,
+            )
+        }
+        if (bundle.qqCookie.isNotBlank()) {
+            qq.setCookie(bundle.qqCookie)
+            config = config.copy(
+                qqCookie = bundle.qqCookie,
+                qqNickname = bundle.qqNickname.ifBlank { "QQ 用户" },
+            )
+        }
+        saveConfigNow()
+        refreshUserPlaylists()
+        if (netease.loggedIn) syncNeteaseAccount()
+        toast("登录状态已导入，多台设备可以同时使用同一账号", ToastKind.SUCCESS)
+        return true
+    }
+
+    // ---------------------------------------------------------------- 一起听
+
+    fun generateRoomCode(): String = (100000..999999).random().toString()
+
+    fun hostRoom(port: Int, nickname: String, code: String) {
+        cloudParty.updateCloudConfig(config.firebaseApiKey, config.firebaseDatabaseUrl, config.firebaseRelayUrl)
+        scope.launch {
+            val result = party.host(port, nickname.ifBlank { config.nickname }, code)
+            result.onSuccess { address ->
+                toast("房间已创建：$address", ToastKind.SUCCESS)
+            }.onFailure {
+                toast(it.message ?: "创建房间失败", ToastKind.ERROR)
+            }
+        }
+        if (activePartyMode == PartyMode.LOCAL) {
+            scope.launch {
+                publicIp = runCatching { Platform.publicIpAddress() }.getOrNull()
+            }
+        }
+    }
+
+    fun joinRoom(address: String, nickname: String, code: String) {
+        cloudParty.updateCloudConfig(config.firebaseApiKey, config.firebaseDatabaseUrl, config.firebaseRelayUrl)
+        scope.launch {
+            val result = party.join(address, nickname.ifBlank { config.nickname }, code)
+            result.onSuccess {
+                toast("已加入房间", ToastKind.SUCCESS)
+            }.onFailure {
+                toast(it.message ?: "加入房间失败", ToastKind.ERROR)
+            }
+        }
+    }
+
+    fun leaveRoom() {
+        party.leave()
+        toast("已离开房间", ToastKind.INFO)
+    }
+
+    // ---------------------------------------------------------------- 杂项
+
+    fun toast(text: String, kind: ToastKind = ToastKind.INFO) {
+        val message = ToastMessage(++toastSeq, text, kind)
+        toasts.add(message)
+        scope.launch {
+            delay(3800)
+            toasts.remove(message)
+        }
+    }
+
+    fun clearCache() {
+        runCatching { storage.clearCache() }
+        cacheBytes = 0L
+        toast("缓存已清理", ToastKind.SUCCESS)
+    }
+
+    fun refreshCacheSize() {
+        cacheBytes = runCatching { storage.cacheSizeBytes() }.getOrDefault(0L)
+    }
+
+    fun openUrl(url: String) = Platform.openUrl(url)
+
+    fun openSearch(query: String? = null, source: MusicSource? = null) {
+        page = Page.Search
+        if (source != null) search = search.copy(source = source)
+        if (query != null) {
+            search = search.copy(query = query)
+            performSearch()
+        }
+    }
+}

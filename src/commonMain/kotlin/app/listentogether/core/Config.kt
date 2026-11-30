@@ -1,0 +1,76 @@
+package app.listentogether.core
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/**
+ * 平台存储抽象。桌面端写入用户目录；以后 Android 端可以用 Context.filesDir 实现同一接口。
+ */
+interface Storage {
+    fun appDir(): String
+    fun readText(name: String): String?
+    fun writeText(name: String, text: String)
+    /** 返回一个缓存文件路径（父目录会被创建）。 */
+    fun cachePath(name: String): String
+    fun cacheSizeBytes(): Long
+    fun clearCache()
+}
+
+@Serializable
+data class AppConfig(
+    val volume: Float = 0.8f,
+    val neteaseCookie: String = "",
+    val neteaseNickname: String = "",
+    val neteaseAvatar: String = "",
+    val qqCookie: String = "",
+    val qqNickname: String = "",
+    val lastSource: String = "NETEASE",
+    val roomPort: Int = 25888,
+    val nickname: String = "",
+    val accent: String = "pink",
+    val quality: String = "exhigh",
+    val showLyricsOnPlayer: Boolean = true,
+    /** Java Sound Mixer 名称；空 = 系统默认设备 */
+    val audioDevice: String = "",
+    /** LOCAL / FIREBASE */
+    val partyMode: String = "LOCAL",
+    val firebaseApiKey: String = "",
+    val firebaseDatabaseUrl: String = "",
+    val firebaseRelayUrl: String = "",
+) {
+    fun sourceOrDefault(): MusicSource =
+        runCatching { MusicSource.valueOf(lastSource) }.getOrDefault(MusicSource.NETEASE)
+}
+
+@Serializable
+data class AccountBundle(
+    val neteaseCookie: String = "",
+    val neteaseNickname: String = "",
+    val neteaseAvatar: String = "",
+    val qqCookie: String = "",
+    val qqNickname: String = "",
+)
+
+class ConfigManager(private val storage: Storage) {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        prettyPrint = true
+    }
+
+    fun load(): AppConfig {
+        val raw = storage.readText("config.json") ?: return AppConfig()
+        return runCatching { json.decodeFromString<AppConfig>(raw) }.getOrElse { error ->
+            Log.e("config.load 失败，使用默认配置", error)
+            AppConfig()
+        }
+    }
+
+    fun save(config: AppConfig) {
+        runCatching { storage.writeText("config.json", json.encodeToString(AppConfig.serializer(), config)) }
+            .onSuccess {
+                Log.i("config.saved dir=${storage.appDir()} cookie=${config.neteaseCookie.length} qq=${config.qqCookie.length}")
+            }
+            .onFailure { error -> Log.e("config.save 失败 dir=${storage.appDir()}", error) }
+    }
+}

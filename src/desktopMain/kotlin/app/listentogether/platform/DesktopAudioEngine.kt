@@ -1,0 +1,503 @@
+package app.listentogether.platform
+
+import app.listentogether.core.Log
+import app.listentogether.core.MusicException
+import app.listentogether.core.net.MUSIC_USER_AGENT
+import app.listentogether.core.player.AudioDevice
+import app.listentogether.core.player.AudioEngine
+import javazoom.jl.decoder.Bitstream
+import javazoom.jl.decoder.Decoder
+import javazoom.jl.decoder.SampleBuffer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.FileInputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import javax.sound.sampled.AudioFormat
+import javax.sound.sampled.AudioSystem
+import javax.sound.sampled.FloatControl
+import javax.sound.sampled.SourceDataLine
+import kotlin.math.log10
+import kotlin.math.pow
+
+/**
+ * 桌面音频引擎：先缓存 MP3 到本地，再用 JLayer 解码，写入 Java Sound。
+ * 缓存带来可靠的暂停/跳转，也能让一起听在弱网下更稳。
+ */
+class DesktopAudioEngine : AudioEngine {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var listener: AudioEngine.Listener? = null
+    private var loadJob: Job? = null
+    private var thread: PlaybackThread? = null
+    private var streamLine: SourceDataLine? = null
+
+    @Volatile
+    private var volume: Float = 0.8f
+
+    @Volatile
+    private var outputDeviceId: String = ""
+
+    override fun setListener(listener: AudioEngine.Listener?) {
+        this.listener = listener
+    }
+
+    override fun play(
+        url: String,
+        cachePath: String,
+        headers: Map<String, String>,
+        startMs: Long,
+        autoPlay: Boolean,
+    ) {
+        stopInternal()
+        loadJob?.cancel()
+        listener?.onBuffering(0f)
+        loadJob = scope.launch {
+            try {
+                val file = ensureDownloaded(url, cachePath, headers) { progress ->
+                    listener?.onBuffering(progress)
+                }
+                if (!isActive) return@launch
+                val duration = probeDuration(file)
+                listener?.onBuffering(1f)
+                if (!isActive) return@launch
+                val player = PlaybackThread(file, startMs, autoPlay, duration)
+                thread = player
+                streamLine = null
+                player.start()
+            } catch (e: Exception) {
+                if (isActive) {
+                    listener?.onError(friendlyError(e))
+                }
+            }
+        }
+    }
+
+    override fun pause() {
+        thread?.pause()
+        runCatching { streamLine?.stop() }
+    }
+
+    override fun resume() {
+        thread?.resumePlayback()
+    }
+
+    override fun seekTo(positionMs: Long) {
+        thread?.seekTo(positionMs)
+    }
+
+    override fun stop() {
+        stopInternal()
+    }
+
+    override fun setVolume(volume: Float) {
+        this.volume = volume.coerceIn(0f, 1f)
+        thread?.applyVolume(this.volume)
+    }
+
+    override fun release() {
+        stopInternal()
+        scope.coroutineContext[Job]?.cancel()
+    }
+
+    override fun outputDevices(): List<AudioDevice> {
+        val result = mutableListOf(AudioDevice("", "系统默认（跟随 Windows）", isDefault = true))
+        val formats = listOf(
+            AudioFormat(48000f, 16, 2, true, false),
+            AudioFormat(44100f, 16, 2, true, false),
+        )
+        runCatching {
+            for (info in AudioSystem.getMixerInfo()) {
+                val mixer = runCatching { AudioSystem.getMixer(info) }.getOrNull() ?: continue
+                if (mixer.sourceLineInfo.isEmpty()) continue
+                // 只保留当前真的能打开的设备；Windows 里“已禁用”的声卡/虚拟设备不会被列出。
+                val available = formats.any { format ->
+                    runCatching {
+                        val line = AudioSystem.getSourceDataLine(format, info)
+                        line.open(format, 1024)
+                        line.close()
+                        true
+                    }.getOrDefault(false)
+                }
+                if (!available) continue
+                if (result.none { it.id == info.name }) {
+                    result += AudioDevice(info.name, info.name)
+                }
+            }
+        }
+        return result
+    }
+
+    override fun setOutputDevice(deviceId: String) {
+        outputDeviceId = deviceId
+    }
+
+    private fun openLine(format: AudioFormat): SourceDataLine {
+        val id = outputDeviceId
+        if (id.isNotBlank()) {
+            val info = AudioSystem.getMixerInfo().firstOrNull { it.name == id }
+            if (info != null) {
+                val line = runCatching { AudioSystem.getSourceDataLine(format, info) }.getOrNull()
+                if (line != null) return line
+            }
+        }
+        return AudioSystem.getSourceDataLine(format)
+    }
+
+    override fun currentPositionMs(): Long = thread?.positionMs ?: 0L
+
+    override fun isPlaying(): Boolean = thread?.playing == true
+
+    private fun stopInternal() {
+        loadJob?.cancel()
+        loadJob = null
+        val player = thread
+        thread = null
+        player?.shutdown()
+        runCatching { streamLine?.close() }
+        streamLine = null
+    }
+
+    private fun friendlyError(e: Exception): String {
+        val msg = e.message ?: e::class.simpleName ?: "播放失败"
+        return when {
+            msg.contains("HTTP 404") || msg.contains("HTTP 403") ->
+                "无法获取音频（可能需要登录，或该歌曲没有版权）"
+            msg.contains("text/html") -> "平台返回了网页而不是音频，请重新登录后再试"
+            else -> msg
+        }
+    }
+
+    // ------------------------------------------------------------ 下载缓存
+
+    private fun ensureDownloaded(
+        url: String,
+        cachePath: String,
+        headers: Map<String, String>,
+        onProgress: (Float) -> Unit,
+    ): File {
+        val target = File(cachePath)
+        target.parentFile?.mkdirs()
+        if (target.isFile && target.length() > 32 * 1024) return target
+
+        val part = File("$cachePath.${System.nanoTime()}.part")
+        if (part.isFile) part.delete()
+
+        var current = url
+        var hop = 0
+        try {
+            while (true) {
+                val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                    // 网易云外链是 302 跳到 http CDN，JDK 默认不会跟随 https→http 的降级跳转，
+                    // 所以这里手动跟跳（同 DangoMusic 的做法），并只对官方域名带 Cookie/Referer。
+                    instanceFollowRedirects = false
+                    connectTimeout = 15_000
+                    readTimeout = 45_000
+                    requestMethod = "GET"
+                    setRequestProperty("User-Agent", MUSIC_USER_AGENT)
+                    headersFor(current, headers).forEach { (k, v) -> setRequestProperty(k, v) }
+                }
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    val location = conn.getHeaderField("Location")
+                    conn.disconnect()
+                    if (location.isNullOrBlank()) {
+                        throw MusicException("音频地址跳转失败（HTTP $code），可能需要登录或该歌曲没有版权。")
+                    }
+                    if (hop >= 6) throw MusicException("音频地址跳转次数过多（HTTP $code）。")
+                    current = URL(URL(current), location).toString()
+                    if (current.startsWith("http://") && current.contains(".music.126.net")) {
+                        current = "https://" + current.removePrefix("http://")
+                    }
+                    hop++
+                    continue
+                }
+                if (code !in 200..299) {
+                    conn.disconnect()
+                    throw MusicException("音频下载失败（HTTP $code），可能需要登录或该歌曲没有版权。")
+                }
+                val type = conn.contentType.orEmpty().lowercase()
+                if (type.contains("text/") || type.contains("json") || type.contains("html")) {
+                    conn.disconnect()
+                    throw MusicException("平台返回了网页而不是音频，请重新登录后再试。")
+                }
+                val total = conn.contentLengthLong
+                var read = 0L
+                var lastUpdate = 0L
+                conn.inputStream.use { input ->
+                    part.outputStream().use { output ->
+                        val buffer = ByteArray(128 * 1024)
+                        while (true) {
+                            if (!scope.isActive) break
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            output.write(buffer, 0, n)
+                            read += n
+                            val now = System.currentTimeMillis()
+                            if (now - lastUpdate > 150) {
+                                lastUpdate = now
+                                onProgress(if (total > 0) (read.toFloat() / total).coerceIn(0f, 0.99f) else 0f)
+                            }
+                        }
+                    }
+                }
+                conn.disconnect()
+                break
+            }
+            if (part.length() < 1024) throw MusicException("下载到的音频为空，请稍后重试。")
+            val head = part.inputStream().use { stream ->
+                val bytes = ByteArray(4)
+                val n = stream.read(bytes)
+                if (n <= 0) ByteArray(0) else bytes.copyOf(n)
+            }
+            if (head.isNotEmpty() && (head[0] == '<'.code.toByte() || head[0] == '{'.code.toByte())) {
+                throw MusicException("平台返回了网页而不是音频，请重新登录后再试。")
+            }
+            Files.move(part.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            onProgress(1f)
+            return target
+        } catch (e: Exception) {
+            runCatching { part.delete() }
+            Log.e("audio.download 失败 url=$url hops=$hop", e)
+            throw e
+        }
+    }
+
+    /** 官方域名才带 Cookie/Referer，CDN 只带 UA，避免 403/风控。 */
+    private fun headersFor(rawUrl: String, headers: Map<String, String>): Map<String, String> {
+        val host = runCatching { URL(rawUrl).host.lowercase() }.getOrDefault("")
+        val official = host.endsWith("music.163.com") || host.endsWith("qq.com") || host.endsWith("kugou.com")
+        return if (official) headers else headers.filterKeys { it.equals("User-Agent", true) || it.equals("Accept", true) }
+    }
+
+    private fun probeDuration(file: File): Long {
+        var total = 0.0
+        val stream = Bitstream(BufferedInputStream(FileInputStream(file), 64 * 1024))
+        try {
+            while (true) {
+                val header = stream.readFrame() ?: break
+                total += header.ms_per_frame()
+                stream.closeFrame()
+            }
+        } catch (_: Exception) {
+        } finally {
+            runCatching { stream.close() }
+        }
+        return total.toLong()
+    }
+
+    // ------------------------------------------------------------ 播放线程
+
+    private inner class PlaybackThread(
+        private val file: File,
+        private val initialStartMs: Long,
+        initialAutoPlay: Boolean,
+        private val durationMs: Long,
+    ) : Thread("ListenTogether-Audio") {
+
+        private val autoPlayInitially: Boolean = initialAutoPlay
+
+        @Volatile var paused: Boolean = !initialAutoPlay
+        @Volatile var stopRequested: Boolean = false
+        @Volatile var seekTarget: Long? = null
+        @Volatile var positionMs: Long = initialStartMs
+        @Volatile var playing: Boolean = false
+
+        private var line: SourceDataLine? = null
+        private var gain: FloatControl? = null
+        private var softGain = false
+        private var started = false
+
+        override fun run() {
+            var start = initialStartMs
+            var auto = autoPlayInitially
+            while (!stopRequested) {
+                seekTarget = null
+                val completed = try {
+                    playFrom(start, auto)
+                } catch (e: Exception) {
+                    if (!stopRequested) listener?.onError(friendlyError(e))
+                    true
+                }
+                if (stopRequested) break
+                val seek = seekTarget
+                if (seek != null) {
+                    start = seek
+                    auto = !paused
+                    continue
+                }
+                if (completed) {
+                    if (!stopRequested) listener?.onEnded()
+                    break
+                }
+            }
+            closeLine()
+        }
+
+        /** @return true 表示正常播放到结尾 */
+        private fun playFrom(startMs: Long, autoPlay: Boolean): Boolean {
+            val input = BufferedInputStream(FileInputStream(file), 128 * 1024)
+            val bitstream = Bitstream(input)
+            val decoder = Decoder()
+            var baseMs = startMs
+            try {
+                var skipped = 0.0
+                while (skipped < startMs) {
+                    if (stopRequested || seekTarget != null) return false
+                    val header = bitstream.readFrame() ?: return true
+                    skipped += header.ms_per_frame()
+                    bitstream.closeFrame()
+                }
+
+                var lineOpened = false
+                var lastReport = 0L
+                while (!stopRequested) {
+                    seekTarget?.let { return false }
+                    if (paused) {
+                        line?.stop()
+                        playing = false
+                        while (paused && !stopRequested && seekTarget == null) {
+                            Thread.sleep(25)
+                        }
+                        if (stopRequested || seekTarget != null) return false
+                        line?.start()
+                        playing = true
+                        continue
+                    }
+
+                    val header = bitstream.readFrame() ?: break
+                    val sample = try {
+                        decoder.decodeFrame(header, bitstream) as? SampleBuffer
+                    } finally {
+                        bitstream.closeFrame()
+                    } ?: continue
+
+                    if (!lineOpened) {
+                        val format = AudioFormat(
+                            sample.sampleFrequency.toFloat(),
+                            16,
+                            sample.channelCount,
+                            true,
+                            false,
+                        )
+                        val newLine = openLine(format)
+                        newLine.open(format, 64 * 1024)
+                        line = newLine
+                        streamLine = newLine
+                        applyVolume(volume)
+                        if (autoPlay && !paused) {
+                            newLine.start()
+                            playing = true
+                        }
+                        lineOpened = true
+                        if (!started) {
+                            started = true
+                            listener?.onStarted()
+                        }
+                    }
+                    if (!paused) {
+                        val bytes = toPcm(sample)
+                        line?.write(bytes, 0, bytes.size)
+                        val frames = line?.longFramePosition ?: 0L
+                        positionMs = baseMs + frames * 1000L / sample.sampleFrequency
+                    }
+                    val now = System.currentTimeMillis()
+                    if (now - lastReport > 200L) {
+                        lastReport = now
+                        if (!started && playing) {
+                            started = true
+                            listener?.onStarted()
+                        }
+                        listener?.onProgress(positionMs, durationMs)
+                    }
+                }
+                if (!started && playing) {
+                    started = true
+                    listener?.onStarted()
+                }
+                return true
+            } finally {
+                runCatching { line?.drain() }
+                closeLine()
+                runCatching { bitstream.close() }
+                runCatching { input.close() }
+            }
+        }
+
+        private fun toPcm(sample: SampleBuffer): ByteArray {
+            val shorts = sample.buffer
+            val length = sample.bufferLength
+            val bytes = ByteArray(length * 2)
+            val gainValue = if (softGain) volume else 1f
+            var i = 0
+            while (i < length) {
+                var value = shorts[i].toInt()
+                if (gainValue != 1f) value = (value * gainValue).toInt().coerceIn(-32768, 32767)
+                bytes[i * 2] = (value and 0xFF).toByte()
+                bytes[i * 2 + 1] = ((value shr 8) and 0xFF).toByte()
+                i++
+            }
+            return bytes
+        }
+
+        fun applyVolume(value: Float) {
+            val control = runCatching {
+                line?.getControl(FloatControl.Type.MASTER_GAIN) as? FloatControl
+            }.getOrNull()
+            if (control != null) {
+                gain = control
+                val db = if (value <= 0.001f) control.minimum else (20.0 * log10(value.toDouble())).toFloat()
+                control.value = db.coerceIn(control.minimum, control.maximum)
+            } else {
+                softGain = true
+            }
+        }
+
+        fun pause() {
+            paused = true
+            runCatching { line?.stop() }
+            playing = false
+        }
+
+        fun resumePlayback() {
+            paused = false
+            runCatching { line?.start() }
+            playing = true
+        }
+
+        fun seekTo(ms: Long) {
+            seekTarget = ms.coerceAtLeast(0L)
+            positionMs = ms.coerceAtLeast(0L)
+        }
+
+        fun shutdown() {
+            stopRequested = true
+            paused = false
+            runCatching { line?.stop() }
+            runCatching { line?.flush() }
+            interrupt()
+            runCatching { join(1200) }
+            closeLine()
+        }
+
+        private fun closeLine() {
+            val l = line
+            line = null
+            if (l != null) {
+                runCatching { l.stop() }
+                runCatching { l.flush() }
+                runCatching { l.close() }
+            }
+            gain = null
+        }
+    }
+
+}

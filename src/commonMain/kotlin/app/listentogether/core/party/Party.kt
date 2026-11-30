@@ -1,0 +1,104 @@
+package app.listentogether.core.party
+
+import app.listentogether.core.Track
+import kotlinx.coroutines.flow.StateFlow
+
+data class PartyMember(
+    val id: String,
+    val name: String,
+    val isHost: Boolean = false,
+    val latencyMs: Int = 0,
+)
+
+data class PartyChatMessage(
+    val id: String,
+    val from: String,
+    val text: String,
+    val timeMs: Long,
+    val system: Boolean = false,
+)
+
+/** 房主在某一时刻的播放状态。atEpochMs 使用房主本机时间。 */
+data class PartySnapshot(
+    val track: Track? = null,
+    val positionMs: Long = 0L,
+    val playing: Boolean = false,
+    val queue: List<Track> = emptyList(),
+    val atEpochMs: Long = 0L,
+)
+
+enum class PartyCommandKind { PLAY_TRACK, TOGGLE, SEEK, NEXT, PREV }
+
+data class PartyCommand(
+    val kind: PartyCommandKind,
+    val track: Track? = null,
+    val queue: List<Track> = emptyList(),
+    val positionMs: Long = 0L,
+    val playing: Boolean = false,
+)
+
+enum class PartyMode(val label: String) {
+    LOCAL("局域网直连"),
+    FIREBASE("Firebase 云房间"),
+}
+
+data class PartyUiState(
+    val inRoom: Boolean = false,
+    val isHost: Boolean = false,
+    val mode: PartyMode = PartyMode.LOCAL,
+    val roomCode: String = "",
+    val address: String = "",
+    val myName: String = "",
+    val members: List<PartyMember> = emptyList(),
+    val chats: List<PartyChatMessage> = emptyList(),
+    val snapshot: PartySnapshot? = null,
+    val allowGuestControl: Boolean = true,
+    val connecting: Boolean = false,
+    val status: String = "",
+    val error: String? = null,
+)
+
+/** 播放器实现这个接口，供“一起听”把远端状态应用到本地播放。 */
+interface PartyPlayback {
+    fun applyRemoteSnapshot(snapshot: PartySnapshot)
+    fun handleRemoteCommand(command: PartyCommand)
+    fun currentSnapshot(): PartySnapshot
+}
+
+/** 桌面端用 TCP 实现；Android 端以后可换成 WebSocket 或 Nearby 实现。 */
+interface PartyService {
+    val state: StateFlow<PartyUiState>
+
+    fun attach(playback: PartyPlayback)
+
+    /** 创建房间，返回可分享的地址（IP:端口）。 */
+    suspend fun host(port: Int, nickname: String, code: String): Result<String>
+
+    suspend fun join(address: String, nickname: String, code: String): Result<Unit>
+
+    fun leave()
+
+    /** 房主在本地状态变化后调用，广播给房间成员。 */
+    fun publish(snapshot: PartySnapshot)
+
+    fun requestPlayTrack(track: Track, queue: List<Track>)
+
+    fun requestToggle(playing: Boolean, positionMs: Long)
+
+    fun requestSeek(positionMs: Long)
+
+    fun requestNext()
+
+    fun requestPrevious()
+
+    fun sendChat(text: String)
+
+    fun setAllowGuestControl(allow: Boolean)
+
+    /** Firebase 模式下由 AppState 注入连接参数；TCP 实现忽略。 */
+    fun updateCloudConfig(apiKey: String, databaseUrl: String, relayUrl: String = "") {}
+
+    /** 设置页的“测试连接”；TCP 模式返回不支持。 */
+    suspend fun testCloudConnection(): Result<String> =
+        Result.failure(Exception("当前不是 Firebase 云房间模式"))
+}

@@ -1,0 +1,619 @@
+package app.listentogether.ui.pages
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Login
+import androidx.compose.material.icons.rounded.Logout
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.listentogether.core.ToastKind
+import app.listentogether.ui.LocalApp
+import app.listentogether.ui.components.CoverArt
+import app.listentogether.ui.components.GhostPill
+import app.listentogether.ui.components.GlassSurface
+import app.listentogether.ui.components.PrimaryPill
+import app.listentogether.ui.components.SectionTitle
+import app.listentogether.ui.theme.AppColors
+
+private val FIREBASE_RULES_JSON = """
+{
+  "rules": {
+    "rooms": {
+      "@@code": {
+        ".read": "auth != null",
+        ".write": "auth != null && (!data.exists() || data.child('host').val() === auth.uid || data.child('members').child(data.child('host').val()).child('lastSeen').val() < now - 600000)",
+        ".validate": "@@code.length <= 16 && newData.hasChildren(['host']) && (newData.child('host').val() === auth.uid || newData.child('host').val() === data.child('host').val())",
+        "host": { ".validate": "newData.isString() && newData.val().length <= 128" },
+        "hostName": { ".validate": "newData.isString() && newData.val().length <= 64" },
+        "protocol": { ".validate": "newData.isNumber()" },
+        "memberControl": { ".validate": "newData.isBoolean()" },
+        "createdAt": { ".validate": "newData.isNumber()" },
+        "members": {
+          "@@uid": {
+            ".write": "auth != null && auth.uid === @@uid && root.child('rooms').child(@@code).exists()",
+            ".validate": "@@uid.length <= 128 && newData.hasChildren(['lastSeen'])",
+            "name": { ".validate": "newData.isString() && newData.val().length <= 64" },
+            "failedTrack": { ".validate": "newData.isString() && newData.val().length <= 256" },
+            "lastSeen": { ".validate": "newData.isNumber()" },
+            "@@other": { ".validate": false }
+          }
+        },
+        "state": {
+          "trackId": { ".validate": "newData.isNumber()" },
+          "source": { ".validate": "newData.isString() && newData.val().length <= 16" },
+          "nativeId": { ".validate": "newData.isString() && newData.val().length <= 64" },
+          "mediaId": { ".validate": "newData.isString() && newData.val().length <= 64" },
+          "albumId": { ".validate": "newData.isString() && newData.val().length <= 64" },
+          "name": { ".validate": "newData.isString() && newData.val().length <= 1024" },
+          "artists": { ".validate": "newData.isString() && newData.val().length <= 2048" },
+          "cover": { ".validate": "newData.isString() && newData.val().length <= 4096" },
+          "duration": { ".validate": "newData.isNumber()" },
+          "pos": { ".validate": "newData.isNumber()" },
+          "playing": { ".validate": "newData.isBoolean()" },
+          "at": { ".validate": "newData.isNumber()" },
+          "queueRev": { ".validate": "newData.isNumber()" },
+          "@@other": { ".validate": false }
+        },
+        "queue": {
+          ".write": "auth != null && root.child('rooms').child(@@code).child('host').val() === auth.uid",
+          ".validate": "newData.isString() && newData.val().length <= 600000"
+        },
+        "req": {
+          ".write": "auth != null && root.child('rooms').child(@@code).child('members').child(auth.uid).exists() && root.child('rooms').child(@@code).child('memberControl').val() === true",
+          "id": { ".validate": "newData.isString() && newData.val().length <= 64" },
+          "by": { ".validate": "newData.isString() && newData.val() === auth.uid" },
+          "byName": { ".validate": "newData.isString() && newData.val().length <= 64" },
+          "op": { ".validate": "newData.isString() && newData.val().length <= 16" },
+          "trackId": { ".validate": "newData.isNumber()" },
+          "source": { ".validate": "newData.isString() && newData.val().length <= 16" },
+          "nativeId": { ".validate": "newData.isString() && newData.val().length <= 64" },
+          "mediaId": { ".validate": "newData.isString() && newData.val().length <= 64" },
+          "albumId": { ".validate": "newData.isString() && newData.val().length <= 64" },
+          "name": { ".validate": "newData.isString() && newData.val().length <= 1024" },
+          "artists": { ".validate": "newData.isString() && newData.val().length <= 2048" },
+          "cover": { ".validate": "newData.isString() && newData.val().length <= 4096" },
+          "duration": { ".validate": "newData.isNumber()" },
+          "pos": { ".validate": "newData.isNumber()" },
+          "at": { ".validate": "newData.isNumber()" },
+          "tracks": { ".validate": "newData.isString() && newData.val().length <= 600000" },
+          "@@other": { ".validate": false }
+        },
+        "@@other": { ".validate": false }
+      }
+    },
+    "clock": {
+      "@@uid": {
+        ".read": "auth != null && auth.uid == @@uid",
+        ".write": "auth != null && auth.uid == @@uid",
+        ".validate": "newData.isNumber()"
+      }
+    }
+  }
+}
+""".replace("@@", "\$")
+
+@Composable
+fun SettingsPage() {
+    val app = LocalApp.current
+    val clipboard = LocalClipboardManager.current
+    var qqCookie by remember { mutableStateOf(app.config.qqCookie) }
+    val scroll = rememberScrollState()
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 30.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Text("设置", style = MaterialTheme.typography.headlineLarge, color = AppColors.text)
+        Text("账号、播放与一起听", color = AppColors.textDim, fontSize = 13.sp)
+
+        SettingsCard("账号") {
+            AccountRow(
+                title = "网易云音乐",
+                subtitle = if (app.neteaseLoggedIn) {
+                    app.config.neteaseNickname.ifBlank { "已登录" }
+                } else {
+                    "未登录 · 播放需要扫码登录"
+                },
+                avatar = app.config.neteaseAvatar,
+                loggedIn = app.neteaseLoggedIn,
+                actionText = if (app.neteaseLoggedIn) "退出" else "扫码登录",
+                action = {
+                    if (app.neteaseLoggedIn) app.logoutNetease() else app.openLogin(0)
+                },
+            )
+            Spacer(Modifier.height(10.dp))
+            AccountRow(
+                title = "QQ 音乐",
+                subtitle = if (app.qqLoggedIn) "已保存 Cookie · 可获取会员音质" else "未登录 · 播放需要粘贴 Cookie",
+                avatar = "",
+                loggedIn = app.qqLoggedIn,
+                actionText = if (app.qqLoggedIn) "清除" else "去登录",
+                action = {
+                    if (app.qqLoggedIn) app.logoutQq() else app.openLogin(1)
+                },
+            )
+        }
+
+        SettingsCard("多设备登录") {
+            Text(
+                "同一个网易云 / QQ 账号可以在多台设备同时登录。把这里的登录状态复制到另一台电脑，就不用重复扫码或找 Cookie；两台设备再加入同一个 Firebase 云房间，就能同步播放进度。",
+                color = AppColors.textDim,
+                fontSize = 12.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GhostPill("复制登录状态", {
+                    clipboard.setText(AnnotatedString(app.exportAccountBundle()))
+                    app.toast("登录状态已复制，请妥善保管", ToastKind.SUCCESS)
+                })
+                GhostPill("从剪贴板导入", {
+                    val text = clipboard.getText()?.text.orEmpty()
+                    if (text.isBlank()) {
+                        app.toast("剪贴板是空的", ToastKind.ERROR)
+                    } else {
+                        app.importAccountBundle(text)
+                    }
+                })
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "注意：这段文本包含登录 Cookie，等同账号凭据，不要发给不可信的人。",
+                color = AppColors.warning,
+                fontSize = 10.sp,
+            )
+        }
+
+        SettingsCard("QQ 音乐 Cookie") {
+            Text(
+                "在浏览器打开 y.qq.com 并登录，按 F12 → 网络（Network）→ 任意请求 → 复制请求头里的 Cookie。至少需要 uin 和 qqmusic_key。",
+                color = AppColors.textDim,
+                fontSize = 12.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(12.dp))
+            BasicTextField(
+                value = qqCookie,
+                onValueChange = { qqCookie = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(86.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.045f))
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                textStyle = TextStyle(color = AppColors.text, fontSize = 11.sp, lineHeight = 17.sp),
+                cursorBrush = SolidColor(AppColors.accent),
+                decorationBox = { inner ->
+                    Box(Modifier.fillMaxSize()) {
+                        if (qqCookie.isEmpty()) {
+                            Text("uin=...; qqmusic_key=...;", color = AppColors.textFaint, fontSize = 11.sp)
+                        }
+                        inner()
+                    }
+                },
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PrimaryPill("保存 Cookie", {
+                    if (app.saveQqCookie(qqCookie)) {
+                        app.loginOpen = false
+                    }
+                })
+                GhostPill("打开 y.qq.com", { app.openUrl("https://y.qq.com/") }, icon = Icons.Rounded.OpenInNew)
+            }
+        }
+
+        SettingsCard("播放") {
+            SettingLine(
+                "音质",
+                "优先按所选档位向网易云要 MP3；会员账号才能拿到 320k。FLAC 暂不支持，会自动降级。",
+                trailing = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            "standard" to "标准",
+                            "higher" to "较高",
+                            "exhigh" to "极高",
+                        ).forEach { (key, label) ->
+                            val selected = app.config.quality == key
+                            GhostPill(
+                                (if (selected) "✓ " else "") + label,
+                                { app.setQuality(key) },
+                            )
+                        }
+                    }
+                },
+            )
+            SettingLine(
+                "取流策略",
+                "按所选音质请求 eapi，拿不到再依次降级；只有试听片段时会提示。",
+            )
+            SettingLine(
+                "缓存占用",
+                "${(app.cacheBytes / 1048576.0 * 10).toInt() / 10.0} MB",
+                trailing = {
+                    GhostPill("清理缓存", { app.clearCache() }, icon = Icons.Rounded.DeleteOutline)
+                },
+            )
+            SettingLine(
+                "数据目录",
+                app.storage.appDir(),
+                trailing = {
+                    GhostPill("打开", { app.openUrl("file:///" + app.storage.appDir().replace("\\", "/")) }, icon = Icons.Rounded.OpenInNew)
+                },
+            )
+        }
+
+        SettingsCard("音频输出") {
+            var devices by remember { mutableStateOf(app.audio.outputDevices()) }
+            var selected by remember { mutableStateOf(app.config.audioDevice) }
+            Text(
+                "默认跟随 Windows 当前默认输出设备。如果切歌后没有声音，或声音进了虚拟声卡 / 串流设备，可以在这里指定物理声卡；切换后当前歌曲会从当前位置重新打开输出。",
+                color = AppColors.textDim,
+                fontSize = 12.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(10.dp))
+            devices.forEach { device ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (selected == device.id) AppColors.accent.copy(alpha = 0.1f)
+                            else Color.White.copy(alpha = 0.025f),
+                        )
+                        .clickable {
+                            selected = device.id
+                            app.setAudioDevice(device.id)
+                        }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(14.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (selected == device.id) AppColors.accent else Color.Transparent,
+                            )
+                            .border(1.dp, AppColors.textFaint, CircleShape),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            device.name,
+                            color = if (selected == device.id) AppColors.text else AppColors.textDim,
+                            fontSize = 12.sp,
+                        )
+                        if (device.isDefault) {
+                            Text("系统默认", color = AppColors.textFaint, fontSize = 10.sp)
+                        }
+                    }
+                    if (selected == device.id) {
+                        Text("使用中", color = AppColors.accentSoft, fontSize = 10.sp)
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+            }
+            Spacer(Modifier.height(8.dp))
+            GhostPill("刷新设备", { devices = app.audio.outputDevices() })
+        }
+
+        SettingsCard("一起听") {
+            var port by remember { mutableStateOf(app.config.roomPort.toString()) }
+            var nickname by remember { mutableStateOf(app.config.nickname) }
+            SettingLine("默认端口", "创建房间时使用，可被一起听页面临时覆盖。")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicTextField(
+                    value = port,
+                    onValueChange = { port = it.filter { c -> c.isDigit() }.take(5) },
+                    modifier = Modifier
+                        .width(110.dp)
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.White.copy(alpha = 0.05f))
+                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp),
+                    singleLine = true,
+                    textStyle = TextStyle(color = AppColors.text, fontSize = 12.sp),
+                    cursorBrush = SolidColor(AppColors.accent),
+                )
+                Spacer(Modifier.width(10.dp))
+                GhostPill("保存端口", {
+                    val p = port.toIntOrNull()
+                    if (p != null && p in 1..65535) {
+                        app.hostRoomPortSave(p)
+                    } else {
+                        app.toast("端口需在 1-65535 之间", ToastKind.ERROR)
+                    }
+                })
+            }
+            Spacer(Modifier.height(14.dp))
+            SettingLine("房间昵称", "成员在房间里看到的名字")
+            BasicTextField(
+                value = nickname,
+                onValueChange = { nickname = it.take(20) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.05f))
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp),
+                singleLine = true,
+                textStyle = TextStyle(color = AppColors.text, fontSize = 12.sp),
+                cursorBrush = SolidColor(AppColors.accent),
+            )
+            Spacer(Modifier.height(10.dp))
+            GhostPill("保存昵称", { app.setNickname(nickname) })
+
+        }
+
+        SettingsCard("Firebase 云房间") {
+            var apiKey by remember { mutableStateOf(app.config.firebaseApiKey) }
+            var dbUrl by remember { mutableStateOf(app.config.firebaseDatabaseUrl) }
+            var relayUrl by remember { mutableStateOf(app.config.firebaseRelayUrl) }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(if (app.firebaseConfigured) AppColors.success else AppColors.textFaint),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (app.firebaseConfigured) "已配置，可使用 Firebase 云房间" else "未配置，仍可使用局域网一起听",
+                    color = if (app.firebaseConfigured) AppColors.success else AppColors.textDim,
+                    fontSize = 12.sp,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "填你自己的 Firebase 项目：Realtime Database 的 URL，以及可选的 Web API Key。API Key 留空时按公开规则访问，适合国内网络；填了 Key 会走 Google 匿名登录，需要能访问 Google，或填写中转地址。",
+                color = AppColors.textFaint,
+                fontSize = 11.sp,
+                lineHeight = 18.sp,
+            )
+            Spacer(Modifier.height(12.dp))
+            SettingsInput(
+                value = apiKey,
+                placeholder = "Web API Key（可留空，公开规则时不需要）",
+                onValueChange = { apiKey = it.trim() },
+            )
+            Spacer(Modifier.height(8.dp))
+            SettingsInput(
+                value = dbUrl,
+                placeholder = "Database URL（https://xxx-default-rtdb.firebaseio.com）",
+                onValueChange = { dbUrl = it.trim() },
+            )
+            Spacer(Modifier.height(8.dp))
+            SettingsInput(
+                value = relayUrl,
+                placeholder = "中转 relayUrl（可选，例如 https://party.example.com）",
+                onValueChange = { relayUrl = it.trim() },
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                GhostPill("保存", {
+                    app.saveFirebaseConfig(apiKey, dbUrl, relayUrl)
+                })
+                GhostPill("保存并测试连接", {
+                    app.testFirebaseConfig(apiKey, dbUrl, relayUrl)
+                })
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "也可以在应用数据目录放 firebase.properties（apiKey / databaseUrl / relayUrl），启动时自动读取。",
+                color = AppColors.textFaint,
+                fontSize = 10.sp,
+                lineHeight = 16.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "数据库规则（房间里不同步 / 点了没反应时先看这里）",
+                color = AppColors.text,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Firebase 控制台 → Realtime Database → 规则，把下面这段整个替换进去并发布。这是 DangoMusic 规则的超集：保留它全部校验，额外补了 queue 节点（房主可写）和 state.queueRev，房间同步、成员、当前歌曲、播放/暂停/拖动、客人切歌、待播放队列全部可用。",
+                color = AppColors.textDim,
+                fontSize = 11.sp,
+                lineHeight = 18.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(AppColors.surface)
+                    .padding(12.dp),
+            ) {
+                Text(
+                    FIREBASE_RULES_JSON,
+                    color = AppColors.textDim,
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    lineHeight = 15.sp,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                GhostPill("复制规则", {
+                    clipboard.setText(AnnotatedString(FIREBASE_RULES_JSON))
+                    app.toast("数据库规则已复制", ToastKind.SUCCESS)
+                }, icon = Icons.Rounded.ContentCopy)
+                GhostPill("打开 Firebase 控制台", {
+                    app.openUrl("https://console.firebase.google.com/project/_/database")
+                }, icon = Icons.Rounded.OpenInNew)
+            }
+        }
+
+        SettingsCard("关于") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Brush.linearGradient(listOf(AppColors.accent, AppColors.violet))),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.CheckCircle, null, tint = Color(0xFF1A0710), modifier = Modifier.size(26.dp))
+                }
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text("一起听 · Listen Together", color = AppColors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("版本 1.4.0 · Kotlin Multiplatform + Compose", color = AppColors.textFaint, fontSize = 11.sp)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "音乐数据来自网易云音乐与 QQ 音乐的非官方接口，仅供个人学习使用。歌曲版权归各平台与版权方所有。",
+                color = AppColors.textFaint,
+                fontSize = 11.sp,
+                lineHeight = 18.sp,
+            )
+        }
+
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun SettingsCard(title: String, content: @Composable () -> Unit) {
+    GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+        Column(Modifier.padding(20.dp)) {
+            SectionTitle(title)
+            Spacer(Modifier.height(14.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun AccountRow(
+    title: String,
+    subtitle: String,
+    avatar: String,
+    loggedIn: Boolean,
+    actionText: String,
+    action: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.035f)).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (avatar.isNotBlank()) {
+            CoverArt(avatar, Modifier.size(42.dp), corner = 21.dp, showIcon = false)
+        } else {
+            Box(
+                Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.linearGradient(
+                            if (loggedIn) listOf(AppColors.accent, AppColors.violet)
+                            else listOf(Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.06f)),
+                        ),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Person, null, tint = if (loggedIn) Color(0xFF1A0710) else AppColors.textDim, modifier = Modifier.size(20.dp))
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = AppColors.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(2.dp))
+            Text(subtitle, color = AppColors.textFaint, fontSize = 11.sp)
+        }
+        GhostPill(actionText, action, icon = if (loggedIn) Icons.Rounded.Logout else Icons.Rounded.Login)
+    }
+}
+
+@Composable
+private fun SettingsInput(
+    value: String,
+    placeholder: String,
+    onValueChange: (String) -> Unit,
+) {
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.White.copy(alpha = 0.05f))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 11.dp),
+        singleLine = true,
+        textStyle = TextStyle(color = AppColors.text, fontSize = 12.sp),
+        cursorBrush = SolidColor(AppColors.accent),
+        decorationBox = { inner ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) {
+                    Text(placeholder, color = AppColors.textFaint, fontSize = 11.sp)
+                }
+                inner()
+            }
+        },
+    )
+}
+
+@Composable
+private fun SettingLine(title: String, value: String, trailing: (@Composable () -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = AppColors.text, fontSize = 12.sp)
+            Spacer(Modifier.height(2.dp))
+            Text(value, color = AppColors.textFaint, fontSize = 11.sp, lineHeight = 16.sp)
+        }
+        trailing?.invoke()
+    }
+}

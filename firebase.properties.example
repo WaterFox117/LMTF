@@ -1,0 +1,10 @@
+# 复制到应用数据目录并改名为 firebase.properties 即可自动导入。
+# Windows: %APPDATA%\ListenTogether\firebase.properties
+# Linux:   ~/.local/share/ListenTogether/firebase.properties
+#
+# 也可以直接在播放器「设置 → 一起听」里填写这三个字段。
+# apiKey 留空 = 不使用 Google 匿名登录，按公开规则访问（国内网络更简单）。
+apiKey=
+databaseUrl=https://your-project-default-rtdb.firebaseio.com
+# 可选：转发 Firebase 的 Cloudflare Worker 地址；直连 Google 超时时使用。
+relayUrl=

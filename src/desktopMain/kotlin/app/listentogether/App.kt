@@ -1,0 +1,332 @@
+package app.listentogether
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CropSquare
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import java.awt.Cursor
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.awt.ComposeWindow
+import androidx.compose.ui.window.WindowState
+import app.listentogether.core.AppState
+import app.listentogether.core.Page
+import app.listentogether.ui.LocalApp
+import app.listentogether.ui.LocalImageLoader
+import app.listentogether.ui.components.Backdrop
+import app.listentogether.ui.components.LoginOverlay
+import app.listentogether.ui.components.NowPlayingOverlay
+import app.listentogether.ui.components.PlayerBar
+import app.listentogether.ui.components.QueueDrawer
+import app.listentogether.ui.components.Sidebar
+import app.listentogether.ui.components.ToastHost
+import app.listentogether.ui.pages.HomePage
+import app.listentogether.ui.pages.PartyPage
+import app.listentogether.ui.pages.PlaylistPage
+import app.listentogether.ui.pages.SearchPage
+import app.listentogether.ui.pages.SettingsPage
+import app.listentogether.ui.theme.AppColors
+import app.listentogether.ui.theme.ListenTheme
+import java.awt.Frame
+import java.awt.MouseInfo
+import java.awt.Point
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+
+@Composable
+fun App(app: AppState, window: ComposeWindow, windowState: WindowState, onExit: () -> Unit) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalApp provides app,
+        LocalImageLoader provides app.images,
+    ) {
+        ListenTheme {
+            val player by app.player.state.collectAsState()
+            val cover = player.current?.coverUrl.orEmpty()
+            BoxWithConstraints(Modifier.fillMaxSize().background(Color.Transparent)) {
+                val compact = maxWidth < 980.dp
+                val sidebarWidth = if (compact) 198.dp else 228.dp
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(AppColors.bg),
+                ) {
+                    Backdrop(cover)
+                    Column(Modifier.fillMaxSize()) {
+                        TitleBar(window, windowState, onExit, sidebarWidth)
+                        Row(Modifier.fillMaxWidth().weight(1f)) {
+                            Sidebar(Modifier.width(sidebarWidth).fillMaxHeight())
+                            Box(Modifier.weight(1f).fillMaxHeight()) {
+                                Crossfade(app.page, label = "page") { page ->
+                                    when (page) {
+                                        is Page.Home -> HomePage()
+                                        is Page.Search -> SearchPage()
+                                        is Page.Party -> PartyPage()
+                                        is Page.Settings -> SettingsPage()
+                                        is Page.PlaylistDetail -> PlaylistPage(page.playlist)
+                                    }
+                                }
+                            }
+                        }
+                        PlayerBar(compact = compact)
+                    }
+
+                    AnimatedVisibility(
+                        visible = app.nowPlayingOpen,
+                        enter = slideInVertically(initialOffsetY = { it / 3 }) + fadeIn(),
+                        exit = slideOutVertically(targetOffsetY = { it / 3 }) + fadeOut(),
+                    ) {
+                        NowPlayingOverlay()
+                    }
+                    AnimatedVisibility(
+                        visible = app.queueOpen,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                    ) {
+                        QueueDrawer()
+                    }
+                    if (app.loginOpen) {
+                        LoginOverlay()
+                    }
+                    ToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = 104.dp))
+                    ResizeHandles(window)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TitleBar(window: ComposeWindow, windowState: WindowState, onExit: () -> Unit, sidebarWidth: androidx.compose.ui.unit.Dp) {
+    var maximized by remember { mutableStateOf(false) }
+    val screenBounds = window.graphicsConfiguration.bounds
+    var dragStartWindow by remember { mutableStateOf(Point(0, 0)) }
+    var dragStartMouse by remember { mutableStateOf(Point(0, 0)) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .background(Color(0x330C0A12)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.width(sidebarWidth).padding(start = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(26.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Brush.linearGradient(listOf(AppColors.accent, AppColors.violet))),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.MusicNote, null, tint = Color(0xFF1A0710), modifier = Modifier.size(15.dp))
+            }
+            Spacer(Modifier.width(9.dp))
+            Text("一起听", color = AppColors.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(6.dp))
+            Text("LISTEN TOGETHER", color = AppColors.textFaint, fontSize = 8.sp, letterSpacing = 1.sp)
+        }
+
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragStart = {
+                            dragStartWindow = window.location
+                            dragStartMouse = MouseInfo.getPointerInfo()?.location ?: window.location
+                        },
+                    ) { change, _ ->
+                        change.consume()
+                        if (!maximized) {
+                            // 用屏幕绝对鼠标位置，窗口位置和 MouseInfo 是同一套 AWT 坐标，天然 1:1。
+                            val mouse = MouseInfo.getPointerInfo()?.location ?: return@detectDragGestures
+                            val minX = screenBounds.x - window.width + 120
+                            val maxX = screenBounds.x + screenBounds.width - 120
+                            val minY = screenBounds.y
+                            val maxY = screenBounds.y + screenBounds.height - 80
+                            val nx = (dragStartWindow.x + mouse.x - dragStartMouse.x).coerceIn(minX, maxX)
+                            val ny = (dragStartWindow.y + mouse.y - dragStartMouse.y).coerceIn(minY, maxY)
+                            window.setLocation(nx, ny)
+                        }
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onDoubleTap = {
+                            maximized = !maximized
+                            window.extendedState = if (maximized) Frame.MAXIMIZED_BOTH else Frame.NORMAL
+                        },
+                    )
+                },
+        )
+
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 6.dp)) {
+            WindowButton(Icons.Rounded.Remove, "最小化") { window.isMinimized = true }
+            WindowButton(if (maximized) Icons.Rounded.CropSquare else Icons.Rounded.CropSquare, "最大化") {
+                maximized = !maximized
+                window.extendedState = if (maximized) Frame.MAXIMIZED_BOTH else Frame.NORMAL
+            }
+            WindowButton(Icons.Rounded.Close, "关闭", danger = true) { onExit() }
+        }
+    }
+}
+
+@Composable
+private fun WindowButton(icon: ImageVector, description: String, danger: Boolean = false, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Box(
+        Modifier
+            .size(width = 42.dp, height = 44.dp)
+            .background(
+                when {
+                    danger && hovered -> Color(0xFFE81123)
+                    hovered -> Color.White.copy(alpha = 0.09f)
+                    else -> Color.Transparent
+                },
+            )
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon,
+            description,
+            tint = if (danger && hovered) Color.White else AppColors.textDim,
+            modifier = Modifier.size(15.dp),
+        )
+    }
+}
+
+/** 无边框窗口的拖拽缩放热区（右、下、左与右下角）。 */
+@Composable
+private fun BoxScope.ResizeHandles(window: ComposeWindow) {
+    val scale = window.graphicsConfiguration.defaultTransform.scaleX.coerceAtLeast(1.0)
+
+    fun applyResize(dx: Float, dy: Float, left: Boolean, top: Boolean) {
+        val dw = (dx / scale).toInt()
+        val dh = (dy / scale).toInt()
+        var x = window.x
+        var y = window.y
+        var w = window.width
+        var h = window.height
+        if (left) {
+            x += dw
+            w -= dw
+        } else {
+            w += dw
+        }
+        if (top) {
+            y += dh
+            h -= dh
+        } else {
+            h += dh
+        }
+        if (w >= 700 && h >= 440) window.setBounds(x, y, w, h)
+    }
+
+    val rightCursor = Modifier.pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)))
+    val bottomCursor = Modifier.pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.S_RESIZE_CURSOR)))
+    val cornerCursor = Modifier.pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.SE_RESIZE_CURSOR)))
+
+    Box(
+        Modifier
+            .align(Alignment.CenterEnd)
+            .width(7.dp)
+            .fillMaxHeight()
+            .then(rightCursor)
+            .pointerInput(Unit) {
+                detectDragGestures { change, drag ->
+                    change.consume()
+                    applyResize(drag.x, drag.y, left = false, top = false)
+                }
+            },
+    )
+    Box(
+        Modifier
+            .align(Alignment.BottomCenter)
+            .height(7.dp)
+            .fillMaxWidth()
+            .then(bottomCursor)
+            .pointerInput(Unit) {
+                detectDragGestures { change, drag ->
+                    change.consume()
+                    applyResize(drag.x, drag.y, left = false, top = false)
+                }
+            },
+    )
+    Box(
+        Modifier
+            .align(Alignment.BottomEnd)
+            .size(16.dp)
+            .then(cornerCursor)
+            .pointerInput(Unit) {
+                detectDragGestures { change, drag ->
+                    change.consume()
+                    applyResize(drag.x, drag.y, left = false, top = false)
+                }
+            },
+    )
+    Box(
+        Modifier
+            .align(Alignment.CenterStart)
+            .width(6.dp)
+            .fillMaxHeight()
+            .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.W_RESIZE_CURSOR)))
+            .pointerInput(Unit) {
+                detectDragGestures { change, drag ->
+                    change.consume()
+                    applyResize(drag.x, drag.y, left = true, top = false)
+                }
+            },
+    )
+}

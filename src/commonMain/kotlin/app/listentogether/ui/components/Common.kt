@@ -1,0 +1,562 @@
+package app.listentogether.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.listentogether.core.MusicSource
+import app.listentogether.core.ToastKind
+import app.listentogether.core.Track
+import app.listentogether.core.formatDuration
+import app.listentogether.ui.LocalApp
+import app.listentogether.ui.LocalImageLoader
+import app.listentogether.ui.theme.AppColors
+
+@Composable
+fun GlassSurface(
+    modifier: Modifier = Modifier,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(22.dp),
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.085f), Color.White.copy(alpha = 0.025f)),
+                ),
+            )
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.17f), Color.White.copy(alpha = 0.035f)),
+                ),
+                shape = shape,
+            ),
+    ) {
+        content()
+    }
+}
+
+@Composable
+fun CoverArt(
+    url: String,
+    modifier: Modifier = Modifier,
+    corner: Dp = 14.dp,
+    showIcon: Boolean = true,
+) {
+    val loader = LocalImageLoader.current
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, url) {
+        value = if (url.isBlank()) null else runCatching { loader.load(url) }.getOrNull()
+    }
+    Box(
+        modifier
+            .clip(RoundedCornerShape(corner))
+            .background(
+                Brush.linearGradient(
+                    listOf(AppColors.accent.copy(alpha = 0.42f), AppColors.violet.copy(alpha = 0.3f), AppColors.cyan.copy(alpha = 0.18f)),
+                ),
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        val image = bitmap
+        if (image != null) {
+            Image(
+                bitmap = image,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        } else if (showIcon) {
+            Icon(
+                Icons.Rounded.MusicNote,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.75f),
+                modifier = Modifier.fillMaxSize(0.34f),
+            )
+        }
+    }
+}
+
+@Composable
+fun SourceBadge(source: MusicSource, modifier: Modifier = Modifier) {
+    val color = if (source == MusicSource.NETEASE) Color(0xFFFF5C7A) else Color(0xFF39C5BB)
+    Text(
+        text = source.shortLabel,
+        color = color,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(color.copy(alpha = 0.13f))
+            .border(1.dp, color.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+@Composable
+fun SectionTitle(
+    title: String,
+    subtitle: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleLarge, color = AppColors.text)
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = AppColors.textDim)
+            }
+        }
+        trailing?.invoke()
+    }
+}
+
+@Composable
+fun CircleIconButton(
+    icon: ImageVector,
+    contentDescription: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 36.dp,
+    tint: Color = AppColors.text,
+    background: Color = Color.White.copy(alpha = 0.06f),
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Box(
+        modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(if (hovered) Color.White.copy(alpha = 0.12f) else background)
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription, tint = tint, modifier = Modifier.size(size * 0.48f))
+    }
+}
+
+@Composable
+fun PrimaryPill(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Row(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(
+                Brush.horizontalGradient(
+                    listOf(
+                        AppColors.accent.copy(alpha = if (hovered) 1f else 0.9f),
+                        AppColors.violet.copy(alpha = if (hovered) 1f else 0.85f),
+                    ),
+                ),
+            )
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = Color(0xFF1A0710), modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(7.dp))
+        }
+        Text(text, color = Color(0xFF1A0710), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+    }
+}
+
+@Composable
+fun GhostPill(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Row(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color.White.copy(alpha = if (hovered) 0.1f else 0.05f))
+            .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(50))
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = AppColors.text, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(text, color = AppColors.text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+fun EqualizerBars(color: Color = AppColors.accent, modifier: Modifier = Modifier, playing: Boolean = true) {
+    val transition = rememberInfiniteTransition(label = "eq")
+    val a by transition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse),
+        label = "a",
+    )
+    val b by transition.animateFloat(
+        initialValue = 0.9f,
+        targetValue = 0.3f,
+        animationSpec = infiniteRepeatable(tween(520, easing = LinearEasing), RepeatMode.Reverse),
+        label = "b",
+    )
+    val c by transition.animateFloat(
+        initialValue = 0.4f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(360, easing = LinearEasing), RepeatMode.Reverse),
+        label = "c",
+    )
+    Canvas(modifier) {
+        val heights = floatArrayOf(if (playing) a else 0.3f, if (playing) b else 0.55f, if (playing) c else 0.4f)
+        val barWidth = size.width / 7f
+        val gap = barWidth
+        heights.forEachIndexed { index, h ->
+            val barHeight = size.height * h
+            drawRoundRect(
+                color = color,
+                topLeft = androidx.compose.ui.geometry.Offset(index * (barWidth + gap), (size.height - barHeight) / 2f),
+                size = androidx.compose.ui.geometry.Size(barWidth, barHeight),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(barWidth / 2f),
+            )
+        }
+    }
+}
+
+@Composable
+fun TrackRow(
+    track: Track,
+    index: Int,
+    isCurrent: Boolean,
+    isPlaying: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onAddToQueue: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                when {
+                    isCurrent -> AppColors.accent.copy(alpha = 0.09f)
+                    hovered -> Color.White.copy(alpha = 0.055f)
+                    else -> Color.Transparent
+                },
+            )
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(38.dp), contentAlignment = Alignment.Center) {
+            if (isCurrent) {
+                EqualizerBars(playing = isPlaying, modifier = Modifier.size(width = 18.dp, height = 16.dp))
+            } else {
+                Text(
+                    text = (index + 1).toString().padStart(2, '0'),
+                    color = if (hovered) AppColors.text else AppColors.textFaint,
+                    fontSize = 12.sp,
+                )
+            }
+        }
+        CoverArt(track.coverUrl, Modifier.size(44.dp), corner = 10.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1.4f)) {
+            Text(
+                track.name,
+                color = if (isCurrent) AppColors.accentSoft else AppColors.text,
+                fontSize = 14.sp,
+                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(track.artists, color = AppColors.textDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text(
+            text = track.album,
+            color = AppColors.textFaint,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+        )
+        Text(track.durationText, color = AppColors.textDim, fontSize = 12.sp, modifier = Modifier.width(48.dp))
+        SourceBadge(track.source, Modifier.width(64.dp))
+        if (onAddToQueue != null) {
+            Spacer(Modifier.width(4.dp))
+            Box(
+                Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .clickable { onAddToQueue() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Rounded.PlaylistAdd,
+                    contentDescription = "加入待播放队列",
+                    tint = AppColors.textFaint,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(6.dp))
+            trailing()
+        }
+    }
+}
+
+@Composable
+fun SeekBar(
+    progress: Float,
+    onSeek: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    var dragging by remember { mutableStateOf(false) }
+    var local by remember { mutableFloatStateOf(progress) }
+    LaunchedEffect(progress, dragging) {
+        if (!dragging) local = progress
+    }
+    Slider(
+        value = if (dragging) local else progress,
+        onValueChange = {
+            dragging = true
+            local = it
+        },
+        onValueChangeFinished = {
+            dragging = false
+            onSeek(local)
+        },
+        modifier = modifier.height(26.dp),
+        enabled = enabled,
+        colors = SliderDefaults.colors(
+            thumbColor = AppColors.accent,
+            activeTrackColor = AppColors.accent,
+            inactiveTrackColor = Color.White.copy(alpha = 0.12f),
+        ),
+    )
+}
+
+@Composable
+fun EmptyState(
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector = Icons.Rounded.Search,
+) {
+    Column(
+        modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            Modifier
+                .size(74.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.05f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, tint = AppColors.textFaint, modifier = Modifier.size(32.dp))
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(title, color = AppColors.text, style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(6.dp))
+        Text(subtitle, color = AppColors.textDim, fontSize = 12.sp)
+    }
+}
+
+@Composable
+fun ErrorState(
+    message: String,
+    modifier: Modifier = Modifier,
+    onRetry: (() -> Unit)? = null,
+) {
+    Column(
+        modifier.fillMaxWidth().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(Icons.Rounded.ErrorOutline, null, tint = AppColors.danger, modifier = Modifier.size(30.dp))
+        Spacer(Modifier.height(12.dp))
+        Text(message, color = AppColors.textDim, fontSize = 13.sp)
+        if (onRetry != null) {
+            Spacer(Modifier.height(14.dp))
+            GhostPill("重试", onRetry)
+        }
+    }
+}
+
+@Composable
+fun LoadingState(modifier: Modifier = Modifier, text: String = "正在加载…") {
+    Column(
+        modifier.fillMaxWidth().padding(40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val transition = rememberInfiniteTransition(label = "loading")
+        val angle by transition.animateFloat(
+            0f,
+            360f,
+            infiniteRepeatable(tween(1100, easing = LinearEasing)),
+            label = "angle",
+        )
+        Box(
+            Modifier
+                .size(28.dp)
+                .rotate(angle)
+                .border(2.dp, AppColors.accent.copy(alpha = 0.8f), CircleShape),
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(text, color = AppColors.textDim, fontSize = 12.sp)
+    }
+}
+
+@Composable
+fun ToastHost(modifier: Modifier = Modifier) {
+    val app = LocalApp.current
+    Column(
+        modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        app.toasts.forEach { toast ->
+            key(toast.id) {
+                AnimatedVisibility(
+                    visible = true,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 },
+                ) {
+                    val color = when (toast.kind) {
+                        ToastKind.SUCCESS -> AppColors.success
+                        ToastKind.ERROR -> AppColors.danger
+                        ToastKind.INFO -> AppColors.cyan
+                    }
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xEE1A1524))
+                            .border(1.dp, color.copy(alpha = 0.3f), RoundedCornerShape(50))
+                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(6.dp).clip(CircleShape).background(color),
+                        )
+                        Spacer(Modifier.width(9.dp))
+                        Text(toast.text, color = AppColors.text, fontSize = 12.sp, maxLines = 2)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TagChip(text: String, selected: Boolean = false, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Text(
+        text = text,
+        color = if (selected) Color(0xFF1A0710) else AppColors.textDim,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(
+                if (selected) AppColors.accent
+                else if (hovered) Color.White.copy(alpha = 0.1f)
+                else Color.White.copy(alpha = 0.05f),
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(50))
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+    )
+}
+
+fun sourceColor(source: MusicSource): Color =
+    if (source == MusicSource.NETEASE) Color(0xFFFF5C7A) else Color(0xFF39C5BB)
