@@ -172,10 +172,10 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, onExit: 
                             }
                         }
                         // 页面内容左右各留 30dp（HomePage / SearchPage 等）：卡片左缘在 contentStart+30，
-                        // 右缘距窗口右边 18+30。播放胶囊再各外扩 8dp，让「推荐歌单」卡片的边线落在胶囊
-                        // 内部一点点——看起来是胶囊包住内容，而不是被卡片边界卡住。
+                        // 右缘距窗口右边 18+30。播放胶囊再各外扩 20dp，比「推荐歌单」卡片明显宽一圈，
+                        // 让卡片边线落在胶囊内部，视觉上是胶囊包住内容，而不是被卡片边界卡住。
                         val pagePadding = 30.dp
-                        val capsuleOverhang = 8.dp
+                        val capsuleOverhang = 20.dp
                         val barTopGap = 10.dp
                         val barBottomGap = 16.dp
                         val barArea = PlayerBarHeight + barTopGap + barBottomGap
