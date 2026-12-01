@@ -39,7 +39,13 @@ fun main() {
     val localParty = DesktopPartyService()
     val cloudParty = FirebasePartyService(http, storage)
     val config = ConfigManager(storage).load()
-    Log.i("dpi apply=$dpiMode")
+    // 诊断：jar 方式跑时 java.exe 的 manifest 决定进程 DPI 感知，应用内无法覆盖；
+    // 打包版 exe 由 jpackage 启动器带 Per-Monitor V2 manifest，所以两者的高 DPI 表现可能不同。
+    Log.i(
+        "dpi apply=$dpiMode awareness=${DpiAwareness.processAwareness()} " +
+            "runtime=${System.getProperty("java.vm.name")} ${System.getProperty("java.version")} " +
+            "jarMode=${System.getProperty("jpackage.app-path").isNullOrBlank()}",
+    )
     AppColors.apply(AppTheme.fromKey(config.theme))
     val app = AppState(
         storage = storage,

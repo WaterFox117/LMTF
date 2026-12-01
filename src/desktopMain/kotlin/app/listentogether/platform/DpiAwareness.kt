@@ -3,6 +3,7 @@ package app.listentogether.platform
 import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.Pointer
+import com.sun.jna.ptr.IntByReference
 
 /**
  * Windows 的进程级 DPI 感知设置。
@@ -25,6 +26,7 @@ object DpiAwareness {
     private interface Shcore : Library {
         /** 0 = unaware, 1 = system aware, 2 = per-monitor aware；返回 0 表示成功。 */
         fun SetProcessDpiAwareness(value: Int): Int
+        fun GetProcessDpiAwareness(hprocess: Pointer?, awareness: IntByReference): Int
     }
 
     private val user32: User32Dpi? by lazy {
@@ -53,5 +55,19 @@ object DpiAwareness {
         if (perMonitor) return "PerMonitor"
 
         return "already-set"
+    }
+
+    /** 当前进程实际的 DPI 感知级别（0 unaware / 1 system / 2 per-monitor），用于诊断。 */
+    fun processAwareness(): String {
+        val s = shcore ?: return "unknown"
+        val ref = IntByReference(-1)
+        val hr = runCatching { s.GetProcessDpiAwareness(null, ref) }.getOrDefault(-1)
+        if (hr != 0) return "unknown"
+        return when (ref.value) {
+            0 -> "unaware"
+            1 -> "system"
+            2 -> "per-monitor"
+            else -> "unknown"
+        }
     }
 }
