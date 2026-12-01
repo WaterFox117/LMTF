@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.window.rememberWindowState
 import app.listentogether.core.AppState
 import app.listentogether.core.ConfigManager
+import app.listentogether.core.Log
 import app.listentogether.core.net.Http
 import app.listentogether.core.party.FirebasePartyService
 import app.listentogether.core.platform.createHttpClient
@@ -18,6 +19,7 @@ import app.listentogether.platform.DesktopAudioEngine
 import app.listentogether.platform.DesktopImageLoader
 import app.listentogether.platform.DesktopQrRenderer
 import app.listentogether.platform.DesktopStorage
+import app.listentogether.platform.DpiAwareness
 import app.listentogether.ui.theme.AppColors
 import app.listentogether.ui.theme.AppTheme
 import java.awt.Dimension
@@ -26,6 +28,10 @@ import kotlin.math.min
 import javax.imageio.ImageIO
 
 fun main() {
+    // 必须在任何 AWT / Swing / Compose 窗口之前：显式 Per-Monitor V2。
+    // 否则在 125%/150%/175% 缩放或混合 DPI 多屏的电脑上，窗口会被系统放大，
+    // 但 Skia 仍按 100% 创建绘制表面，表现为界面只画在左上角一块、其余透明。
+    val dpiMode = DpiAwareness.apply()
     val storage = DesktopStorage()
     val http = Http(createHttpClient())
     val images = DesktopImageLoader(http)
@@ -33,6 +39,7 @@ fun main() {
     val localParty = DesktopPartyService()
     val cloudParty = FirebasePartyService(http, storage)
     val config = ConfigManager(storage).load()
+    Log.i("dpi apply=$dpiMode")
     AppColors.apply(AppTheme.fromKey(config.theme))
     val app = AppState(
         storage = storage,

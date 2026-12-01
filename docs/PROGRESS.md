@@ -73,6 +73,13 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
      与设置页「复制规则」内容完全一致；新增 [FIREBASE_RULES.md](FIREBASE_RULES.md) 说明部署与安全边界。
    - README 的 Firebase 章节改为引用规则文件，并补了匿名登录、relay 和 1.5.0 同步协议的说明。
    - 版本号 1.4.0 → 1.5.0（`build.gradle.kts`、README、本文档）。
+9. **Windows DPI 半张界面修复**（`platform/DpiAwareness.kt`、`Main.kt`、`App.kt`）
+   - 启动第一行显式 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`，老系统退回
+     `shcore.SetProcessDpiAwareness(2)`；必须在任何 AWT/Swing/Compose 窗口之前调用。
+   - `app.log` 记录 `dpi apply=…` 和 `window actual=… scale=…`；scale 与系统缩放不一致
+     （如 175% 屏上 scale=1.0）就是“只画左上角一块”的根因。
+   - README 增加 FAQ：取消 exe 的高 DPI 兼容性覆盖、关闭“修复应用缩放问题”、
+     不要用非 DPI-aware 的 `java -jar` 运行。
 
 验证截图（本机 175% 缩放、窗口 1200×740dp）：`build/screens/v4-home.png`、
 `build/screens/v7-queue-filled.png`、`build/screens/stage-after3.png`、

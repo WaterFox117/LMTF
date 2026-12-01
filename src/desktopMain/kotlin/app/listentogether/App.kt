@@ -101,6 +101,13 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, onExit: 
             val density = LocalDensity.current.density
             val glassRadius = (16 * density).toInt()
 
+            // 诊断 DPI 问题：窗口 stabilize 后再记一次真实尺寸和 AWT 缩放。
+            // scale 和系统缩放不一致（例如 175% 屏上 scale=1.0）就是“只画左上角”的根因。
+            LaunchedEffect(Unit) {
+                kotlinx.coroutines.delay(400)
+                Log.i("window actual=${window.width}x${window.height} scale=${window.graphicsConfiguration.defaultTransform.scaleX}")
+            }
+
             // 液态玻璃 / 浅色主题交给 DWM 做真正的“透到桌面并模糊”，深色主题用不透明底。
             LaunchedEffect(app.themeKey) {
                 val light = app.themeKey.equals("LIGHT", ignoreCase = true)
