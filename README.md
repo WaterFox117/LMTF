@@ -87,33 +87,33 @@ gradlew.bat run
 
 ### 打开后只显示左上角一块、其余是白色/桌面？
 
-这是 **Windows 缩放（DPI）与进程 DPI 感知不一致**，不是文件损坏。典型特征：窗口本身是大的，但界面只画在左上角一块（尺寸刚好是 100% 缩放下的大小），其余区域透明/白色。
+这是 **Windows 高 DPI 下两套缩放打架**，不是文件损坏。典型特征：窗口本身是大的（例如 2100×1296），但界面只画在左上角一块（正好是 1/1.75），其余区域是透明或亚克力，而且右下角那一层是直角。
 
-原因：进程被系统当成 DPI 不感知（unaware），Windows 按 125% / 150% / 175% 放大了窗口 HWND，但 Compose / Skia 仍按 100% 创建绘制表面，于是只有左上角那一块有内容。常见触发：
+根因：JDK 在 DPI-aware 进程里把 AWT 组件尺寸换算成“逻辑单位”（175% 下 1200×740），而 Skia 直接按组件宽高创建绘制表面（不再乘缩放）——Compose 布局按 1.75 排，表面却只有 1.0，右侧和下方就被裁掉。
 
-- 在 exe 的「属性 → 兼容性 → 更改高 DPI 设置」里勾了「替代高 DPI 缩放行为」并选成「系统」/「系统（增强）」；
-- Windows 设置 → 系统 → 显示 → 高级缩放设置里的「修复应用缩放问题」被打开；
-- 远程桌面 / 混合 DPI 多显示器（主屏 100%、副屏 150% 等），窗口开在了缩放不一致的屏幕上；
-- 用系统 JDK 的 `java -jar` 运行（普通 `java.exe` 不是 DPI-aware），而不是用它自带的 `ListenTogether.exe`。
+**1.5.0 之后的修复**：程序在 AWT 加载前设置 `sun.java2d.uiScale=1`，让组件尺寸等于设备像素，窗口尺寸按 `1200dp × 缩放` 计算，再在 Compose 侧用 `LocalDensity` 把缩放补回去。`app.log` 里能看到：
 
-1.5.0 起程序在 `main()` 第一行显式调用 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`，并在 `app.log` 里记录 `dpi apply=…`、`awareness=…`、`runtime=…`、`jarMode=…` 和 `window actual=… density=… gcScale=… monitorScale=…`。`density`/`gcScale` 与 `monitorScale` 不一致（例如 175% 屏上 density=1.0、monitorScale=1.75）就说明进程被强制成了 DPI unaware，程序会弹出一个原生提示框，按提示改兼容性设置即可。
+```
+window actual=2100x1296 density=1.75 gcScale=1.0 monitorScale=1.75
+pane=2100x1296 window=2100x1296
+skiaLayer=2100x1296 scale=1.0 api=DIRECT3D
+```
 
-> **已实测**：在正常 175% 缩放的 Windows 上，`java -jar`（用 Zulu/JetBrains 这类 manifest 带 Per-Monitor V2 的 JDK 21）和打包 `ListenTogether.exe` 渲染完全一致、都是满屏；并不会“jar 必坏”。真正会坏的是上面列出的几种环境（兼容性覆盖、修复缩放、不同 DPI 双屏、非 PMv2 的 JDK）。所以 Windows 上仍优先用 exe，但 jar 在正常环境可用。
+`window / pane / skiaLayer` 三者相等就说明正常；如果 `skiaLayer` 比窗口小（例如 1200×740 对 2100×1296），就是又走回了旧路径，请更新到最新版本。
 
 如果仍出现：
 
-1. 右键 `ListenTogether.exe` → 属性 → 兼容性 → 更改高 DPI 设置 → **取消**「替代高 DPI 缩放行为」，或改为「应用程序」；
+1. 右键 `ListenTogether.exe` → 属性 → 兼容性 → 更改高 DPI 设置 → **取消**「替代高 DPI 缩放行为」（它会把窗口强制按系统位图拉伸）；
 2. Windows 设置 → 系统 → 显示 → 高级缩放设置 → 关闭「修复应用缩放问题」；
-3. 把窗口拖到主屏 / 关掉远程桌面的「智能缩放」，或把远程会话缩放设为 100%；
-4. 只运行文件夹里的 `ListenTogether.exe`，不要用 `java -jar`（除非确认那个 JRE 是 Per-Monitor V2 aware）；
-5. 临时拖动窗口边缘或把窗口移到另一块屏幕，通常能强制 Skia 重建绘制表面、把剩余区域画出来。
+3. 远程桌面会缩放整个会话，建议把远程会话缩放设为 100%，或本地直连；
+4. 只运行文件夹里的 `ListenTogether.exe`，不要用 `java -jar` 去跑别的 JRE——缩放是按启动它的那个 JDK 的 AWT 行为算的。
 
 ## 使用已构建的 Windows 版本
 
 仓库里的 `dist/` 已经包含构建好的 Windows x64 便携版：
 
-- `dist/ListenTogether-windows-x64/ListenTogether.exe`（整个文件夹，或直接下载 `dist/ListenTogether-windows-x64-1.5.0.zip`）
-- `dist/ListenTogether-windows-x64-1.5.0.jar`（需要 JDK 21；建议用 manifest 带 Per-Monitor V2 的 JDK，如 Zulu / JetBrains Runtime；Windows 上优先用 exe）
+- `dist/ListenTogether-windows-x64/ListenTogether.exe`（整个文件夹，或直接下载 `dist/ListenTogether-windows-x64-1.5.1.zip`）
+- `dist/ListenTogether-windows-x64-1.5.1.jar`（需要 JDK 21；建议用 manifest 带 Per-Monitor V2 的 JDK，如 Zulu / JetBrains Runtime；Windows 上优先用 exe）
 
 整个 `ListenTogether-windows-x64` 文件夹可以拷贝到其他 Windows 电脑直接运行，不需要安装 JDK。
 
@@ -327,3 +327,4 @@ src/
 ## 许可
 
 [GPL-3.0](LICENSE)。音乐内容版权归各平台与版权方所有，本项目不附带任何音频资源。
+

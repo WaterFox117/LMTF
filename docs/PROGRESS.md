@@ -2,7 +2,7 @@
 
 > 目的：新会话不必翻聊天记录就能接上进度。这里只记「现状 / 为什么 / 下一步」，
 > 设计层面的硬规则在 [DESIGN.md](DESIGN.md)，分层与协议在 [ARCHITECTURE.md](ARCHITECTURE.md)。
-> 最近更新：2026-12-01，版本 1.5.0。
+> 最近更新：2026-12-02，版本 1.5.1。
 
 ## 一、现在长什么样
 
@@ -78,14 +78,42 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
      `shcore.SetProcessDpiAwareness(2)`；必须在任何 AWT/Swing/Compose 窗口之前调用。
    - `app.log` 记录 `dpi apply=…`、`awareness=…`、`runtime=…`、`jarMode=…`、
      `window actual=… density=… gcScale=… monitorScale=…`。
-   - **真相**：本机 175% 缩放下，`java -jar`（Zulu java.exe，manifest 是 PMv2）和打包 exe
-     渲染完全一致、都是满屏 1.75（两张截图 mean diff 仅约 4.8/255）。之前误判“jar 半张”，
-     其实是把空白的舞台页当成了没画满。
+   - **真相（2026-12-01 修正）**：上面这条 18:37 的“jar 和 exe 一致满屏”是误判——那两张图是
+     进程被系统当成 DPI unaware 时拍的，Windows 把整张窗口位图放大，所以看着满、其实是糊的。
+     实测 `skiaLayer=1200x740 scale=1.75`：窗口是 1200×740 dp（设备 2100×1296），但 Skia 表面
+     只有 1200×740 像素，布局按 1.75 排、表面按 1.0 建 → 内容只画左上角 1/1.75。见第 11 条。
    - 真正会“只画左上角”的环境，是进程被系统强制成 DPI unaware：此时 AWT density=1.0、
      但 `monitorScaleFactor()`（GetScaleFactorForMonitor，不做虚拟化）仍是 1.75。App 现在会
      检测到 density≈1.0 且 monitorScale>1.1 时弹原生提示框，给出兼容性设置修改步骤。
    - README 增加 FAQ：取消 exe 的高 DPI 兼容性覆盖、关闭“修复应用缩放问题”、
      不要用非 DPI-aware 的 `java -jar` 运行。
+
+11. **高 DPI 只画左上角的真正原因与修复**（`Main.kt`、`App.kt`）
+    - 根因不是“进程不感知”，而是**两套缩放打架**：JDK 21 在 DPI-aware 进程里把 AWT 组件尺寸
+      换算成逻辑单位（1200×740），同时 `getDefaultTransform()` 报 1.75；而 Skiko 直接按组件
+      width/height 建 Skia 绘制表面（不再乘缩放）。于是 Compose 布局按 1.75 排、表面只有 1.0，
+      右侧 / 下方 43% 被裁掉，露出的部分就是 DWM 亚克力（所以右下角是直角那层）。
+    - 修复：`main()` 里在 AWT 加载前设 `sun.java2d.uiScale=1`，让 **组件尺寸 = 设备像素**；
+      窗口按 `1200dp × scale` 计算设备像素尺寸；`App()` 里用
+      `CompositionLocalProvider(LocalDensity provides Density(scale))` 把缩放交回 Compose。
+      现在日志是 `window=2100x1296 pane=2100x1296 skiaLayer=2100x1296 scale=1.0 density=1.75`。
+    - `scale` 取三源最大值兜底（`GetScaleFactorForMonitor`、`GetDpiForSystem/96`、
+      `Toolkit.screenResolution/96`），JNA 没加载起来时也不会退化成 100%。
+    - 副作用：AWT 坐标从此是设备像素，`window.minimumSize`、拖拽缩放热区都要按 scale 换算。
+    - **JNA 临时目录兜底**（12-02）：JNA 第一次加载要把 `jnidispatch.dll` 解压到临时目录，
+      进程的 TEMP 不可写时整条 JNA 失效（日志 `awareness=unknown systemDpi=0`、
+      `glass: HWND not found`），exe 就没有亚克力。`JnaBootstrap` 在 JNA 初始化前依次试
+      系统 TEMP → `~/.listentogether/jnatmp` → 程序目录 `jnatmp`，挑第一个能写文件的塞给
+      `jna.tmpdir`。受限环境实测 `jna.tmpdir=…\jnatmp`、`acrylic=true`。
+    - **背景三态**：`Backdrop(cover, transparent, acrylic)`——透明且有亚克力 → 薄纱 + 桌面模糊；
+      透明但没有亚克力 → 压到 90% 不透明的磨砂（绝不露出锐利桌面）；窗口本身不透明 →
+      不透明底 + 模糊封面。这样任何一条链路断了都不会出现“太透”或“纯黑”。
+    - **四角直角**（12-02）：透明（分层）窗口的亚克力由 DWM 单独合成，不受 `SetWindowRgn`
+      影响，所以内容是圆角、外面的模糊层还是直角；标题栏按钮的悬停底色也会露出方角。
+      现在 `roundCorners()` 做三件事：① 窗口区域裁内容（`CreateRoundRectRgn` 后两个参数是
+      整椭圆宽高，半径要 ×2）；② 同一半径再喂给 `DwmEnableBlurBehindWindow` 的
+      `hRgnBlur`（本机返回失败，保留不影响）；③ Win11 设 `DWMWA_WINDOW_CORNER_PREFERENCE
+      = DWMWCP_ROUND`。Compose 侧根容器 clip 半径改成 16dp，与窗口区域一致。
 
 10. **5 秒心跳只读房间元信息**（`FirebasePartyService`）
     - 新增 `getRoomMeta`：分别读 `rooms/$code/host`、`/members`、`/memberControl`，
@@ -174,3 +202,4 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
 `ListenTogether-windows-x64-1.5.0/`、同名 zip 和 `SHA256SUMS.txt`。更新时复制 jar 与
 `createDistributable` 的 `app/` + `ListenTogether.exe`，重新压缩（zip 根目录是
 `ListenTogether-windows-x64/`），再刷新两个 SHA256。
+

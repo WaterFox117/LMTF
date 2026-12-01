@@ -87,20 +87,31 @@ import app.listentogether.ui.theme.ListenTheme
 import java.awt.Frame
 import java.awt.MouseInfo
 import java.awt.Point
+import org.jetbrains.skiko.GraphicsApi
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 
 @Composable
-fun App(app: AppState, window: ComposeWindow, windowState: WindowState, onExit: () -> Unit) {
+fun App(app: AppState, window: ComposeWindow, windowState: WindowState, uiScale: Float = 1f, onExit: () -> Unit) {
     androidx.compose.runtime.CompositionLocalProvider(
         LocalApp provides app,
         LocalImageLoader provides app.images,
+        // AWT 关掉了自己的高 DPI 缩放（组件尺寸就是设备像素），缩放全部由 Compose 的
+        // density 承担：这样 Skia 表面 = 窗口设备像素，布局 = 像素 / uiScale，两者才对得上。
+        LocalDensity provides androidx.compose.ui.unit.Density(uiScale),
     ) {
         ListenTheme {
             val player by app.player.state.collectAsState()
             val cover = player.current?.coverUrl.orEmpty()
             val density = LocalDensity.current.density
             val glassRadius = (16 * density).toInt()
+            // Compose Desktop 在 Windows 上只有 DIRECT3D 渲染器才拿得到逐像素透明窗口：
+            // OpenGL / 软件渲染下它根本不把窗口背景设成透明，transparent 等于没生效。
+            val d3d = runCatching { window.renderApi == GraphicsApi.DIRECT3D }.getOrDefault(false)
+            // 窗口能不能真透明，只看 Compose/Skiko 的渲染器（D3D 才会把窗口背景设成透明）。
+            var windowTransparent by remember { mutableStateOf(false) }
+            // 亚克力是否挂上：决定背景是“薄纱 + 桌面模糊”还是“接近不透明的磨砂”。
+            var acrylicOn by remember { mutableStateOf(false) }
 
             // 诊断 DPI 问题：窗口 stabilize 后再记一次真实尺寸、Compose 密度、AWT 缩放和显示器缩放。
             val dpiWarned = remember { mutableStateOf(false) }
@@ -112,6 +123,24 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, onExit: 
                         "gcScale=${window.graphicsConfiguration.defaultTransform.scaleX} " +
                         "monitorScale=$monitorScale",
                 )
+                // 高 DPI 排查：窗口（设备像素）和 Skia 绘制表面是不是同一个尺寸。
+                runCatching {
+                    val pane = window.contentPane
+                    Log.i("pane=${pane.width}x${pane.height} window=${window.width}x${window.height}")
+                    fun walk(c: java.awt.Container) {
+                        for (child in c.components) {
+                            if (child is org.jetbrains.skiko.SkiaLayer) {
+                                Log.i(
+                                    "skiaLayer=${child.width}x${child.height} scale=${child.contentScale} " +
+                                        "api=${runCatching { child.renderApi }.getOrNull()}",
+                                )
+                            }
+                            if (child is java.awt.Container) walk(child)
+                        }
+                    }
+                    walk(pane)
+                }
+
                 // 系统缩放了、但 Compose 密度还是 1.0 → 进程被系统当成 DPI unaware，
                 // 透明窗口只会画左上角一块。此时应用内改不了感知，只能提示用户改兼容性设置。
                 if (!dpiWarned.value && density < 1.05f && monitorScale > 1.1f) {
@@ -137,12 +166,31 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, onExit: 
             LaunchedEffect(app.themeKey) {
                 val light = app.themeKey.equals("LIGHT", ignoreCase = true)
                 val glass = app.themeKey.equals("GLASS", ignoreCase = true)
-                if (light || glass) {
-                    val ok = WindowsGlass.apply(window, if (light) 0x8CFFFFFF.toInt() else 0x590B0912.toInt(), glassRadius)
-                    Log.i("acrylic apply=$ok theme=${app.themeKey}")
+                val wantBlur = light || glass
+                windowTransparent = wantBlur && d3d
+                acrylicOn = if (windowTransparent) {
+                    WindowsGlass.apply(
+                        window,
+                        if (light) 0x8CFFFFFF.toInt() else 0x550B0912.toInt(),
+                        glassRadius,
+                    )
                 } else {
-                    WindowsGlass.clear(window)
-                    WindowsGlass.roundCorners(window, glassRadius)
+                    false
+                }
+                if (!wantBlur) WindowsGlass.clear(window)
+                WindowsGlass.roundCorners(window, glassRadius)
+                Log.i(
+                    "glass theme=${app.themeKey} transparent=$windowTransparent acrylic=$acrylicOn " +
+                        "d3d=$d3d renderApi=${runCatching { window.renderApi }.getOrNull()}",
+                )
+                // 第一次绘制后 Skiko 可能已从 D3D 降级到 OpenGL / 软件渲染，那种情况下窗口不再透明，
+                // 亚克力白挂，背景得回退成实心，否则窗口会是一块黑的。
+                kotlinx.coroutines.delay(500)
+                val apiNow = runCatching { window.renderApi }.getOrNull()
+                if (windowTransparent && apiNow != null && apiNow != GraphicsApi.DIRECT3D) {
+                    windowTransparent = false
+                    acrylicOn = false
+                    Log.i("acrylic off: renderApi fell back to $apiNow")
                 }
             }
             DisposableEffect(window) {
@@ -170,13 +218,10 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, onExit: 
                     ),
                     label = "playerBar",
                 )
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(AppColors.bg),
-                ) {
-                    Backdrop(cover)
+                // 圆角和窗口区域用同一个半径（16dp），这样标题栏按钮的悬停底色也会被一起裁掉，
+                // 不会在四个角露出直角。
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))) {
+                    Backdrop(cover, windowTransparent, acrylicOn)
                     Column(Modifier.fillMaxSize()) {
                         TitleBar(window, windowState, onExit, sidebarWidth)
                         Row(

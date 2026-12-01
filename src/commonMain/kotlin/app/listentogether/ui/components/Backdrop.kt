@@ -27,10 +27,14 @@ import app.listentogether.ui.theme.AppTheme
  * 全窗口背景。
  *
  * 液态玻璃 / 浅色：**不盖不透明底**，只铺一层薄薄的色纱，让 DWM 的亚克力（桌面模糊）透上来。
+ * 三种状态：
+ *  - transparent + acrylic：薄纱 + 桌面模糊，真正的液态玻璃；
+ *  - transparent + 无 acrylic（JNA/DWM 失败）：压到接近不透明的磨砂，绝不把锐利的桌面漏出来；
+ *  - 窗口本身不透明（非 D3D 渲染）：退回“封闭”的深色 / 米白底 + 模糊封面。
  * 深色：不透明底色 + 当前封面重度模糊，走“封闭”的暗色氛围。
  */
 @Composable
-fun Backdrop(coverUrl: String) {
+fun Backdrop(coverUrl: String, transparent: Boolean = false, acrylic: Boolean = false) {
     val loader = LocalImageLoader.current
     val theme = AppColors.theme
     val bitmap by produceState<ImageBitmap?>(initialValue = null, coverUrl) {
@@ -58,14 +62,58 @@ fun Backdrop(coverUrl: String) {
         }
 
         AppTheme.GLASS -> {
-            // 亚克力负责桌面模糊，这里只补一层薄暗纱，保证文字对比度。
-            Box(Modifier.fillMaxSize().background(Color(0x590B0912))) {
-                Glow(accent = 0.14f, violet = 0.10f)
+            if (transparent && acrylic) {
+                // 亚克力负责桌面模糊，这里只补一层薄暗纱，保证文字对比度。
+                Box(Modifier.fillMaxSize().background(Color(0x550B0912))) {
+                    Glow(accent = 0.14f, violet = 0.10f)
+                }
+            } else if (transparent) {
+                // 透明但没拿到桌面模糊：加深到几乎不透明的磨砂，避免露出锐利桌面。
+                Box(Modifier.fillMaxSize().background(Color(0xE60B0912))) {
+                    val image = bitmap
+                    if (image != null) {
+                        Image(
+                            bitmap = image,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .scale(1.35f)
+                                .blur(96.dp)
+                                .alpha(0.20f),
+                            contentScale = ContentScale.Crop,
+                        )
+                    }
+                    Glow(accent = 0.14f, violet = 0.10f)
+                }
+            } else {
+                // 窗口本身不透明：用不透明底 + 模糊封面撑住暗色氛围。
+                Box(Modifier.fillMaxSize().background(AppColors.bg)) {
+                    val image = bitmap
+                    if (image != null) {
+                        Image(
+                            bitmap = image,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .scale(1.35f)
+                                .blur(96.dp)
+                                .alpha(0.42f),
+                            contentScale = ContentScale.Crop,
+                        )
+                    }
+                    Glow(accent = 0.14f, violet = 0.10f)
+                }
             }
         }
 
         AppTheme.LIGHT -> {
-            Box(Modifier.fillMaxSize().background(Color(0x4DFFFFFF))) {
+            // 浅色主题的“玻璃”本来就是磨砂白：有亚克力就半透，没有就接近不透明的米白。
+            val fill = when {
+                transparent && acrylic -> Color(0x4DFFFFFF)
+                transparent -> Color(0xF2F2EFF7)
+                else -> AppColors.bg
+            }
+            Box(Modifier.fillMaxSize().background(fill)) {
                 Glow(accent = 0.07f, violet = 0.05f)
             }
         }
@@ -100,3 +148,4 @@ private fun Glow(accent: Float, violet: Float) {
         )
     }
 }
+
