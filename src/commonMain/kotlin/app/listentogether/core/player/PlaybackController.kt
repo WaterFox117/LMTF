@@ -102,6 +102,15 @@ class PlaybackController(
         playInternal(track, st.queue, 0L, true)
     }
 
+    /**
+     * 列表里点歌：如果这首歌已经在当前待播放列表里，直接在列表内切歌播放，不覆盖列表；
+     * 不在列表里才把这一首作为新的单曲队列。
+     */
+    fun playFromList(track: Track) {
+        val index = _state.value.queue.indexOfFirst { it.key == track.key }
+        if (index >= 0) playAt(index) else playTrack(track)
+    }
+
     /** 把歌曲加入待播放队列（只有房主能加，客人只会收到提示）。 */
     fun addToQueue(track: Track) {
         val ps = party?.state?.value

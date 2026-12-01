@@ -1,15 +1,10 @@
 package app.listentogether
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -222,13 +217,8 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, onExit: 
                             .offset(y = -dockLift),
                     )
 
-                    AnimatedVisibility(
-                        visible = app.queueOpen,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                    ) {
-                        QueueDrawer()
-                    }
+                    // 队列面板自己处理遮罩淡入淡出和面板左右滑动，这里保持常驻（关闭时无内容、不拦点击）。
+                    QueueDrawer()
                     if (app.loginOpen) {
                         LoginOverlay()
                     }

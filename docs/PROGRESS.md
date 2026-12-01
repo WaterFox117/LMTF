@@ -58,11 +58,17 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
    - `FirebasePartyService`：解析器注入、`state` 先解析当前曲再应用；`queue` 节点在
      `state` 之前写，避免访客按新 rev 拉到旧队列；规则不支持 `queueRev` 时会清空旧队列。
    - 实测：state 从约 250B 降到 121–133B；两首歌的 req 从约 674B 降到 200–265B。
-6. **点单曲只把这一首放进待播放列表**（`ui/pages/PlaylistPage.kt`、`SearchPage.kt`）
-   - 歌曲行点击改成 `playTrack(track)`（内部 queue = 单曲）；
+6. **列表点歌：已在队列里就在队列内切歌**（`ui/pages/PlaylistPage.kt`、`SearchPage.kt`）
+   - 新增 `player.playFromList(track)`：当前队列里已有这首歌 → `playAt(index)`，**保留整张队列**；
+     不在队列里才把这一首作为单曲队列；
    - 「播放全部 / 随机播放」仍然带整张歌单，行尾的“+”仍然只往现有队列追加一首；
-   - 云房间的 PLAY_TRACK 请求因此通常不再带 `tracks`，只有“播放全部”才带。
-7. **Firebase 规则 v2 + 版本 1.5.0**
+   - 云房间请求也遵循同样规则：已在队列里时带的是现有队列的 refs，而不是点击页面的整张歌单。
+7. **队列面板改为右侧滑入 / 滑出**（`ui/components/QueueDrawer.kt`、`App.kt`）
+   - 遮罩单独淡入淡出（220 / 200ms）；面板 `slideInHorizontally`（320ms，FastOutSlowIn）和
+     `slideOutHorizontally`（260ms，FastOutLinearIn）再叠加轻微淡入淡出；
+   - 面板空白处加 `pointerInput` 吃掉点击，避免穿透到遮罩；`App.kt` 不再包一层只做 fade 的
+     `AnimatedVisibility`，`QueueDrawer` 常驻但关闭时无内容、不拦点击。
+8. **Firebase 规则 v2 + 版本 1.5.0**
    - `docs/firebase-rules.json`：统一为规则版本 2（接管 400000ms、`queue`/`tracks` 400000 字符），
      与设置页「复制规则」内容完全一致；新增 [FIREBASE_RULES.md](FIREBASE_RULES.md) 说明部署与安全边界。
    - README 的 Firebase 章节改为引用规则文件，并补了匿名登录、relay 和 1.5.0 同步协议的说明。
@@ -71,7 +77,9 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
 验证截图（本机 175% 缩放、窗口 1200×740dp）：`build/screens/v4-home.png`、
 `build/screens/v7-queue-filled.png`、`build/screens/stage-after3.png`、
 `build/screens/retract-strip.png`（收起动作的 2.4s 慢放截帧）、
-`build/screens/queue-one.png`（点单曲后队列只有 1 首）
+`build/screens/queue-switch.png`（在 35 首队列内切到第 3 首）、
+`build/screens/slide_02.png`（队列面板滑入中间帧）、
+`build/screens/queue-one.png`（单曲队列时的样子）
 （build/ 不入库，重装可能没有）。
 
 ## 三、主题系统怎么工作

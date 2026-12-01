@@ -1,7 +1,16 @@
 package app.listentogether.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,82 +61,104 @@ fun QueueDrawer() {
     } else {
         Brush.verticalGradient(listOf(Color(0xFA15111F), Color(0xFC0C0A13)))
     }
-    Row(Modifier.fillMaxSize()) {
-        Box(
-            Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .background(if (light) Color(0x33000000) else Color(0x55000000))
-                .clickable { app.queueOpen = false },
-        )
-        Box(
-            Modifier
-                .width(390.dp)
-                .fillMaxHeight()
-                .background(panelFill),
+    Box(Modifier.fillMaxSize()) {
+        // 遮罩只做淡入淡出；面板单独做左右滑动，两者同时进行，像抽屉从右边推出来。
+        AnimatedVisibility(
+            visible = app.queueOpen,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(200)),
+            modifier = Modifier.fillMaxSize(),
         ) {
-            if (light) {
-                // 只画左侧 1dp 描边：面板贴着窗口右边，其余三边是窗口边缘。
-                Box(
-                    Modifier
-                        .align(Alignment.CenterStart)
-                        .width(1.dp)
-                        .fillMaxHeight()
-                        .background(AppColors.panelBorder),
-                )
-            }
-            Column(Modifier.fillMaxSize().padding(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.QueueMusic, null, tint = AppColors.accent, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(9.dp))
-                    Text("播放队列", color = AppColors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "${state.queue.size} 首",
-                        color = AppColors.textFaint,
-                        fontSize = 11.sp,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (state.queue.isNotEmpty()) {
-                        Text(
-                            "清空",
-                            color = AppColors.textDim,
-                            fontSize = 11.sp,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { app.player.clearQueue() }
-                                .padding(6.dp),
-                        )
-                    }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(if (light) Color(0x33000000) else Color(0x55000000))
+                    .clickable { app.queueOpen = false },
+            )
+        }
+        AnimatedVisibility(
+            visible = app.queueOpen,
+            enter = slideInHorizontally(
+                animationSpec = tween(320, easing = FastOutSlowInEasing),
+                initialOffsetX = { it },
+            ) + fadeIn(tween(200)),
+            exit = slideOutHorizontally(
+                animationSpec = tween(260, easing = FastOutLinearInEasing),
+                targetOffsetX = { it },
+            ) + fadeOut(tween(160)),
+            modifier = Modifier.align(Alignment.CenterEnd),
+        ) {
+            Box(
+                Modifier
+                    .width(390.dp)
+                    .fillMaxHeight()
+                    // 面板空白处也要吃掉点击，否则会穿透到后面的遮罩上把抽屉关掉。
+                    .pointerInput(Unit) { detectTapGestures { } }
+                    .background(panelFill),
+            ) {
+                if (light) {
+                    // 只画左侧 1dp 描边：面板贴着窗口右边，其余三边是窗口边缘。
                     Box(
                         Modifier
-                            .size(26.dp)
-                            .clip(CircleShape)
-                            .background(AppColors.hover)
-                            .clickable { app.queueOpen = false },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("×", color = AppColors.textDim, fontSize = 16.sp)
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
-                if (state.queue.isEmpty()) {
-                    EmptyState(
-                        "队列是空的",
-                        "在歌单或搜索里点一首歌开始",
-                        Modifier.fillMaxSize(),
-                        icon = Icons.Rounded.QueueMusic,
+                            .align(Alignment.CenterStart)
+                            .width(1.dp)
+                            .fillMaxHeight()
+                            .background(AppColors.panelBorder),
                     )
-                } else {
-                    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        itemsIndexed(state.queue, key = { _, t -> t.key }) { index, track ->
-                            QueueRow(
-                                track = track,
-                                index = index,
-                                isCurrent = state.current?.key == track.key,
-                                onClick = { app.player.playAt(index) },
-                                onRemove = { app.player.removeFromQueue(index) },
+                }
+                Column(Modifier.fillMaxSize().padding(18.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.QueueMusic, null, tint = AppColors.accent, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(9.dp))
+                        Text("播放队列", color = AppColors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "${state.queue.size} 首",
+                            color = AppColors.textFaint,
+                            fontSize = 11.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (state.queue.isNotEmpty()) {
+                            Text(
+                                "清空",
+                                color = AppColors.textDim,
+                                fontSize = 11.sp,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { app.player.clearQueue() }
+                                    .padding(6.dp),
                             )
+                        }
+                        Box(
+                            Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(AppColors.hover)
+                                .clickable { app.queueOpen = false },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("×", color = AppColors.textDim, fontSize = 16.sp)
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    if (state.queue.isEmpty()) {
+                        EmptyState(
+                            "队列是空的",
+                            "在歌单或搜索里点一首歌开始",
+                            Modifier.fillMaxSize(),
+                            icon = Icons.Rounded.QueueMusic,
+                        )
+                    } else {
+                        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            itemsIndexed(state.queue, key = { _, t -> t.key }) { index, track ->
+                                QueueRow(
+                                    track = track,
+                                    index = index,
+                                    isCurrent = state.current?.key == track.key,
+                                    onClick = { app.player.playAt(index) },
+                                    onRemove = { app.player.removeFromQueue(index) },
+                                )
+                            }
                         }
                     }
                 }
