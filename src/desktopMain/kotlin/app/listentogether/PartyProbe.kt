@@ -137,7 +137,7 @@ fun main(args: Array<String>) {
         println("SSE 推送延迟: ${waited}ms (收到=${guestRec.log.size > beforeCount})")
 
         guest.requestPlayTrack(songB, listOf(songA, songB))
-        delay(3000)
+        delay(7000)
         println("host commands=" + hostRec.log)
         println("host state=" + host.state.value.snapshot?.track?.name + " members=" + host.state.value.members.size)
         println("guest state=" + guest.state.value.snapshot?.track?.name + " members=" + guest.state.value.members.size)

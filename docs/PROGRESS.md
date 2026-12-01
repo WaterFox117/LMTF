@@ -81,6 +81,13 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
    - README 增加 FAQ：取消 exe 的高 DPI 兼容性覆盖、关闭“修复应用缩放问题”、
      不要用非 DPI-aware 的 `java -jar` 运行。
 
+10. **5 秒心跳只读房间元信息**（`FirebasePartyService`）
+    - 新增 `getRoomMeta`：分别读 `rooms/$code/host`、`/members`、`/memberControl`，
+      都是几百字节；不再 `GET rooms/$code` 把 `state/queue/req` 一起拉下来。
+    - `state` 仍走 SSE（或 1 秒轮询），`queue` 只在 `queueRev` 变化时单独拉；
+      “播放全部”的大歌单不会再被每 5 秒重复下载。
+    - 房间是否关闭用 `host` 节点判断；网络异常仍走轮询循环的 catch，不会误判为房主关闭。
+
 验证截图（本机 175% 缩放、窗口 1200×740dp）：`build/screens/v4-home.png`、
 `build/screens/v7-queue-filled.png`、`build/screens/stage-after3.png`、
 `build/screens/retract-strip.png`（收起动作的 2.4s 慢放截帧）、
@@ -130,11 +137,10 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
 3. 队列行没有 hover 态（选中态有），鼠标扫过时反馈偏弱。
 4. 队列浮层打开时会盖住窗口右上角的最小化 / 最大化 / 关闭按钮，属既有行为，暂未处理。
 5. 编译期还有一批 `Icons.Rounded.*` / `LocalClipboardManager` 的弃用警告，不影响构建。
-6. **每 5 秒的整房读取仍会带上 `queue` 节点**：普通点歌后队列只有 1 首（约 20B），
-   但“播放全部”的大歌单仍会每次被完整拉下来。下一步可以把心跳轮询拆成只读
-   `members` + `memberControl`，完全不碰 `state/queue/req`。
-7. QQ 的队列回查上限是 40 首，超过的部分先用身份占位，播到时再由
+6. QQ 的队列回查上限是 40 首，超过的部分先用身份占位，播到时再由
    `PlaybackController.fillMetadata()` 补；如果以后 QQ 房间用得多，可以找批量详情接口。
+
+> 已修：每 5 秒的整房读取已拆成只读 `host` / `members` / `memberControl`，见第二节第 10 条。
 
 ## 六、构建与验证
 

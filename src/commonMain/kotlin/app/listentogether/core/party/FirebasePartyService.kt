@@ -26,6 +26,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -408,9 +410,9 @@ class FirebasePartyService(
                 delay(1000)
                 try {
                     val auth = ensureAuth()
-                    // 每 5 秒才拉整间房：成员、控制开关、清理超时成员、心跳、对时
+                    // 每 5 秒只读成员 / 控制开关 / 房主：不把整间房的 queue 一起拉下来
                     if (tick % 5 == 0) {
-                        val cloud = getRoom(roomCode, auth)
+                        val cloud = getRoomMeta(auth)
                         if (cloud != null) {
                             updateMembers(cloud)
                             if (cloud.memberControl != _state.value.allowGuestControl) {
@@ -462,9 +464,9 @@ class FirebasePartyService(
                 delay(1000)
                 try {
                     val auth = ensureAuth()
-                    // 每 5 秒拉整间房：成员 / 控制开关 / 心跳 / 对时
+                    // 每 5 秒只读成员 / 控制开关 / 房主；state 走 SSE，queue 只在 rev 变化时拉
                     if (tick % 5 == 0) {
-                        val cloud = getRoom(roomCode, auth)
+                        val cloud = getRoomMeta(auth)
                         if (cloud == null) {
                             _state.update {
                                 it.copy(
@@ -725,6 +727,38 @@ class FirebasePartyService(
         val text = http.getText(roomUrl("rooms/$code", auth))
         if (text.isBlank() || text == "null") return null
         return json.decodeFromString(CloudRoom.serializer(), text)
+    }
+
+    private suspend fun getHost(auth: Auth): String? {
+        val text = http.getText(roomUrl("rooms/$roomCode/host", auth)).trim()
+        if (text.isBlank() || text == "null") return null
+        return runCatching { Json.parseToJsonElement(text).jsonPrimitive.content }.getOrNull()
+    }
+
+    private suspend fun getMembers(auth: Auth): Map<String, CloudMember>? {
+        val text = http.getText(roomUrl("rooms/$roomCode/members", auth)).trim()
+        if (text.isBlank() || text == "null") return null
+        return runCatching {
+            json.decodeFromString(MapSerializer(String.serializer(), CloudMember.serializer()), text)
+        }.getOrNull()
+    }
+
+    private suspend fun getMemberControl(auth: Auth): Boolean? {
+        val text = http.getText(roomUrl("rooms/$roomCode/memberControl", auth)).trim()
+        if (text.isBlank() || text == "null") return null
+        return text.toBooleanStrictOrNull()
+    }
+
+    /**
+     * 5 秒心跳只读“房间元信息”：房主、成员、控制开关。
+     * 不读 state / queue / req —— 否则“播放全部”的大歌单（哪怕压缩后几十 KB）会被每 5 秒下载一遍。
+     * 返回 null 只在房主节点不存在时发生（房间被删 / 尚未建好），网络异常会直接抛给轮询循环。
+     */
+    private suspend fun getRoomMeta(auth: Auth): CloudRoom? {
+        val host = getHost(auth) ?: return null
+        val members = getMembers(auth) ?: emptyMap()
+        val control = getMemberControl(auth) ?: true
+        return CloudRoom(host = host, memberControl = control, members = members)
     }
 
     /** 仅诊断用：用当前账号向任意路径写一段 JSON。 */
