@@ -64,6 +64,7 @@ import androidx.compose.ui.window.WindowState
 import app.listentogether.core.AppState
 import app.listentogether.core.Log
 import app.listentogether.core.Page
+import app.listentogether.platform.DpiAwareness
 import app.listentogether.platform.WindowsGlass
 import app.listentogether.ui.LocalApp
 import app.listentogether.ui.LocalImageLoader
@@ -101,11 +102,35 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, onExit: 
             val density = LocalDensity.current.density
             val glassRadius = (16 * density).toInt()
 
-            // 诊断 DPI 问题：窗口 stabilize 后再记一次真实尺寸和 AWT 缩放。
-            // scale 和系统缩放不一致（例如 175% 屏上 scale=1.0）就是“只画左上角”的根因。
+            // 诊断 DPI 问题：窗口 stabilize 后再记一次真实尺寸、Compose 密度、AWT 缩放和显示器缩放。
+            val dpiWarned = remember { mutableStateOf(false) }
             LaunchedEffect(Unit) {
                 kotlinx.coroutines.delay(400)
-                Log.i("window actual=${window.width}x${window.height} scale=${window.graphicsConfiguration.defaultTransform.scaleX}")
+                val monitorScale = DpiAwareness.monitorScaleFactor()
+                Log.i(
+                    "window actual=${window.width}x${window.height} density=$density " +
+                        "gcScale=${window.graphicsConfiguration.defaultTransform.scaleX} " +
+                        "monitorScale=$monitorScale",
+                )
+                // 系统缩放了、但 Compose 密度还是 1.0 → 进程被系统当成 DPI unaware，
+                // 透明窗口只会画左上角一块。此时应用内改不了感知，只能提示用户改兼容性设置。
+                if (!dpiWarned.value && density < 1.05f && monitorScale > 1.1f) {
+                    dpiWarned.value = true
+                    Log.i("dpi mismatch: density=$density monitorScale=$monitorScale — 提示用户修改 DPI 兼容性设置")
+                    javax.swing.SwingUtilities.invokeLater {
+                        javax.swing.JOptionPane.showMessageDialog(
+                            window,
+                            "检测到 Windows 缩放与程序渲染不一致，界面可能只显示左上角一块。\n\n" +
+                                "请这样做：\n" +
+                                "1. 右键启动程序（或 java.exe）→ 属性 → 兼容性 → 更改高 DPI 设置；\n" +
+                                "2. 取消“替代高 DPI 缩放行为”，或把它改为“应用程序”；\n" +
+                                "3. Windows 设置 → 系统 → 显示 → 高级缩放设置 → 关闭“修复应用缩放问题”。\n\n" +
+                                "改完重新打开程序即可。",
+                            "一起听 · DPI 缩放异常",
+                            javax.swing.JOptionPane.WARNING_MESSAGE,
+                        )
+                    }
+                }
             }
 
             // 液态玻璃 / 浅色主题交给 DWM 做真正的“透到桌面并模糊”，深色主题用不透明底。

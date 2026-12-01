@@ -76,11 +76,14 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
 9. **Windows DPI 半张界面修复**（`platform/DpiAwareness.kt`、`Main.kt`、`App.kt`）
    - 启动第一行显式 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`，老系统退回
      `shcore.SetProcessDpiAwareness(2)`；必须在任何 AWT/Swing/Compose 窗口之前调用。
-   - `app.log` 记录 `dpi apply=…`、`runtime=…`、`jarMode=…` 和 `window actual=… scale=…`；
-     scale 与系统缩放不一致（如 175% 屏上 scale=1.0）就是“只画左上角一块”的根因。
-   - **`java -jar` 方式在 Windows 高 DPI 下仍可能半张**：进程 DPI 感知由 `java.exe` 的 manifest
-     决定，一旦被锁定，应用内再调用也改不了（日志 `dpi apply=already-set`）。打包 exe 的
-     jpackage 启动器 manifest 是 Per-Monitor V2，所以 Windows 上优先用 exe；README 已注明。
+   - `app.log` 记录 `dpi apply=…`、`awareness=…`、`runtime=…`、`jarMode=…`、
+     `window actual=… density=… gcScale=… monitorScale=…`。
+   - **真相**：本机 175% 缩放下，`java -jar`（Zulu java.exe，manifest 是 PMv2）和打包 exe
+     渲染完全一致、都是满屏 1.75（两张截图 mean diff 仅约 4.8/255）。之前误判“jar 半张”，
+     其实是把空白的舞台页当成了没画满。
+   - 真正会“只画左上角”的环境，是进程被系统强制成 DPI unaware：此时 AWT density=1.0、
+     但 `monitorScaleFactor()`（GetScaleFactorForMonitor，不做虚拟化）仍是 1.75。App 现在会
+     检测到 density≈1.0 且 monitorScale>1.1 时弹原生提示框，给出兼容性设置修改步骤。
    - README 增加 FAQ：取消 exe 的高 DPI 兼容性覆盖、关闭“修复应用缩放问题”、
      不要用非 DPI-aware 的 `java -jar` 运行。
 

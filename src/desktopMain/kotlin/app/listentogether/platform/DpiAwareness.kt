@@ -3,6 +3,7 @@ package app.listentogether.platform
 import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.Pointer
+import com.sun.jna.platform.win32.WinDef
 import com.sun.jna.ptr.IntByReference
 
 /**
@@ -21,12 +22,15 @@ object DpiAwareness {
 
     private interface User32Dpi : Library {
         fun SetProcessDpiAwarenessContext(context: Pointer): Boolean
+        fun MonitorFromPoint(pt: WinDef.POINT, flags: Int): Pointer
+        fun GetDpiForSystem(): Int
     }
 
     private interface Shcore : Library {
         /** 0 = unaware, 1 = system aware, 2 = per-monitor aware；返回 0 表示成功。 */
         fun SetProcessDpiAwareness(value: Int): Int
         fun GetProcessDpiAwareness(hprocess: Pointer?, awareness: IntByReference): Int
+        fun GetScaleFactorForMonitor(hmonitor: Pointer, scale: IntByReference): Int
     }
 
     private val user32: User32Dpi? by lazy {
@@ -69,5 +73,23 @@ object DpiAwareness {
             2 -> "per-monitor"
             else -> "unknown"
         }
+    }
+
+    /** 进程视角的系统 DPI：DPI unaware 时会被虚拟化成 96，aware 时是真实值（如 168）。 */
+    fun systemDpi(): Int =
+        user32?.let { runCatching { it.GetDpiForSystem() }.getOrDefault(0) } ?: 0
+
+    /**
+     * 主显示器的真实缩放因子（如 1.75）。`GetScaleFactorForMonitor` 不参与 DPI 虚拟化，
+     * 即使进程被系统强制当成 DPI unaware（AWT scale=1.0），这里仍能读到真实的 175%。
+     */
+    fun monitorScaleFactor(): Float {
+        val u = user32 ?: return 0f
+        val s = shcore ?: return 0f
+        val hmon = runCatching { u.MonitorFromPoint(WinDef.POINT(0, 0), 1) }.getOrNull() ?: return 0f
+        val ref = IntByReference(0)
+        val hr = runCatching { s.GetScaleFactorForMonitor(hmon, ref) }.getOrDefault(-1)
+        if (hr != 0 || ref.value <= 0) return 0f
+        return ref.value / 100f
     }
 }

@@ -96,9 +96,9 @@ gradlew.bat run
 - 远程桌面 / 混合 DPI 多显示器（主屏 100%、副屏 150% 等），窗口开在了缩放不一致的屏幕上；
 - 用系统 JDK 的 `java -jar` 运行（普通 `java.exe` 不是 DPI-aware），而不是用它自带的 `ListenTogether.exe`。
 
-1.5.0 起程序在 `main()` 第一行显式调用 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`，并在 `app.log` 里记录 `dpi apply=…`、`runtime=…`、`jarMode=…` 和 `window actual=… scale=…`。如果 `scale` 和系统缩放不一致（例如 175% 屏上 `scale=1.0`），就是这个问题。
+1.5.0 起程序在 `main()` 第一行显式调用 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`，并在 `app.log` 里记录 `dpi apply=…`、`awareness=…`、`runtime=…`、`jarMode=…` 和 `window actual=… density=… gcScale=… monitorScale=…`。`density`/`gcScale` 与 `monitorScale` 不一致（例如 175% 屏上 density=1.0、monitorScale=1.75）就说明进程被强制成了 DPI unaware，程序会弹出一个原生提示框，按提示改兼容性设置即可。
 
-> **`java -jar` 方式在高 DPI 下仍然可能半张界面**：Windows 的进程 DPI 感知由**启动它的 exe**（`java.exe`）的 manifest 决定，一旦被系统提前锁定，应用内再调用 `SetProcessDpiAwarenessContext` 也无法修改（日志里会是 `dpi apply=already-set`）。打包的 `ListenTogether.exe` 使用 jpackage 启动器，manifest 已经是 Per-Monitor V2；`java -jar` 用系统 JDK 的 `java.exe`，manifest 不一定一样。**Windows 上请优先用 exe 版本**，jar 只适合 100% 缩放或调试。
+> **已实测**：在正常 175% 缩放的 Windows 上，`java -jar`（用 Zulu/JetBrains 这类 manifest 带 Per-Monitor V2 的 JDK 21）和打包 `ListenTogether.exe` 渲染完全一致、都是满屏；并不会“jar 必坏”。真正会坏的是上面列出的几种环境（兼容性覆盖、修复缩放、不同 DPI 双屏、非 PMv2 的 JDK）。所以 Windows 上仍优先用 exe，但 jar 在正常环境可用。
 
 如果仍出现：
 
@@ -113,7 +113,7 @@ gradlew.bat run
 仓库里的 `dist/` 已经包含构建好的 Windows x64 便携版：
 
 - `dist/ListenTogether-windows-x64/ListenTogether.exe`（整个文件夹，或直接下载 `dist/ListenTogether-windows-x64-1.5.0.zip`）
-- `dist/ListenTogether-windows-x64-1.5.0.jar`（需要系统 JDK 21；Windows 高 DPI 下不推荐，见下面的 DPI 说明）
+- `dist/ListenTogether-windows-x64-1.5.0.jar`（需要 JDK 21；建议用 manifest 带 Per-Monitor V2 的 JDK，如 Zulu / JetBrains Runtime；Windows 上优先用 exe）
 
 整个 `ListenTogether-windows-x64` 文件夹可以拷贝到其他 Windows 电脑直接运行，不需要安装 JDK。
 
