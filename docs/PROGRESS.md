@@ -2,7 +2,7 @@
 
 > 目的：新会话不必翻聊天记录就能接上进度。这里只记「现状 / 为什么 / 下一步」，
 > 设计层面的硬规则在 [DESIGN.md](DESIGN.md)，分层与协议在 [ARCHITECTURE.md](ARCHITECTURE.md)。
-> 最近更新：2026-12-02，版本 1.5.1。
+> 最近更新：2026-12-02，版本 1.5.2。
 
 ## 一、现在长什么样
 
@@ -17,6 +17,7 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
 
 | 提交 | 内容 |
 |---|---|
+| `ff34f3b` | FLAC 无损播放；音质菜单 MP3 显示码率、FLAC 显示采样率（1.5.2） |
 | `3f8a324` | 首页主卡恢复深色对比（视觉落点）；播放胶囊与内容对齐；坞随页面切换按内容中心 spring 滑移 |
 | `1fdea66` | 音量条改成连体自绘滑块，浅色下不再出现断头滑块 |
 | `86b887c` | 弹窗 / 输入框等浮层改用主题色，浅色下不再出现深色块（**只改了一部分**，见第五节） |
@@ -202,4 +203,6 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
 `ListenTogether-windows-x64-1.5.0/`、同名 zip 和 `SHA256SUMS.txt`。更新时复制 jar 与
 `createDistributable` 的 `app/` + `ListenTogether.exe`，重新压缩（zip 根目录是
 `ListenTogether-windows-x64/`），再刷新两个 SHA256。
+
+
 

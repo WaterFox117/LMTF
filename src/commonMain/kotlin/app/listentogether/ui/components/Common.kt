@@ -611,9 +611,11 @@ fun sourceColor(source: MusicSource): Color =
 fun QualitySelector(app: AppState, state: PlayerState) {
     var open by remember { mutableStateOf(false) }
     val current = state.qualityOptions.firstOrNull { it.key == state.quality }
-    val label = current?.label?.substringBefore(' ') ?: when (state.quality) {
+    // 探测到之后直接显示实际档位：MP3 是 320k，FLAC 是 44.1kHz / 96kHz 这种。
+    val label = current?.label ?: when (state.quality) {
         "standard" -> "标准"
         "higher" -> "较高"
+        "lossless" -> "无损"
         else -> "极高"
     }
     Box {

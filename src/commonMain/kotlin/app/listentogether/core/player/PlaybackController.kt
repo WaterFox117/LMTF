@@ -280,9 +280,10 @@ class PlaybackController(
             if (gen != generation) return@launch
             pendingPause = !autoPlay
             audio.setVolume(_state.value.volume)
-            val cache = runCatching { cachePath(track) }.getOrElse { error ->
+            val cache = runCatching { cachePath(track, resolved.format) }.getOrElse { error ->
                 Log.e("cachePath 失败，改用数据目录根路径", error)
-                storage.appDir() + "/cache/audio/" + track.source.name + "-" + track.id + ".mp3"
+                val ext = if (resolved.format == "flac") "flac" else "mp3"
+                storage.appDir() + "/cache/audio/" + track.source.name + "-" + track.id + "-$quality." + ext
             }
             Log.i("audio.play source=${track.source} id=${track.id} trial=${resolved.trial} cache=$cache")
             if (resolved.trial && track.fee != 0) {
@@ -325,7 +326,8 @@ class PlaybackController(
     }
 
     private suspend fun resolveUrl(track: Track): ResolvedUrl {
-        val cached = urlCache[track.key]
+        val cacheKey = "${track.key}@$quality"
+        val cached = urlCache[cacheKey]
         if (cached != null && Platform.nowEpochMs() - cached.second < 3 * 60_000L) {
             return ResolvedUrl(cached.first, trial = false)
         }
@@ -336,7 +338,7 @@ class PlaybackController(
         if (resolved.url.isBlank()) throw MusicException("平台没有返回播放地址。")
         // 试听地址不缓存，否则接下来 3 分钟都会拿它当正式地址。
         if (!resolved.trial) {
-            urlCache[track.key] = resolved.url to Platform.nowEpochMs()
+            urlCache[cacheKey] = resolved.url to Platform.nowEpochMs()
             if (urlCache.size > 80) {
                 val oldest = urlCache.entries.minByOrNull { it.value.second }?.key
                 if (oldest != null) urlCache.remove(oldest)
@@ -356,9 +358,11 @@ class PlaybackController(
         )
     }
 
-    private fun cachePath(track: Track): String {
+    private fun cachePath(track: Track, format: String): String {
         val safe = "${track.source.name}-${track.id}".replace(Regex("[^A-Za-z0-9._-]"), "_")
-        return storage.cachePath("audio/$safe.mp3")
+        // 音质一起进文件名：切档位会重新下载，MP3 / FLAC 也不会互相串用。
+        val ext = if (format == "flac") "flac" else "mp3"
+        return storage.cachePath("audio/$safe-$quality.$ext")
     }
 
     private fun loadLyrics(track: Track, gen: Int) {

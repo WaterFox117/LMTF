@@ -54,7 +54,12 @@ enum class RepeatMode { OFF, ALL, ONE }
 data class QualityInfo(
     val key: String,
     val label: String,
+    /** MP3 的码率；FLAC 时为 0。 */
     val br: Int = 0,
+    /** "mp3" / "flac"。 */
+    val format: String = "mp3",
+    /** FLAC 的采样率，例如 44100 / 96000；MP3 时为 0。 */
+    val sampleRate: Int = 0,
 )
 
 data class PlayerState(

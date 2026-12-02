@@ -110,8 +110,8 @@ skiaLayer=2100x1296 scale=1.0 api=DIRECT3D
 
 仓库里的 `dist/` 已经包含构建好的 Windows x64 便携版：
 
-- `dist/ListenTogether-windows-x64/ListenTogether.exe`（整个文件夹，或直接下载 `dist/ListenTogether-windows-x64-1.5.1.zip`）
-- `dist/ListenTogether-windows-x64-1.5.1.jar`（需要 JDK 21；建议用 manifest 带 Per-Monitor V2 的 JDK，如 Zulu / JetBrains Runtime；Windows 上优先用 exe）
+- `dist/ListenTogether-windows-x64/ListenTogether.exe`（整个文件夹，或直接下载 `dist/ListenTogether-windows-x64-1.5.2.zip`）
+- `dist/ListenTogether-windows-x64-1.5.2.jar`（需要 JDK 21；建议用 manifest 带 Per-Monitor V2 的 JDK，如 Zulu / JetBrains Runtime；Windows 上优先用 exe）
 
 整个 `ListenTogether-windows-x64` 文件夹可以拷贝到其他 Windows 电脑直接运行，不需要安装 JDK。
 
@@ -310,7 +310,8 @@ src/
 ## 已知限制
 
 - 使用各平台**非官方接口**，接口随时可能变更；仅供个人学习与自用，请支持正版。
-- 音频解码只支持 MP3；网易云返回 FLAC 时会自动降级到较低码率 MP3，仍失败则提示错误。\n- 登录后仍无法播放时：先确认歌曲本身在你的账号下可听（会员 / 版权），再到“设置 → 音频输出”确认没有选到 Steam Streaming / VB-Audio 等虚拟设备；网易云取流走的是 EAPI 加密接口。
+- 音频解码支持 MP3 与 FLAC；音质菜单里 MP3 按码率（320k）、FLAC 按采样率（44.1kHz / 48kHz / 96kHz）显示，账号拿不到无损会依次降级。
+- 登录后仍无法播放时：先确认歌曲本身在你的账号下可听（会员 / 版权），再到“设置 → 音频输出”确认没有选到 Steam Streaming / VB-Audio 等虚拟设备；网易云取流走的是 EAPI 加密接口。
 - 网易云播放必须登录；QQ 播放必须有效 Cookie，会员歌曲需要对应会员。
 - QQ 音乐扫码登录尚未实现（网页登录协议较复杂），当前使用 Cookie 导入。
 - “一起听”支持局域网 TCP 与 Firebase 云房间；Firebase 模式需要自己的项目配置，且依赖两台设备系统时间大致同步（NTP）来换算播放位置。
@@ -325,4 +326,6 @@ src/
 ## 许可
 
 [GPL-3.0](LICENSE)。音乐内容版权归各平台与版权方所有，本项目不附带任何音频资源。
+
+
 

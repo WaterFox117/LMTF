@@ -279,6 +279,13 @@ class DesktopAudioEngine : AudioEngine {
     }
 
     private fun probeDuration(file: File): Long {
+        if (isFlacFile(file)) {
+            return runCatching {
+                val decoder = org.jflac.FLACDecoder(BufferedInputStream(FileInputStream(file), 64 * 1024))
+                val info = decoder.streamInfo ?: decoder.readStreamInfo()
+                if (info.sampleRate > 0) info.totalSamples * 1000L / info.sampleRate else 0L
+            }.getOrDefault(0L)
+        }
         var total = 0.0
         val stream = Bitstream(BufferedInputStream(FileInputStream(file), 64 * 1024))
         try {
@@ -293,6 +300,18 @@ class DesktopAudioEngine : AudioEngine {
         }
         return total.toLong()
     }
+
+    /** 按文件头判断是不是 FLAC（不看扩展名，缓存文件可能被改名）。 */
+    private fun isFlacFile(file: File): Boolean = runCatching {
+        file.inputStream().use { stream ->
+            val head = ByteArray(4)
+            if (stream.read(head) == 4) String(head, Charsets.US_ASCII) == "fLaC" else false
+        }
+    }.getOrDefault(false)
+
+    /** 用异常从 jflac 的 PCM 回调里跳出解码循环（seek / stop）。 */
+    private class FlacSeek : RuntimeException()
+    private class FlacStop : RuntimeException()
 
     // ------------------------------------------------------------ 播放线程
 
@@ -344,6 +363,7 @@ class DesktopAudioEngine : AudioEngine {
 
         /** @return true 表示正常播放到结尾 */
         private fun playFrom(startMs: Long, autoPlay: Boolean): Boolean {
+            if (isFlacFile(file)) return playFlacFrom(startMs, autoPlay)
             val input = BufferedInputStream(FileInputStream(file), 128 * 1024)
             val bitstream = Bitstream(input)
             val decoder = Decoder()
@@ -430,6 +450,113 @@ class DesktopAudioEngine : AudioEngine {
                 runCatching { bitstream.close() }
                 runCatching { input.close() }
             }
+        }
+
+        /** 用 jflac 解码 FLAC；跳转靠重新解码并丢弃前面的采样，逻辑和 MP3 那条路一致。 */
+        private fun playFlacFrom(startMs: Long, autoPlay: Boolean): Boolean {
+            val input = BufferedInputStream(FileInputStream(file), 128 * 1024)
+            // 注意：不能在 decode() 之前读 streamInfo，否则解码器会错过文件头。
+            val decoder = org.jflac.FLACDecoder(input)
+            val baseMs = startMs
+            var sampleRate = 44100
+            var channels = 2
+            var frameSize = 4
+            var skipBytes = 0L
+            var skipped = 0L
+            var framesWritten = 0L
+            var lineOpened = false
+            var lastReport = 0L
+
+            decoder.addPCMProcessor(object : org.jflac.PCMProcessor {
+                override fun processStreamInfo(info: org.jflac.metadata.StreamInfo) {
+                    sampleRate = info.sampleRate.takeIf { it > 0 } ?: 44100
+                    channels = info.channels.coerceAtLeast(1)
+                    val bytesPerSample = ((info.bitsPerSample + 7) / 8).coerceAtLeast(2)
+                    frameSize = bytesPerSample * channels
+                    skipBytes = (baseMs * sampleRate / 1000) * frameSize
+                }
+
+                override fun processPCM(pcm: org.jflac.util.ByteData) {
+                    if (stopRequested) throw FlacStop()
+                    if (seekTarget != null) throw FlacSeek()
+                    if (paused) {
+                        line?.stop()
+                        playing = false
+                        while (paused && !stopRequested && seekTarget == null) Thread.sleep(25)
+                        if (stopRequested) throw FlacStop()
+                        if (seekTarget != null) throw FlacSeek()
+                        line?.start()
+                        playing = true
+                    }
+                    var offset = 0
+                    val len = pcm.len
+                    if (skipped < skipBytes) {
+                        val drop = minOf((skipBytes - skipped).toInt(), len)
+                        skipped += drop
+                        offset = drop
+                    }
+                    if (offset >= len) return
+                    if (!lineOpened) {
+                        val outFormat = AudioFormat(sampleRate.toFloat(), 16, channels, true, false)
+                        val newLine = try {
+                            openLine(outFormat).also { it.open(outFormat, 128 * 1024) }
+                        } catch (e: Exception) {
+                            listener?.onError("无法打开音频输出：${e.message}")
+                            throw FlacStop()
+                        }
+                        line = newLine
+                        streamLine = newLine
+                        applyVolume(volume)
+                        if (autoPlay && !paused) {
+                            newLine.start()
+                            playing = true
+                        }
+                        lineOpened = true
+                        if (!started) {
+                            started = true
+                            listener?.onStarted()
+                        }
+                    }
+                    val bytes = toPcm16(pcm.data, offset, len - offset, frameSize / channels)
+                    val l = line ?: return
+                    l.write(bytes, 0, bytes.size)
+                    framesWritten += bytes.size / (2 * channels)
+                    positionMs = baseMs + framesWritten * 1000L / sampleRate
+                    val now = System.currentTimeMillis()
+                    if (now - lastReport > 200L) {
+                        lastReport = now
+                        listener?.onProgress(positionMs, durationMs)
+                    }
+                }
+            })
+
+            return try {
+                decoder.decode()
+                true
+            } catch (_: FlacSeek) {
+                false
+            } catch (_: FlacStop) {
+                true
+            } finally {
+                runCatching { line?.drain() }
+                closeLine()
+                runCatching { input.close() }
+            }
+        }
+
+        /** 24-bit 之类的采样统一取高 16 位转成 16-bit PCM（源数据是小端）。 */
+        private fun toPcm16(data: ByteArray, offset: Int, length: Int, bytesPerSample: Int): ByteArray {
+            if (bytesPerSample == 2) return data.copyOfRange(offset, offset + length)
+            val samples = length / bytesPerSample
+            val out = ByteArray(samples * 2)
+            var i = 0
+            while (i < samples) {
+                val src = offset + i * bytesPerSample
+                out[i * 2] = data[src + bytesPerSample - 2]
+                out[i * 2 + 1] = data[src + bytesPerSample - 1]
+                i++
+            }
+            return out
         }
 
         private fun toPcm(sample: SampleBuffer): ByteArray {

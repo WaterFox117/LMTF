@@ -9,7 +9,7 @@ plugins {
 }
 
 group = "app.listentogether"
-version = "1.5.1"
+version = "1.5.2"
 
 kotlin {
     jvm("desktop") {
@@ -43,6 +43,8 @@ kotlin {
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
                 implementation("io.ktor:ktor-client-cio:3.1.3")
                 implementation("javazoom:jlayer:1.0.1")
+                // FLAC 解码：提供 Java Sound SPI，AudioSystem 能直接读 .flac
+                implementation("org.jflac:jflac-codec:1.5.2")
                 implementation("org.slf4j:slf4j-simple:2.0.17")
                 implementation("net.java.dev.jna:jna:5.14.0")
                 implementation("net.java.dev.jna:jna-platform:5.14.0")
@@ -58,7 +60,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb)
             packageName = "ListenTogether"
-            packageVersion = "1.5.1"
+            packageVersion = "1.5.2"
             description = "一起听 - 网易云 / QQ 音乐桌面播放器"
             vendor = "ListenTogether"
             modules("java.desktop", "java.net.http", "jdk.unsupported")
@@ -117,4 +119,7 @@ tasks.register<JavaExec>("partyProbe") {
         (project.findProperty("mode") as? String) ?: "relay",
     )
 }
+
+
+
 

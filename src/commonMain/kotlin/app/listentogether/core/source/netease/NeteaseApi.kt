@@ -178,8 +178,8 @@ class NeteaseApi(private val http: Http) {
     // ---------------------------------------------------------------- 播放地址
 
     /**
-     * 依次尝试目标音质与降级档位的 MP3。某些账号/歌曲会返回 FLAC，本项目暂不做 FLAC 解码，
-     * 所以跳过非 mp3 的返回；`freeTrialInfo` 非空表示平台只给了试听片段。
+     * 依次尝试目标音质与降级档位，MP3 和 FLAC 都接受（播放端按文件头自动选解码器）。
+     * `freeTrialInfo` 非空表示平台只给了试听片段。
      */
     suspend fun songUrl(track: Track, quality: String = "exhigh"): String = resolve(track, quality).url
 
@@ -189,12 +189,16 @@ class NeteaseApi(private val http: Http) {
         }
         var lastCode = 0L
         var trialUrl: String? = null
+        var trialFormat = "mp3"
         // 新版接口必须走 EAPI 加密，直接请求 /api 在已登录账号上经常拿不到 URL。
         for (level in levelsFor(quality)) {
             val result = eapi(track, level)
             if (result.url != null) {
-                if (!result.trial) return ResolvedUrl(result.url, trial = false)
-                if (trialUrl == null) trialUrl = result.url
+                if (!result.trial) return ResolvedUrl(result.url, trial = false, format = result.format)
+                if (trialUrl == null) {
+                    trialUrl = result.url
+                    trialFormat = result.format
+                }
             }
             if (result.code != 0L) lastCode = result.code
         }
@@ -210,12 +214,14 @@ class NeteaseApi(private val http: Http) {
             null
         }
         val legacyUrl = parseSongUrl(legacy, track.id)
-        if (legacyUrl != null && !legacyUrl.trial) return ResolvedUrl(legacyUrl.url, trial = false)
+        if (legacyUrl != null && !legacyUrl.trial) {
+            return ResolvedUrl(legacyUrl.url, trial = false, format = legacyUrl.format)
+        }
         if (legacyUrl != null && trialUrl == null) trialUrl = legacyUrl.url
 
         if (trialUrl != null) {
             Log.i("netease.resolve 仅拿到试听片段 id=${track.id} level=$quality")
-            return ResolvedUrl(trialUrl, trial = true)
+            return ResolvedUrl(trialUrl, trial = true, format = trialFormat)
         }
 
         // 最后兜底：官方外链（参考 DangoMusic 的回退链最后一环）。
@@ -225,33 +231,69 @@ class NeteaseApi(private val http: Http) {
         return ResolvedUrl(outer, trial = true)
     }
 
-    /** 探测当前歌曲实际能拿到的 MP3 音质，供播放页的音质切换菜单使用。 */
+    /** 探测当前歌曲实际能拿到的档位（MP3 按 kbps、FLAC 按采样率），供音质切换菜单使用。 */
     suspend fun probeQualities(track: Track): List<QualityInfo> {
         if (!loggedIn) return emptyList()
         val found = LinkedHashMap<String, QualityInfo>()
-        for (level in listOf("standard", "higher", "exhigh")) {
+        for (level in listOf("standard", "higher", "exhigh", "lossless", "hires")) {
             val result = eapi(track, level)
             if (result.url != null && !result.trial) {
-                found[level] = QualityInfo(level, qualityLabel(result.br), result.br)
+                found[level] = QualityInfo(
+                    key = level,
+                    label = qualityLabel(level, result.br, result.format, result.sampleRate),
+                    br = result.br,
+                    format = result.format,
+                    sampleRate = result.sampleRate,
+                )
             }
         }
-        return found.values.sortedBy { it.br }
+        // FLAC 排在 MP3 上面，同格式内按码率/采样率降序；同一档位重复的只留一个
+        return found.values
+            .distinctBy { it.label }
+            .sortedWith(compareByDescending<QualityInfo> { it.format == "flac" }
+                .thenByDescending { if (it.format == "flac") it.sampleRate else it.br })
     }
 
-    private fun qualityLabel(br: Int): String = when {
-        br >= 320_000 -> "极高 320k"
-        br >= 192_000 -> "较高 192k"
-        br > 0 -> "标准 ${br / 1000}k"
-        else -> "标准"
+    /**
+     * MP3 显示码率（320k），FLAC 显示采样率（44.1kHz / 48kHz / 96kHz）。
+     */
+    private fun qualityLabel(level: String, br: Int, format: String, sampleRate: Int): String {
+        if (format == "flac") {
+            val khz = if (sampleRate > 0) formatKhz(sampleRate) else "无损"
+            return "无损 $khz"
+        }
+        val kbps = if (br > 0) "${br / 1000}k" else "MP3"
+        return when (level.lowercase()) {
+            "standard" -> "标准 $kbps"
+            "higher" -> "较高 $kbps"
+            else -> "极高 $kbps"
+        }
     }
 
-    private class EapiResult(val url: String?, val trial: Boolean, val br: Int, val code: Long)
+    private fun formatKhz(sampleRate: Int): String {
+        val value = sampleRate / 1000.0
+        return if (value % 1.0 == 0.0) "${value.toInt()}kHz" else String.format(java.util.Locale.US, "%.1fkHz", value)
+    }
+
+    private class EapiResult(
+        val url: String?,
+        val trial: Boolean,
+        val br: Int,
+        val format: String = "mp3",
+        val sampleRate: Int = 0,
+        val code: Long,
+    )
+
+    private fun encodeTypeFor(level: String): String = when (level.lowercase()) {
+        "lossless", "hires", "jymaster" -> "flac"
+        else -> "mp3"
+    }
 
     private suspend fun eapi(track: Track, level: String): EapiResult {
         val payload = buildJsonObject {
             put("ids", "[${track.id}]")
             put("level", level)
-            put("encodeType", "mp3")
+            put("encodeType", encodeTypeFor(level))
             put(
                 "header",
                 buildJsonObject {
@@ -275,19 +317,34 @@ class NeteaseApi(private val http: Http) {
             throw e
         } catch (e: Exception) {
             Log.e("netease eapi 请求失败 level=$level", e)
-            return EapiResult(null, false, 0, 0)
+            return EapiResult(null, false, 0, code = 0)
         }
         val parsed = parseSongUrl(text, track.id)
-        return EapiResult(parsed?.url, parsed?.trial ?: false, parsed?.br ?: 0, codeOf(text))
+        return EapiResult(
+            url = parsed?.url,
+            trial = parsed?.trial ?: false,
+            br = parsed?.br ?: 0,
+            format = parsed?.format ?: "mp3",
+            sampleRate = parsed?.sampleRate ?: 0,
+            code = codeOf(text),
+        )
     }
 
     private fun levelsFor(quality: String): List<String> = when (quality.lowercase()) {
-        "standard" -> listOf("standard", "higher", "exhigh")
-        "higher" -> listOf("higher", "exhigh", "standard")
-        else -> listOf("exhigh", "higher", "standard")
+        "standard" -> listOf("standard", "higher", "exhigh", "lossless")
+        "higher" -> listOf("higher", "exhigh", "lossless", "standard")
+        "lossless" -> listOf("lossless", "exhigh", "higher", "standard")
+        "hires" -> listOf("hires", "lossless", "exhigh", "higher", "standard")
+        else -> listOf("exhigh", "lossless", "higher", "standard")
     }
 
-    private class ParsedSong(val url: String, val trial: Boolean, val br: Int)
+    private class ParsedSong(
+        val url: String,
+        val trial: Boolean,
+        val br: Int,
+        val format: String,
+        val sampleRate: Int,
+    )
 
     private fun parseSongUrl(text: String?, id: String): ParsedSong? {
         if (text.isNullOrBlank()) return null
@@ -298,9 +355,16 @@ class NeteaseApi(private val http: Http) {
         if (url.isBlank()) return null
         val type = row.str("type").lowercase()
         val path = url.substringBefore('?').lowercase()
+        val flac = type == "flac" || path.endsWith(".flac")
         val mp3 = type == "mp3" || path.endsWith(".mp3")
-        if (!mp3) return null
-        return ParsedSong(url, trial = row.obj("freeTrialInfo") != null, br = row.int("br"))
+        if (!mp3 && !flac) return null
+        return ParsedSong(
+            url = url,
+            trial = row.obj("freeTrialInfo") != null,
+            br = row.int("br"),
+            format = if (flac) "flac" else "mp3",
+            sampleRate = row.int("sr"),
+        )
     }
 
     private fun codeOf(text: String?): Long {
@@ -591,4 +655,4 @@ class NeteaseQrLogin(
 }
 
 /** 播放地址解析结果。trial=true 表示平台只给了试听片段（免费账号 / 会员歌未授权）。 */
-data class ResolvedUrl(val url: String, val trial: Boolean)
+data class ResolvedUrl(val url: String, val trial: Boolean, val format: String = "mp3")

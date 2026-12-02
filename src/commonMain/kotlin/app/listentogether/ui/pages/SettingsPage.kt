@@ -250,13 +250,14 @@ fun SettingsPage() {
         SettingsCard("播放") {
             SettingLine(
                 "音质",
-                "优先按所选档位向网易云要 MP3；会员账号才能拿到 320k。FLAC 暂不支持，会自动降级。",
+                "MP3 显示码率（320k），FLAC 显示采样率（44.1kHz / 48kHz / 96kHz）；拿不到无损会依次降级。",
                 trailing = {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(
                             "standard" to "标准",
                             "higher" to "较高",
                             "exhigh" to "极高",
+                            "lossless" to "无损",
                         ).forEach { (key, label) ->
                             val selected = app.config.quality == key
                             GhostPill(
