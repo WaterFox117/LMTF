@@ -395,7 +395,8 @@ private fun WindowButton(icon: ImageVector, description: String, danger: Boolean
             .background(
                 when {
                     danger && hovered -> Color(0xFFE81123)
-                    hovered -> Color.White.copy(alpha = 0.09f)
+                    // 和坞里按钮的悬停保持一致：浅色主题下白色叠加是看不见的，用主题的 hover 色。
+                    hovered -> AppColors.hover
                     else -> Color.Transparent
                 },
             )
