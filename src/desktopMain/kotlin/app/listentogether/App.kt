@@ -374,8 +374,8 @@ private fun TitleBar(window: ComposeWindow, windowState: WindowState, onExit: ()
                 },
         )
 
-        // 按钮右侧留出比窗口圆角半径（16dp）更大的距离，避免红色悬停块压在圆角弧线上产生豁口。
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 10.dp)) {
+        // 三个窗口按钮贴住窗口右边：悬停底色由窗口圆角裁切，和系统标题栏一致（图四的效果）。
+        Row(verticalAlignment = Alignment.CenterVertically) {
             WindowButton(Icons.Rounded.Remove, "最小化") { window.isMinimized = true }
             WindowButton(if (maximized) Icons.Rounded.CropSquare else Icons.Rounded.CropSquare, "最大化") {
                 maximized = !maximized
