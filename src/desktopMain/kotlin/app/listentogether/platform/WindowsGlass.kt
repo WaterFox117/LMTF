@@ -125,14 +125,7 @@ object WindowsGlass {
         val hwnd = hwndOf(window) ?: return
         val w = window.width
         val h = window.height
-        // 1) 圆角窗口区域：裁内容。
-        runCatching {
-            val g = gdi32 ?: return@runCatching
-            val u = user32Ex ?: return@runCatching
-            val r = g.CreateRoundRectRgn(0, 0, w + 1, h + 1, radiusPx * 2, radiusPx * 2)
-            u.SetWindowRgn(hwnd, r, true)
-        }
-        // 2) Win11：让 DWM 自己圆角，视觉上和系统窗口一致。
+        // 1) Win11：让 DWM 自己圆角（窗口边框、内容、亚克力都按同一条弧线裁）。
         var dwmOk = false
         runCatching {
             val d = dwmapi ?: return@runCatching
@@ -141,6 +134,16 @@ object WindowsGlass {
             dwmOk = d.DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, mem, 4) == 0
         }
         Log.i("roundCorners dwm=$dwmOk radiusPx=$radiusPx size=${w}x$h")
+        // DWM 生效时不要再设窗口区域：两个半径不同，内容会先被区域裁掉，
+        // 而窗口边框按 DWM 的半径画，两者之间会夹出一圈露底的楔形。
+        if (dwmOk) return
+        // 2) Win10 回退：用窗口区域裁圆角。
+        runCatching {
+            val g = gdi32 ?: return@runCatching
+            val u = user32Ex ?: return@runCatching
+            val r = g.CreateRoundRectRgn(0, 0, w + 1, h + 1, radiusPx * 2, radiusPx * 2)
+            u.SetWindowRgn(hwnd, r, true)
+        }
     }
 
     private fun hwndOf(window: Window): HWND? {
