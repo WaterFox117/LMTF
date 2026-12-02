@@ -30,13 +30,11 @@
 |:---:|:---:|
 | ![](docs/screenshots/search.png) | ![](docs/screenshots/now-playing.png) |
 
-| 一起听（局域网） | 一起听（Firebase 云端） |
+| 一起听 | 设置 |
 |:---:|:---:|
-| ![](docs/screenshots/party.png) | ![](docs/screenshots/party-cloud.png) |
+| ![](docs/screenshots/party.png) | ![](docs/screenshots/settings.png) |
 
-| 登录 |
-|:---:|
-| ![](docs/screenshots/login.png) |
+> 截图是 1.5.1 的浅色主题（默认主题）；另有「液态玻璃」「深色」两套，可在设置里切换。
 
 ## 功能
 
@@ -49,7 +47,7 @@
   - **Firebase 云房间**：只凭 6 位口令，不要求同一个服务器或公网 IP；适合异地、多台设备。
   - 只同步歌曲信息和进度，每个人用自己的账号取流；不共享 Cookie，也不经过云端 / 房主转发音频。
 - **账号与多设备**：网易云 App 扫码登录；QQ 音乐粘贴浏览器 Cookie；设置里可以一键复制 / 导入登录状态，让同一个账号在多台设备同时使用。
-- **界面**：参考 [DangoMusic](https://github.com/Sorihiko/DangoMusic) 的暗色玻璃拟态风格，自绘无边框窗口、动态模糊封面背景、悬浮播放栏、全屏歌词页。
+- **界面**：自绘无边框窗口 + 圆角 + DWM 亚克力，左侧竖坞、底部悬浮播放胶囊、舞台页（大封面 + 逐行歌词）。三套主题：液态玻璃 / 深色 / 浅色，默认浅色。
 - **跨平台**：Windows 与 Linux 共用同一套 Compose 代码；Kotlin Multiplatform 工程结构，为 Android 移植预留了平台接口。
 
 ## 运行
