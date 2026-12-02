@@ -218,9 +218,9 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, uiScale:
                     ),
                     label = "playerBar",
                 )
-                // 圆角和窗口区域用同一个半径（16dp），这样标题栏按钮的悬停底色也会被一起裁掉，
-                // 不会在四个角露出直角。
-                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))) {
+                // 圆角只由窗口形状负责（SetWindowRgn + Win11 DWM 圆角）。这里再 clip 一层会和
+                // 系统圆角半径不一致，两层曲线之间会露出一圈黑色/透明白边。
+                Box(Modifier.fillMaxSize()) {
                     Backdrop(cover, windowTransparent, acrylicOn)
                     Column(Modifier.fillMaxSize()) {
                         TitleBar(window, windowState, onExit, sidebarWidth)
@@ -374,7 +374,8 @@ private fun TitleBar(window: ComposeWindow, windowState: WindowState, onExit: ()
                 },
         )
 
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 6.dp)) {
+        // 按钮右侧留出比窗口圆角半径（16dp）更大的距离，避免红色悬停块压在圆角弧线上产生豁口。
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 10.dp)) {
             WindowButton(Icons.Rounded.Remove, "最小化") { window.isMinimized = true }
             WindowButton(if (maximized) Icons.Rounded.CropSquare else Icons.Rounded.CropSquare, "最大化") {
                 maximized = !maximized
