@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.listentogether.core.BuildInfo
 import app.listentogether.core.ToastKind
 import app.listentogether.ui.LocalApp
 import app.listentogether.ui.components.CoverArt
@@ -142,12 +143,28 @@ fun SettingsPage() {
     var qqCookie by remember { mutableStateOf(app.config.qqCookie) }
     val scroll = rememberScrollState()
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 30.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-    ) {
+    val sections = listOf("账号", "播放", "一起听", "关于")
+    var section by remember { mutableStateOf(0) }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 24.dp)) {
         Text("设置", style = MaterialTheme.typography.headlineLarge, color = AppColors.text)
         Text("账号、播放与一起听", color = AppColors.textDim, fontSize = 13.sp)
+        Spacer(Modifier.height(14.dp))
+        // 分组导航：一页里塞太多卡片很难找，按用途分四类
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            sections.forEachIndexed { index, title ->
+                GhostPill(
+                    (if (index == section) "✓ " else "") + title,
+                    { section = index },
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Column(
+            Modifier.weight(1f).verticalScroll(scroll),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            if (section == 0) {
 
         SettingsCard("账号") {
             AccountRow(
@@ -247,6 +264,8 @@ fun SettingsPage() {
             }
         }
 
+            }
+            if (section == 1) {
         SettingsCard("播放") {
             SettingLine(
                 "音质",
@@ -344,6 +363,8 @@ fun SettingsPage() {
             GhostPill("刷新设备", { devices = app.audio.outputDevices() })
         }
 
+            }
+            if (section == 2) {
         SettingsCard("一起听") {
             var port by remember { mutableStateOf(app.config.roomPort.toString()) }
             var nickname by remember { mutableStateOf(app.config.nickname) }
@@ -499,6 +520,8 @@ fun SettingsPage() {
             }
         }
 
+            }
+            if (section == 3) {
         SettingsCard("外观") {
             Text("主题", color = AppColors.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(8.dp))
@@ -533,7 +556,7 @@ fun SettingsPage() {
                 Spacer(Modifier.width(14.dp))
                 Column {
                     Text("一起听 · Listen Together", color = AppColors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text("版本 1.4.0 · Kotlin Multiplatform + Compose", color = AppColors.textFaint, fontSize = 11.sp)
+                    Text("版本 ${BuildInfo.VERSION} · Kotlin Multiplatform + Compose", color = AppColors.textFaint, fontSize = 11.sp)
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -544,8 +567,10 @@ fun SettingsPage() {
                 lineHeight = 18.sp,
             )
         }
+            }
 
-        Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(8.dp))
+        }
     }
 }
 
@@ -642,3 +667,5 @@ private fun SettingLine(title: String, value: String, trailing: (@Composable () 
         trailing?.invoke()
     }
 }
+
+

@@ -452,29 +452,36 @@ class DesktopAudioEngine : AudioEngine {
             }
         }
 
-        /** 用 jflac 解码 FLAC；跳转靠重新解码并丢弃前面的采样，逻辑和 MP3 那条路一致。 */
+        /**
+         * 用 jflac 解码 FLAC。
+         *
+         * 跳转按采样定位：`RandomFileInputStream` + `FLACDecoder.seek(sample)` 会落到最近的 seek point，
+         * 返回实际落点（借鉴 foobar2000 里 input 组件「按 sample seek、进度按实际位置算」的做法）。
+         * 没有 seektable 的文件退回「从文件头解码并丢弃前面的采样」。
+         */
         private fun playFlacFrom(startMs: Long, autoPlay: Boolean): Boolean {
-            val input = BufferedInputStream(FileInputStream(file), 128 * 1024)
-            // 注意：不能在 decode() 之前读 streamInfo，否则解码器会错过文件头。
+            val input = org.jflac.io.RandomFileInputStream(file)
             val decoder = org.jflac.FLACDecoder(input)
-            val baseMs = startMs
-            var sampleRate = 44100
-            var channels = 2
-            var frameSize = 4
-            var skipBytes = 0L
-            var skipped = 0L
+            val info = decoder.readStreamInfo()
+            val sampleRate = info.sampleRate.takeIf { it > 0 } ?: 44100
+            val channels = info.channels.coerceAtLeast(1)
+            val bytesPerSample = ((info.bitsPerSample + 7) / 8).coerceAtLeast(2)
+            val frameSize = bytesPerSample * channels
+            val targetSample = startMs * sampleRate / 1000
+            val baseSample = if (targetSample > 0) {
+                runCatching { decoder.seek(targetSample) }.getOrDefault(0L)
+            } else {
+                0L
+            }
+            // seek 落到 seek point 之前就少跳一点；seek 完全不可用时退回丢弃前段采样
+            var skipped = (targetSample - baseSample).coerceAtLeast(0L) * frameSize
+            val baseMs = baseSample * 1000L / sampleRate
             var framesWritten = 0L
             var lineOpened = false
             var lastReport = 0L
 
             decoder.addPCMProcessor(object : org.jflac.PCMProcessor {
-                override fun processStreamInfo(info: org.jflac.metadata.StreamInfo) {
-                    sampleRate = info.sampleRate.takeIf { it > 0 } ?: 44100
-                    channels = info.channels.coerceAtLeast(1)
-                    val bytesPerSample = ((info.bitsPerSample + 7) / 8).coerceAtLeast(2)
-                    frameSize = bytesPerSample * channels
-                    skipBytes = (baseMs * sampleRate / 1000) * frameSize
-                }
+                override fun processStreamInfo(info: org.jflac.metadata.StreamInfo) = Unit
 
                 override fun processPCM(pcm: org.jflac.util.ByteData) {
                     if (stopRequested) throw FlacStop()
@@ -490,9 +497,9 @@ class DesktopAudioEngine : AudioEngine {
                     }
                     var offset = 0
                     val len = pcm.len
-                    if (skipped < skipBytes) {
-                        val drop = minOf((skipBytes - skipped).toInt(), len)
-                        skipped += drop
+                    if (skipped > 0L) {
+                        val drop = minOf(skipped, len.toLong()).toInt()
+                        skipped -= drop
                         offset = drop
                     }
                     if (offset >= len) return
@@ -531,7 +538,8 @@ class DesktopAudioEngine : AudioEngine {
             })
 
             return try {
-                decoder.decode()
+                // readStreamInfo + seek 之后流已经定位到帧边界，直接解帧
+                decoder.decodeFrames()
                 true
             } catch (_: FlacSeek) {
                 false

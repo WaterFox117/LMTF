@@ -206,3 +206,16 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
 
 
 
+
+## 七、1.5.3 开发中（目标：foobar2000 解码调研 / 设置分组 / 插件接口）
+
+1. **foobar2000 解码调研**（docs/AUDIO_PIPELINE_NOTES.md）
+   - 本机 E:\foobar2000 是 v2：oo_input_std.dll 里塞了 FLAC/MP3/AAC/Vorbis/Opus/APE/WavPack/AIFF/DSD，
+     二进制里能查到 libFLAC、fmpeg；主程序有 output.exclusive.useEvent/prerollMS/hardwareBufferMS。
+   - 结论：三段（input → DSP → output）+ 解码与输出解耦 + 按采样 seek + WASAPI 事件驱动。
+   - 已借鉴：FLAC 改用 RandomFileInputStream + FLACDecoder.seek(sample) 按采样定位
+     （实测目标 120000 → 实际 119808），进度按实际落点算。
+   - 下一轮：解码线程 + 环形缓冲、开播 preroll。
+2. **设置页分四组**：账号 / 播放 / 一起听 / 关于，顶部胶囊切换，不再是一整页长滚动。
+   顺带把「关于」里写死的 1.4.0 改成 BuildInfo.VERSION（core/BuildInfo.kt），发版要两处一起改。
+3. **插件接口**：下一轮做（API 包 + plugins/ 目录 ServiceLoader + 文档）。
