@@ -3,7 +3,13 @@
 > 状态：v1，接口在 `app.listentogether.core.plugin` 包里，随程序一起发布。
 > 这一版刻意只开放**两个**扩展点：音频后处理（PCM）和歌词源。改 UI、换音源属于破坏性改动，留到 v2。
 
-## 一、最小插件
+## 一、最小插件（可直接用 docs/plugin-example）
+
+仓库里有一份可编译的示例：[docs/plugin-example](plugin-example/)。
+
+```powershell
+.\docs\plugin-example\build.ps1 -JavaHome "C:\Program Files\Java\jdk-21"
+```
 
 一个插件就是一个 jar，里面：
 
@@ -88,3 +94,4 @@ audio.processors=[half-volume]
 - 桌面通知、SMTC（Windows 媒体控制）。
 
 这些都需要先把内部模型开放出来，v1 先不动。
+
