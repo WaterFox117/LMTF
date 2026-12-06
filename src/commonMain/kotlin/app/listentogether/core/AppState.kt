@@ -329,6 +329,13 @@ class AppState(
         saveConfig()
     }
 
+    /** 记住设置页停留的分组，下次打开还在同一页。 */
+    fun setSettingsSection(index: Int) {
+        if (config.settingsSection == index) return
+        config = config.copy(settingsSection = index)
+        saveConfig()
+    }
+
     // ---------------------------------------------------------------- 首页
 
     fun loadHome() {

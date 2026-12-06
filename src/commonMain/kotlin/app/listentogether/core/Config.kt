@@ -31,6 +31,8 @@ data class AppConfig(
     /** 主题：GLASS / DARK / LIGHT */
     val theme: String = "LIGHT",
     val quality: String = "exhigh",
+    /** 设置页上次停留的分组（账号/播放/一起听/关于）。 */
+    val settingsSection: Int = 0,
     val showLyricsOnPlayer: Boolean = true,
     /** Java Sound Mixer 名称；空 = 系统默认设备 */
     val audioDevice: String = "",

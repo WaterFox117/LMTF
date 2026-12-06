@@ -226,3 +226,8 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
    `plugin 已加载 id=demo.halfvol …` 与 `注册音频处理器 half-volume`，设置页也能列出。
 
 
+
+4. **设置页记住分组**：`AppConfig.settingsSection` 持久化，下次进设置还在上次那一组。
+5. **音频冒烟测试**（`gradlew audioSmoke [-PaudioUrl=<本地文件>]`）：本地起临时 HTTP 服务把文件喂给
+   `DesktopAudioEngine`，校验 started / progress / pause-resume / seek，并统计插件 PCM 处理器的
+   open/process/close。实测 FLAC（48kHz/24bit→16bit）与 MP3 两条路径都是 `result ok=true`。

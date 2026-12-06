@@ -144,7 +144,7 @@ fun SettingsPage() {
     val scroll = rememberScrollState()
 
     val sections = listOf("账号", "播放", "一起听", "关于")
-    var section by remember { mutableStateOf(0) }
+    var section by remember { mutableStateOf(app.config.settingsSection.coerceIn(0, sections.lastIndex)) }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 24.dp)) {
         Text("设置", style = MaterialTheme.typography.headlineLarge, color = AppColors.text)
@@ -155,7 +155,7 @@ fun SettingsPage() {
             sections.forEachIndexed { index, title ->
                 GhostPill(
                     (if (index == section) "✓ " else "") + title,
-                    { section = index },
+                    { section = index; app.setSettingsSection(index) },
                 )
             }
         }
@@ -705,5 +705,6 @@ private fun SettingLine(title: String, value: String, trailing: (@Composable () 
         trailing?.invoke()
     }
 }
+
 
 
