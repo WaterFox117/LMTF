@@ -110,8 +110,8 @@ skiaLayer=2100x1296 scale=1.0 api=DIRECT3D
 
 仓库里的 `dist/` 已经包含构建好的 Windows x64 便携版：
 
-- `dist/ListenTogether-windows-x64/ListenTogether.exe`（整个文件夹，或直接下载 `dist/ListenTogether-windows-x64-1.5.2.zip`）
-- `dist/ListenTogether-windows-x64-1.5.2.jar`（需要 JDK 21；建议用 manifest 带 Per-Monitor V2 的 JDK，如 Zulu / JetBrains Runtime；Windows 上优先用 exe）
+- `dist/ListenTogether-windows-x64/ListenTogether.exe`（整个文件夹，或直接下载 `dist/ListenTogether-windows-x64-1.5.3.zip`）
+- `dist/ListenTogether-windows-x64-1.5.3.jar`（需要 JDK 21；建议用 manifest 带 Per-Monitor V2 的 JDK，如 Zulu / JetBrains Runtime；Windows 上优先用 exe）
 
 整个 `ListenTogether-windows-x64` 文件夹可以拷贝到其他 Windows 电脑直接运行，不需要安装 JDK。
 
@@ -326,6 +326,7 @@ src/
 ## 许可
 
 [GPL-3.0](LICENSE)。音乐内容版权归各平台与版权方所有，本项目不附带任何音频资源。
+
 
 
 

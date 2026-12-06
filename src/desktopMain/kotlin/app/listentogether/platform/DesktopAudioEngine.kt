@@ -34,6 +34,11 @@ import kotlin.math.pow
  */
 class DesktopAudioEngine : AudioEngine {
 
+    private companion object {
+        /** 开播前预滚的时长：先往声卡缓冲里写这么多再 start（foobar 的 prerollMS 思路）。 */
+        const val PREROLL_SECONDS = 0.2f
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var listener: AudioEngine.Listener? = null
     private var loadJob: Job? = null
@@ -343,6 +348,33 @@ class DesktopAudioEngine : AudioEngine {
         private var started = false
         private var activeProcessors: List<app.listentogether.core.plugin.AudioProcessor> = emptyList()
         private var processorChannels = 2
+        /** 开播前先攒够这么多字节再 start，避免刚出声就断（foobar 的 preroll）。 */
+        private var prerollBytes = 0
+        private var writtenBytes = 0L
+        private var lineStarted = false
+
+        private fun armPreroll(sampleRate: Int, channels: Int) {
+            prerollBytes = (sampleRate * channels * 2 * PREROLL_SECONDS).toInt()
+            writtenBytes = 0L
+            lineStarted = false
+        }
+
+        private fun afterWrite(bytes: Int, autoPlay: Boolean) {
+            writtenBytes += bytes
+            if (lineStarted || !autoPlay || paused) return
+            if (writtenBytes >= prerollBytes) {
+                line?.start()
+                playing = true
+                lineStarted = true
+            }
+        }
+
+        private fun startLineForced() {
+            if (lineStarted) return
+            line?.start()
+            playing = true
+            lineStarted = true
+        }
 
         override fun run() {
             var start = initialStartMs
@@ -422,9 +454,11 @@ class DesktopAudioEngine : AudioEngine {
                         line = newLine
                         streamLine = newLine
                         applyVolume(volume)
-                        if (autoPlay && !paused) {
+                        armPreroll(sample.sampleFrequency, sample.channelCount)
+                        if (autoPlay && !paused && prerollBytes <= 0) {
                             newLine.start()
                             playing = true
+                            lineStarted = true
                         }
                         lineOpened = true
                         openProcessors(sample.sampleFrequency, sample.channelCount)
@@ -434,7 +468,7 @@ class DesktopAudioEngine : AudioEngine {
                         }
                     }
                     if (!paused) {
-                        writePcm(toShorts(sample))
+                        afterWrite(writePcm(toShorts(sample)), autoPlay)
                         val frames = line?.longFramePosition ?: 0L
                         positionMs = baseMs + frames * 1000L / sample.sampleFrequency
                     }
@@ -452,6 +486,8 @@ class DesktopAudioEngine : AudioEngine {
                     started = true
                     listener?.onStarted()
                 }
+                // 曲子比 preroll 还短：把攒下的缓冲放出来
+                startLineForced()
                 return true
             } finally {
                 runCatching { line?.drain() }
@@ -523,9 +559,11 @@ class DesktopAudioEngine : AudioEngine {
                         line = newLine
                         streamLine = newLine
                         applyVolume(volume)
-                        if (autoPlay && !paused) {
+                        armPreroll(sampleRate, channels)
+                        if (autoPlay && !paused && prerollBytes <= 0) {
                             newLine.start()
                             playing = true
+                            lineStarted = true
                         }
                         lineOpened = true
                         openProcessors(sampleRate, channels)
@@ -536,7 +574,7 @@ class DesktopAudioEngine : AudioEngine {
                     }
                     val samples = toShorts16(pcm.data, offset, len - offset, frameSize / channels)
                     if (line == null) return
-                    writePcm(samples)
+                    afterWrite(writePcm(samples), autoPlay)
                     framesWritten += samples.size / channels
                     positionMs = baseMs + framesWritten * 1000L / sampleRate
                     val now = System.currentTimeMillis()
@@ -550,6 +588,7 @@ class DesktopAudioEngine : AudioEngine {
             return try {
                 // readStreamInfo + seek 之后流已经定位到帧边界，直接解帧
                 decoder.decodeFrames()
+                startLineForced()
                 true
             } catch (_: FlacSeek) {
                 false
@@ -610,9 +649,9 @@ class DesktopAudioEngine : AudioEngine {
             activeProcessors = emptyList()
         }
 
-        /** 交给插件处理后写给声卡。 */
-        private fun writePcm(samples: ShortArray) {
-            if (samples.isEmpty()) return
+        /** 交给插件处理后写给声卡；返回写入的字节数。 */
+        private fun writePcm(samples: ShortArray): Int {
+            if (samples.isEmpty()) return 0
             if (activeProcessors.isNotEmpty()) {
                 val frames = samples.size / processorChannels.coerceAtLeast(1)
                 for (processor in activeProcessors) {
@@ -629,6 +668,7 @@ class DesktopAudioEngine : AudioEngine {
                 i++
             }
             line?.write(bytes, 0, bytes.size)
+            return bytes.size
         }
 
         fun applyVolume(value: Float) {
@@ -654,6 +694,7 @@ class DesktopAudioEngine : AudioEngine {
             paused = false
             runCatching { line?.start() }
             playing = true
+            lineStarted = true
         }
 
         fun seekTo(ms: Long) {

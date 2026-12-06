@@ -52,11 +52,12 @@ output.exclusive.overrides.hardwareBufferMS
 
 | foobar2000 的做法 | LMTF 的落地 | 状态 |
 |---|---|---|
-| 按采样精确 seek | FLAC 改用 `RandomFileInputStream` + `FLACDecoder.seek(sample)`，落到最近的 seek point（实测目标 120000 → 实际 119808），进度按实际位置算 | ✅ 本轮 |
-| 解码/输出解耦 | 解码线程 + 环形缓冲（PCM 队列），输出线程按声卡节奏取 | 下一轮 |
-| 预滚（preroll） | 开播前先填满约 200ms 再 start 输出 | 下一轮 |
-| WASAPI 独占 | 需要 JNI/COM，暂不做；Java Sound 保持共享模式 | 不做 |
-| ReplayGain | 需要先扫描增益，暂不做 | 不做 |
+| 按采样精确 seek | FLAC 改用 `RandomFileInputStream` + `FLACDecoder.seek(sample)`，落到最近的 seek point（实测目标 120000 → 实际 119808），进度按实际位置算 | ✅ |
+| 预滚（preroll） | 打开输出后先解码写入约 200ms PCM 再 `start()`；短于 200ms 的曲子直接放行 | ✅ |
+| 解码/输出解耦 | 评估后**不做独立解码线程**：我们播放前已经整首缓存到本地，解码不会受网络抖动影响，真正的节流点是 `SourceDataLine.write` 本身；再拆线程只会多一层拷贝和竞态 | ❌ 不做 |
+| WASAPI 独占 | 需要 JNI/COM，暂不做；Java Sound 保持共享模式 | ❌ 不做 |
+| ReplayGain | 需要先扫描增益，暂不做 | ❌ 不做 |
+| 输入/输出之间的处理链 | 预留了插件 `AudioProcessor`（16bit PCM 后处理），解码 → 插件 → 声卡 | ✅ |
 
 不照搬的部分写清楚，是为了避免以后又有人问「为什么不直接抄 foobar」：
 它的输入插件是 C++ SDK + libFLAC/ffmpeg，我们是 JVM；能对齐的是**架构**（分段、缓冲、按采样 seek），

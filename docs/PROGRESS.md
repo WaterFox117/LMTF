@@ -2,7 +2,7 @@
 
 > 目的：新会话不必翻聊天记录就能接上进度。这里只记「现状 / 为什么 / 下一步」，
 > 设计层面的硬规则在 [DESIGN.md](DESIGN.md)，分层与协议在 [ARCHITECTURE.md](ARCHITECTURE.md)。
-> 最近更新：2026-12-02，版本 1.5.2。
+> 最近更新：2026-12-02，版本 1.5.3。
 
 ## 一、现在长什么样
 
@@ -224,4 +224,5 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
    音频处理器接进了解码管线（16bit PCM 后处理，MP3/FLAC 两条路都生效），歌词源在内置歌词为空时兜底。
    文档：[PLUGINS.md](PLUGINS.md)。实测：编译一个 Java 演示插件放进 plugins/，日志出现
    `plugin 已加载 id=demo.halfvol …` 与 `注册音频处理器 half-volume`，设置页也能列出。
+
 
