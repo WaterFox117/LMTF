@@ -140,6 +140,13 @@ class DesktopAudioEngine : AudioEngine {
         outputDeviceId = deviceId
     }
 
+    @Volatile
+    private var audioProcessors: List<app.listentogether.core.plugin.AudioProcessor> = emptyList()
+
+    override fun setAudioProcessors(processors: List<app.listentogether.core.plugin.AudioProcessor>) {
+        audioProcessors = processors
+    }
+
     private fun openLine(format: AudioFormat): SourceDataLine {
         val id = outputDeviceId
         if (id.isNotBlank()) {
@@ -334,6 +341,8 @@ class DesktopAudioEngine : AudioEngine {
         private var gain: FloatControl? = null
         private var softGain = false
         private var started = false
+        private var activeProcessors: List<app.listentogether.core.plugin.AudioProcessor> = emptyList()
+        private var processorChannels = 2
 
         override fun run() {
             var start = initialStartMs
@@ -418,14 +427,14 @@ class DesktopAudioEngine : AudioEngine {
                             playing = true
                         }
                         lineOpened = true
+                        openProcessors(sample.sampleFrequency, sample.channelCount)
                         if (!started) {
                             started = true
                             listener?.onStarted()
                         }
                     }
                     if (!paused) {
-                        val bytes = toPcm(sample)
-                        line?.write(bytes, 0, bytes.size)
+                        writePcm(toShorts(sample))
                         val frames = line?.longFramePosition ?: 0L
                         positionMs = baseMs + frames * 1000L / sample.sampleFrequency
                     }
@@ -519,15 +528,16 @@ class DesktopAudioEngine : AudioEngine {
                             playing = true
                         }
                         lineOpened = true
+                        openProcessors(sampleRate, channels)
                         if (!started) {
                             started = true
                             listener?.onStarted()
                         }
                     }
-                    val bytes = toPcm16(pcm.data, offset, len - offset, frameSize / channels)
-                    val l = line ?: return
-                    l.write(bytes, 0, bytes.size)
-                    framesWritten += bytes.size / (2 * channels)
+                    val samples = toShorts16(pcm.data, offset, len - offset, frameSize / channels)
+                    if (line == null) return
+                    writePcm(samples)
+                    framesWritten += samples.size / channels
                     positionMs = baseMs + framesWritten * 1000L / sampleRate
                     val now = System.currentTimeMillis()
                     if (now - lastReport > 200L) {
@@ -552,35 +562,73 @@ class DesktopAudioEngine : AudioEngine {
             }
         }
 
-        /** 24-bit 之类的采样统一取高 16 位转成 16-bit PCM（源数据是小端）。 */
-        private fun toPcm16(data: ByteArray, offset: Int, length: Int, bytesPerSample: Int): ByteArray {
-            if (bytesPerSample == 2) return data.copyOfRange(offset, offset + length)
+        /** 24-bit 之类的采样统一取高 16 位转成 16-bit 采样。 */
+        private fun toShorts16(data: ByteArray, offset: Int, length: Int, bytesPerSample: Int): ShortArray {
             val samples = length / bytesPerSample
-            val out = ByteArray(samples * 2)
+            val out = ShortArray(samples)
             var i = 0
             while (i < samples) {
                 val src = offset + i * bytesPerSample
-                out[i * 2] = data[src + bytesPerSample - 2]
-                out[i * 2 + 1] = data[src + bytesPerSample - 1]
+                val lo = data[src + bytesPerSample - 2].toInt() and 0xFF
+                val hi = data[src + bytesPerSample - 1].toInt()
+                out[i] = ((hi shl 8) or lo).toShort()
                 i++
             }
             return out
         }
 
-        private fun toPcm(sample: SampleBuffer): ByteArray {
+        private fun toShorts(sample: SampleBuffer): ShortArray {
             val shorts = sample.buffer
             val length = sample.bufferLength
-            val bytes = ByteArray(length * 2)
             val gainValue = if (softGain) volume else 1f
+            val out = ShortArray(length)
             var i = 0
             while (i < length) {
                 var value = shorts[i].toInt()
                 if (gainValue != 1f) value = (value * gainValue).toInt().coerceIn(-32768, 32767)
+                out[i] = value.toShort()
+                i++
+            }
+            return out
+        }
+
+        /** 打开插件注册的音频处理器；任何一个失败只跳过它自己。 */
+        private fun openProcessors(sampleRate: Int, channels: Int) {
+            processorChannels = channels
+            val opened = mutableListOf<app.listentogether.core.plugin.AudioProcessor>()
+            for (processor in audioProcessors) {
+                runCatching {
+                    if (processor.open(sampleRate, channels, 16)) opened += processor
+                }.onFailure { Log.e("plugin 音频处理器初始化失败 ${processor.name}", it) }
+            }
+            activeProcessors = opened
+            if (opened.isNotEmpty()) Log.i("audio.processors=${opened.map { it.name }}")
+        }
+
+        private fun closeProcessors() {
+            for (processor in activeProcessors) runCatching { processor.close() }
+            activeProcessors = emptyList()
+        }
+
+        /** 交给插件处理后写给声卡。 */
+        private fun writePcm(samples: ShortArray) {
+            if (samples.isEmpty()) return
+            if (activeProcessors.isNotEmpty()) {
+                val frames = samples.size / processorChannels.coerceAtLeast(1)
+                for (processor in activeProcessors) {
+                    runCatching { processor.process(samples, frames) }
+                        .onFailure { Log.e("plugin 音频处理器处理失败 ${processor.name}", it) }
+                }
+            }
+            val bytes = ByteArray(samples.size * 2)
+            var i = 0
+            while (i < samples.size) {
+                val value = samples[i].toInt()
                 bytes[i * 2] = (value and 0xFF).toByte()
                 bytes[i * 2 + 1] = ((value shr 8) and 0xFF).toByte()
                 i++
             }
-            return bytes
+            line?.write(bytes, 0, bytes.size)
         }
 
         fun applyVolume(value: Float) {
@@ -624,6 +672,7 @@ class DesktopAudioEngine : AudioEngine {
         }
 
         private fun closeLine() {
+            closeProcessors()
             val l = line
             line = null
             if (l != null) {

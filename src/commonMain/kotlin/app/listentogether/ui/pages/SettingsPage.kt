@@ -542,6 +542,44 @@ fun SettingsPage() {
                 lineHeight = 18.sp,
             )
         }
+        SettingsCard("插件") {
+            val pluginList = app.plugins.plugins
+            if (pluginList.isEmpty()) {
+                Text(
+                    "还没有安装插件。把插件 jar 放进 plugins 文件夹，重启后这里会出现。",
+                    color = AppColors.textDim,
+                    fontSize = 12.sp,
+                    lineHeight = 19.sp,
+                )
+            } else {
+                pluginList.forEachIndexed { index, plugin ->
+                    if (index > 0) Spacer(Modifier.height(10.dp))
+                    Text(
+                        "${plugin.name}  v${plugin.version}",
+                        color = AppColors.text,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    if (plugin.description.isNotBlank()) {
+                        Text(plugin.description, color = AppColors.textDim, fontSize = 11.sp, lineHeight = 17.sp)
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            val pluginsDir = app.storage.appDir() + "/plugins"
+            Text("插件目录：$pluginsDir", color = AppColors.textFaint, fontSize = 11.sp)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GhostPill("打开插件目录", { app.openUrl("file:///" + pluginsDir.replace('\\', '/')) })
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "插件接口见 docs/PLUGINS.md：目前开放 PCM 后处理和歌词源两类扩展点。",
+                color = AppColors.textFaint,
+                fontSize = 11.sp,
+                lineHeight = 18.sp,
+            )
+        }
         SettingsCard("关于") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(

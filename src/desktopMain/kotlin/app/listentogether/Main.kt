@@ -17,6 +17,7 @@ import app.listentogether.core.platform.createHttpClient
 import app.listentogether.party.DesktopPartyService
 import app.listentogether.platform.DesktopAudioEngine
 import app.listentogether.platform.DesktopImageLoader
+import app.listentogether.platform.DesktopPluginLoader
 import app.listentogether.platform.DesktopQrRenderer
 import app.listentogether.platform.DesktopStorage
 import app.listentogether.platform.DpiAwareness
@@ -60,6 +61,13 @@ fun main() {
             "jarMode=${System.getProperty("jpackage.app-path").isNullOrBlank()}",
     )
     AppColors.apply(AppTheme.fromKey(config.theme))
+    // 第三方插件：扫描 <数据目录>/plugins 下的 jar，失败只记日志
+    val plugins = app.listentogether.core.plugin.PluginManager()
+    runCatching {
+        val dir = DesktopPluginLoader.pluginsDir(storage.appDir())
+        val count = DesktopPluginLoader.load(plugins, dir, app.listentogether.core.BuildInfo.VERSION)
+        Log.i("plugin 目录=${dir.absolutePath} 已加载=$count")
+    }.onFailure { Log.e("plugin 扫描失败", it) }
     val app = AppState(
         storage = storage,
         http = http,
@@ -69,6 +77,7 @@ fun main() {
         localParty = localParty,
         cloudParty = cloudParty,
         initialConfig = config,
+        plugins = plugins,
     )
 
     // 任务栏 / 标题栏图标要在窗口创建时给，事后设置 iconImage 已经晚了。
@@ -130,3 +139,5 @@ fun main() {
         }
     }
 }
+
+

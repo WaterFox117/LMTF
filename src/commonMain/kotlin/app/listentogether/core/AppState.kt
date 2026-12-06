@@ -40,6 +40,8 @@ class AppState(
     private val localParty: PartyService,
     private val cloudParty: PartyService,
     initialConfig: AppConfig,
+    /** 第三方插件；桌面端启动时扫描 plugins 目录后传入。 */
+    val plugins: app.listentogether.core.plugin.PluginManager = app.listentogether.core.plugin.PluginManager(),
 ) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val netease = NeteaseApi(http)
@@ -58,6 +60,7 @@ class AppState(
         initialVolume = initialConfig.volume,
         initialQuality = initialConfig.quality,
         onNotice = { message -> toast(message, ToastKind.ERROR) },
+        plugins = plugins,
     )
 
     val login: NeteaseQrLogin

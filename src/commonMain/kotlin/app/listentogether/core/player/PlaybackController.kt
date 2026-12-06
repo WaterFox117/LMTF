@@ -39,10 +39,17 @@ class PlaybackController(
     initialVolume: Float,
     initialQuality: String = "exhigh",
     private val onNotice: (String) -> Unit,
+    /** 第三方插件；为空表示没装插件。 */
+    private val plugins: app.listentogether.core.plugin.PluginManager? = null,
 ) : AudioEngine.Listener, PartyPlayback {
 
     private val _state = MutableStateFlow(PlayerState(volume = initialVolume.coerceIn(0f, 1f)))
     val state: StateFlow<PlayerState> = _state.asStateFlow()
+
+    init {
+        // 插件注册的音频处理器直接交给音频引擎（PCM 后处理）
+        runCatching { audio.setAudioProcessors(plugins?.audioProcessors().orEmpty()) }
+    }
 
     var party: PartyService? = null
         private set
@@ -368,12 +375,29 @@ class PlaybackController(
     private fun loadLyrics(track: Track, gen: Int) {
         lyricsJob?.cancel()
         lyricsJob = scope.launch {
-            val lyrics = runCatching {
+            var lyrics = runCatching {
                 when (track.source) {
                     MusicSource.NETEASE -> netease.lyrics(track)
                     MusicSource.QQ -> qq.lyrics(track)
                 }
             }.getOrElse { Lyrics(emptyList(), synced = false) }
+            // 内置歌词为空时问一遍插件提供的歌词源
+            if (lyrics.lines.isEmpty()) {
+                val providers = plugins?.lyricsProviders().orEmpty()
+                for (provider in providers) {
+                    val raw = runCatching { provider.fetch(track.id, track.name, track.artists) }.getOrNull()
+                    if (!raw.isNullOrBlank()) {
+                        val parsed = runCatching {
+                            app.listentogether.core.lyrics.LyricsParser.parse(raw, null, null)
+                        }.getOrNull()
+                        if (parsed != null && parsed.lines.isNotEmpty()) {
+                            Log.i("lyrics 来自插件 ${provider.name} id=${track.id}")
+                            lyrics = parsed
+                            break
+                        }
+                    }
+                }
+            }
             if (gen == generation && _state.value.current?.key == track.key) {
                 _state.update { it.copy(lyrics = lyrics, lyricsLoading = false) }
             }

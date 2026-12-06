@@ -218,4 +218,10 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
    - 下一轮：解码线程 + 环形缓冲、开播 preroll。
 2. **设置页分四组**：账号 / 播放 / 一起听 / 关于，顶部胶囊切换，不再是一整页长滚动。
    顺带把「关于」里写死的 1.4.0 改成 BuildInfo.VERSION（core/BuildInfo.kt），发版要两处一起改。
-3. **插件接口**：下一轮做（API 包 + plugins/ 目录 ServiceLoader + 文档）。
+3. **插件接口 v1（已落地）**：`core/plugin/` 放 API（`LmtfPlugin`、`PluginContext`、`AudioProcessor`、
+   `LyricsProvider`），`PluginManager` 做注册表；桌面端 `DesktopPluginLoader` 扫 `<数据目录>/plugins`
+   里的 jar，用 `ServiceLoader` 加载，单个插件失败只记日志。设置 → 关于 → 插件 里能看到列表和目录。
+   音频处理器接进了解码管线（16bit PCM 后处理，MP3/FLAC 两条路都生效），歌词源在内置歌词为空时兜底。
+   文档：[PLUGINS.md](PLUGINS.md)。实测：编译一个 Java 演示插件放进 plugins/，日志出现
+   `plugin 已加载 id=demo.halfvol …` 与 `注册音频处理器 half-volume`，设置页也能列出。
+

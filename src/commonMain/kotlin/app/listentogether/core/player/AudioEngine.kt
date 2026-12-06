@@ -45,4 +45,7 @@ interface AudioEngine {
     fun outputDevices(): List<AudioDevice> = listOf(AudioDevice("", "系统默认", isDefault = true))
 
     fun setOutputDevice(deviceId: String) {}
+
+    /** 插件注册的 PCM 后处理器；不支持后处理的实现可以不覆写。 */
+    fun setAudioProcessors(processors: List<app.listentogether.core.plugin.AudioProcessor>) {}
 }
