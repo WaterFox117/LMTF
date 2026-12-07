@@ -42,6 +42,15 @@ jobs:
         shell: bash
         run: ./gradlew ${{ matrix.task }}
 
+      - name: Dump packaging logs on failure
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-ChildItem build/compose/logs -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {
+            Write-Host "=== $($_.FullName)"
+            Get-Content $_.FullName
+          }
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -49,4 +58,5 @@ jobs:
           path: |
             build/compose/binaries/main
           if-no-files-found: warn
+
 
