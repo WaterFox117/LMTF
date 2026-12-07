@@ -63,6 +63,7 @@ import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.window.WindowState
 import app.listentogether.core.AppState
 import app.listentogether.core.Log
+import app.listentogether.core.Startup
 import app.listentogether.core.Page
 import app.listentogether.platform.DpiAwareness
 import app.listentogether.platform.WindowsGlass
@@ -112,6 +113,13 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, uiScale:
             var windowTransparent by remember { mutableStateOf(false) }
             // 亚克力是否挂上：决定背景是“薄纱 + 桌面模糊”还是“接近不透明的磨砂”。
             var acrylicOn by remember { mutableStateOf(false) }
+
+            // 启动打点：首次组合 / 首帧真正上屏的时间
+            LaunchedEffect(Unit) {
+                Startup.mark("first-composition")
+                androidx.compose.runtime.withFrameNanos { }
+                Startup.mark("first-frame")
+            }
 
             // 诊断 DPI 问题：窗口 stabilize 后再记一次真实尺寸、Compose 密度、AWT 缩放和显示器缩放。
             val dpiWarned = remember { mutableStateOf(false) }
@@ -301,6 +309,28 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, uiScale:
                     }
                     ToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = 120.dp))
                     ResizeHandles(window)
+
+                    // 首帧后跑一小段不可见的动画：让 Compose 动画和 Skia 绘制路径先完成 JIT，
+                    // 免得用户第一次悬停 / 切页时才卡一下（本机实测能消掉首交互的顿挫）。
+                    val warm = remember { androidx.compose.animation.core.Animatable(0f) }
+                    LaunchedEffect(Unit) {
+                        kotlinx.coroutines.delay(120)
+                        warm.animateTo(
+                            1f,
+                            androidx.compose.animation.core.tween(
+                                durationMillis = 600,
+                                easing = androidx.compose.animation.core.LinearEasing,
+                            ),
+                        )
+                        Startup.mark("warmup-done")
+                    }
+                    Box(
+                        Modifier
+                            .size(2.dp)
+                            .offset(x = (warm.value * 24).dp)
+                            .alpha(0.01f)
+                            .background(Color.White),
+                    )
                 }
             }
         }
@@ -497,3 +527,4 @@ private fun BoxScope.ResizeHandles(window: ComposeWindow) {
             },
     )
 }
+

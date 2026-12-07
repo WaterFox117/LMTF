@@ -11,6 +11,7 @@ import androidx.compose.ui.window.rememberWindowState
 import app.listentogether.core.AppState
 import app.listentogether.core.ConfigManager
 import app.listentogether.core.Log
+import app.listentogether.core.Startup
 import app.listentogether.core.net.Http
 import app.listentogether.core.party.FirebasePartyService
 import app.listentogether.core.platform.createHttpClient
@@ -30,6 +31,7 @@ import kotlin.math.min
 import javax.imageio.ImageIO
 
 fun main() {
+    Startup.mark("main")
     // Windows 高 DPI 的关键一步，必须在任何 AWT 类加载之前：
     // JDK 会把 AWT 组件尺寸换算成"逻辑单位"（175% 时 1200 物理像素的窗口报 686），
     // 而 Compose/Skiko 是按组件的 width/height 直接建 Skia 绘制表面（不再乘缩放），
@@ -61,13 +63,18 @@ fun main() {
             "jarMode=${System.getProperty("jpackage.app-path").isNullOrBlank()}",
     )
     AppColors.apply(AppTheme.fromKey(config.theme))
-    // 第三方插件：扫描 <数据目录>/plugins 下的 jar，失败只记日志
+    Startup.mark("config")
+    // 第三方插件：放到后台线程扫描，别拖慢首帧；加载完再把处理器交给音频引擎
     val plugins = app.listentogether.core.plugin.PluginManager()
-    runCatching {
-        val dir = DesktopPluginLoader.pluginsDir(storage.appDir())
-        val count = DesktopPluginLoader.load(plugins, dir, app.listentogether.core.BuildInfo.VERSION)
-        Log.i("plugin 目录=${dir.absolutePath} 已加载=$count")
-    }.onFailure { Log.e("plugin 扫描失败", it) }
+    Thread({
+        runCatching {
+            val dir = DesktopPluginLoader.pluginsDir(storage.appDir())
+            val count = DesktopPluginLoader.load(plugins, dir, app.listentogether.core.BuildInfo.VERSION)
+            audio.setAudioProcessors(plugins.audioProcessors())
+            Log.i("plugin 目录=${dir.absolutePath} 已加载=$count")
+            Startup.mark("plugins")
+        }.onFailure { Log.e("plugin 扫描失败", it) }
+    }, "plugin-loader").apply { isDaemon = true }.start()
     val app = AppState(
         storage = storage,
         http = http,
@@ -79,6 +86,7 @@ fun main() {
         initialConfig = config,
         plugins = plugins,
     )
+    Startup.mark("state")
 
     // 任务栏 / 标题栏图标要在窗口创建时给，事后设置 iconImage 已经晚了。
     val appIcon: BitmapPainter? = runCatching {
@@ -139,5 +147,8 @@ fun main() {
         }
     }
 }
+
+
+
 
 

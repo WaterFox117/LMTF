@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            task: "createDistributable packageMsi"
+            task: "createDistributable"
             artifact: build/compose/binaries/main
           - os: ubuntu-latest
             task: "createDistributable packageDeb"
@@ -42,6 +42,18 @@ jobs:
         shell: bash
         run: ./gradlew ${{ matrix.task }}
 
+      # Compose 的 packageMsi 会自己下 WiX 3.11，在 Windows Server 2025 上 light.exe 会失败；
+      # 这里直接用 choco 安装的 WiX 3.14 调 jpackage 生成 MSI。
+      - name: Build MSI (jpackage + WiX)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = (Select-String -Path build.gradle.kts -Pattern '^\s*version = "(.+)"').Matches[0].Groups[1].Value
+          New-Item -ItemType Directory -Force -Path build/msi | Out-Null
+          jpackage --type msi --name ListenTogether --app-image build/compose/binaries/main/app/ListenTogether --dest build/msi --app-version $ver --vendor ListenTogether --win-shortcut --win-menu --icon src/desktopMain/resources/icon.ico
+          Get-ChildItem build/msi
+
       - name: Dump packaging logs on failure
         if: failure()
         shell: pwsh
@@ -57,6 +69,8 @@ jobs:
           name: listentogether-${{ runner.os }}
           path: |
             build/compose/binaries/main
+            build/msi
           if-no-files-found: warn
+
 
 
