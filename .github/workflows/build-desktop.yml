@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            task: "createDistributable packageUberJarForCurrentOS"
+            task: "createDistributable packageMsi"
             artifact: build/compose/binaries/main
           - os: ubuntu-latest
             task: "createDistributable packageDeb"
@@ -48,5 +48,5 @@ jobs:
           name: listentogether-${{ runner.os }}
           path: |
             build/compose/binaries/main
-            build/compose/jars
           if-no-files-found: warn
+

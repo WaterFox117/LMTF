@@ -14,9 +14,11 @@
 
 到 [Releases](https://github.com/WaterFox117/LMTF/releases) 下载：
 
+- `ListenTogether-1.5.3-1.msi`：Windows 安装包，装完从开始菜单启动（推荐）；
 - `ListenTogether-windows-x64-<版本>.zip`：免安装版，解压后运行 `ListenTogether.exe`（Windows x64）；
-- `ListenTogether-windows-x64-<版本>.jar`：单文件 jar，需要本机 JDK 21；
 - `SHA256SUMS.txt`：校验值。
+
+> 1.5.3 起不再发布 jar：Windows 用 zip 或 MSI 即可，都有自带运行时；jar 反而要求本机装 JDK，还容易碰上 DPI/清单不一致。
 
 > **代码签名**：Windows 构建通过 [SignPath Foundation](https://signpath.org/) 的免费开源代码签名服务签名，证书由 SignPath Foundation 签发。
 >
@@ -110,8 +112,8 @@ skiaLayer=2100x1296 scale=1.0 api=DIRECT3D
 
 仓库里的 `dist/` 已经包含构建好的 Windows x64 便携版：
 
-- `dist/ListenTogether-windows-x64/ListenTogether.exe`（整个文件夹，或直接下载 `dist/ListenTogether-windows-x64-1.5.3.zip`）
-- `dist/ListenTogether-windows-x64-1.5.3.jar`（需要 JDK 21；建议用 manifest 带 Per-Monitor V2 的 JDK，如 Zulu / JetBrains Runtime；Windows 上优先用 exe）
+- `dist/ListenTogether-windows-x64-1.5.3/ListenTogether.exe`（整个文件夹；压缩包是 `dist/ListenTogether-windows-x64-1.5.3.zip`）
+- 安装包（MSI）由 CI 在 Windows 上构建（需要 WiX）；本地 `gradlew packageMsi` 也可以，产物在 `build/compose/binaries/main/msi/`
 
 整个 `ListenTogether-windows-x64` 文件夹可以拷贝到其他 Windows 电脑直接运行，不需要安装 JDK。
 
@@ -142,13 +144,13 @@ gradlew.bat packageMsi     # Windows：可选，需要兼容的 WiX 3.x
 
 > 部分 Windows 环境里 jpackage 会误判自动下载的 WiX 版本，导致 `packageMsi` 失败。此时直接使用上面的 `createDistributable` 便携版即可，功能完全一致。
 
-### 跨平台可执行 jar
+### 跨平台可执行 jar（仅开发自用，不再随 Release 发布）
 
 ```bash
 ./gradlew packageUberJarForCurrentOS
 ```
 
-输出在 `build/compose/jars/`。注意：Compose 的 fat jar 只包含**当前操作系统**的 Skiko 原生库，Linux 版需要在 Linux 上构建，Windows 版需要在 Windows 上构建。仓库附带 GitHub Actions 工作流，可同时产出两个平台的产物。
+输出在 `build/compose/jars/`。注意：Compose 的 fat jar 只包含**当前操作系统**的 Skiko 原生库，Linux 版需要在 Linux 上构建，Windows 版需要在 Windows 上构建。
 
 ## 首次运行被 Windows SmartScreen 拦截？
 
@@ -326,6 +328,7 @@ src/
 ## 许可
 
 [GPL-3.0](LICENSE)。音乐内容版权归各平台与版权方所有，本项目不附带任何音频资源。
+
 
 
 

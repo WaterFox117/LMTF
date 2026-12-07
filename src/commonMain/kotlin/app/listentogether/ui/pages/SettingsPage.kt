@@ -146,7 +146,7 @@ fun SettingsPage() {
     var qqCookie by remember { mutableStateOf(app.config.qqCookie) }
     val scroll = rememberScrollState()
 
-    val sections = listOf("账号", "播放", "一起听", "关于")
+    val sections = listOf("账号", "播放", "外观", "一起听", "关于")
     var section by remember { mutableStateOf(app.config.settingsSection.coerceIn(0, sections.lastIndex)) }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 24.dp)) {
@@ -365,7 +365,7 @@ fun SettingsPage() {
         }
 
             }
-            if (section == 2) {
+            if (section == 3) {
         SettingsCard("一起听") {
             var port by remember { mutableStateOf(app.config.roomPort.toString()) }
             var nickname by remember { mutableStateOf(app.config.nickname) }
@@ -522,7 +522,7 @@ fun SettingsPage() {
         }
 
             }
-            if (section == 3) {
+            if (section == 2) {
         SettingsCard("外观") {
             Text("主题", color = AppColors.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(8.dp))
@@ -540,6 +540,8 @@ fun SettingsPage() {
                 lineHeight = 18.sp,
             )
         }
+            }
+            if (section == 4) {
         SettingsCard("插件") {
             val pluginList = app.plugins.plugins
             if (pluginList.isEmpty()) {
@@ -635,10 +637,6 @@ private fun ChoicePill(label: String, selected: Boolean, onClick: () -> Unit) {
             .padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (selected) {
-            Box(Modifier.size(4.dp).clip(CircleShape).background(AppColors.accent))
-            Spacer(Modifier.width(6.dp))
-        }
         Text(
             label,
             color = if (selected) AppColors.accent else AppColors.textDim,
@@ -673,10 +671,6 @@ private fun SettingsTab(title: String, selected: Boolean, onClick: () -> Unit) {
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (selected) {
-            Box(Modifier.size(5.dp).clip(CircleShape).background(AppColors.accent))
-            Spacer(Modifier.width(7.dp))
-        }
         Text(
             title,
             color = if (selected) AppColors.accent else AppColors.textDim,
@@ -779,6 +773,8 @@ private fun SettingLine(title: String, value: String, trailing: (@Composable () 
         trailing?.invoke()
     }
 }
+
+
 
 
 
