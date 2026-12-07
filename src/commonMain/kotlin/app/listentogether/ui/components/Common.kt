@@ -248,8 +248,9 @@ fun GhostPill(
     Row(
         modifier
             .clip(RoundedCornerShape(50))
-            .background(Color.White.copy(alpha = if (hovered) 0.1f else 0.05f))
-            .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(50))
+            // 浅色主题下白叠加几乎看不见，改成主题的中性色
+            .background(if (hovered) AppColors.hover else Color.Transparent)
+            .border(1.dp, AppColors.border, RoundedCornerShape(50))
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 9.dp),

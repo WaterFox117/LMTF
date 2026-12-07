@@ -3,6 +3,9 @@ package app.listentogether.ui.pages
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -153,9 +156,10 @@ fun SettingsPage() {
         // 分组导航：一页里塞太多卡片很难找，按用途分四类
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             sections.forEachIndexed { index, title ->
-                GhostPill(
-                    (if (index == section) "✓ " else "") + title,
-                    { section = index; app.setSettingsSection(index) },
+                SettingsTab(
+                    title = title,
+                    selected = index == section,
+                    onClick = { section = index; app.setSettingsSection(index) },
                 )
             }
         }
@@ -279,10 +283,7 @@ fun SettingsPage() {
                             "lossless" to "无损",
                         ).forEach { (key, label) ->
                             val selected = app.config.quality == key
-                            GhostPill(
-                                (if (selected) "✓ " else "") + label,
-                                { app.setQuality(key) },
-                            )
+                            ChoicePill(label, selected) { app.setQuality(key) }
                         }
                     }
                 },
@@ -528,10 +529,7 @@ fun SettingsPage() {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppTheme.entries.forEach { theme ->
                     val selected = app.themeKey == theme.key
-                    GhostPill(
-                        (if (selected) "✓ " else "") + theme.label,
-                        { app.setTheme(theme.key) },
-                    )
+                    ChoicePill(theme.label, selected) { app.setTheme(theme.key) }
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -609,6 +607,82 @@ fun SettingsPage() {
 
             Spacer(Modifier.height(8.dp))
         }
+    }
+}
+
+/** 选项胶囊：选中用强调色淡底 + 小圆点，和分组导航保持一致，不再靠勾号。 */
+@Composable
+private fun ChoicePill(label: String, selected: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(
+                when {
+                    selected -> AppColors.accent.copy(alpha = if (AppColors.isLight) 0.14f else 0.2f)
+                    hovered -> AppColors.hover
+                    else -> Color.Transparent
+                },
+            )
+            .border(
+                1.dp,
+                if (selected) AppColors.accent.copy(alpha = 0.55f) else AppColors.border,
+                RoundedCornerShape(50),
+            )
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (selected) {
+            Box(Modifier.size(4.dp).clip(CircleShape).background(AppColors.accent))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(
+            label,
+            color = if (selected) AppColors.accent else AppColors.textDim,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+        )
+    }
+}
+
+@Composable
+private fun SettingsTab(title: String, selected: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(
+                when {
+                    // 选中的组用强调色淡底，和坞、播放胶囊的「当前状态」语言一致
+                    selected -> AppColors.accent.copy(alpha = if (AppColors.isLight) 0.14f else 0.2f)
+                    hovered -> AppColors.hover
+                    else -> Color.Transparent
+                },
+            )
+            .border(
+                1.dp,
+                if (selected) AppColors.accent.copy(alpha = 0.55f) else AppColors.border,
+                RoundedCornerShape(50),
+            )
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (selected) {
+            Box(Modifier.size(5.dp).clip(CircleShape).background(AppColors.accent))
+            Spacer(Modifier.width(7.dp))
+        }
+        Text(
+            title,
+            color = if (selected) AppColors.accent else AppColors.textDim,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+        )
     }
 }
 
@@ -705,6 +779,7 @@ private fun SettingLine(title: String, value: String, trailing: (@Composable () 
         trailing?.invoke()
     }
 }
+
 
 
 
