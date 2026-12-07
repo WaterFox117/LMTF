@@ -73,7 +73,9 @@ $argsFile = Join-Path $work 'jpackage.args.txt'
     '--input', (Q $input),
     '--runtime-image', (Q (Join-Path $root 'build\compose\tmp\main\runtime')),
     '--resource-dir', (Q (Join-Path $root 'build\compose\tmp\resources')),
-    '--java-options', '"''-Dcompose.application.resources.dir=$APPDIR\resources''"',
+    # 注意 $APPDIR\\resources 里的双反斜杠：这是 jpackage 的参数文件（Java argsfile），
+    # 单写 \r 会被当成回车转义，.cfg 里就会变成两行，启动时报「找不到主类 esources」。
+    '--java-options', '"''-Dcompose.application.resources.dir=$APPDIR\\resources''"',
     '--main-jar', ('"' + $mainJar.Name + '"'),
     '--main-class', '"app.listentogether.MainKt"',
     '--icon', (Q (Join-Path $root 'src\desktopMain\resources\icon.ico')),
