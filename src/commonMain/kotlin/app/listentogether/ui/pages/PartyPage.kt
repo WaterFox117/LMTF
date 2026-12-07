@@ -90,7 +90,12 @@ private fun Lobby(app: AppState, party: PartyUiState) {
     var joinCode by remember { mutableStateOf("") }
     val cloud = app.activePartyMode == PartyMode.FIREBASE
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 24.dp)) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 30.dp, vertical = 24.dp),
+    ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("一起听", style = androidx.compose.material3.MaterialTheme.typography.headlineLarge, color = AppColors.text)
@@ -289,6 +294,9 @@ private fun Lobby(app: AppState, party: PartyUiState) {
                     },
                     color = AppColors.textDim,
                     fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    // 一定要给权重：不给的话这一行会按文字宽度撑开，卡片被窗口右边缘切掉
+                    modifier = Modifier.weight(1f),
                 )
             }
         }

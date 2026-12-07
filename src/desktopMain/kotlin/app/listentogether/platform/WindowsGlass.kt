@@ -121,6 +121,87 @@ object WindowsGlass {
         }.getOrDefault(false)
     }
 
+    private const val GWL_EXSTYLE = -20
+    private const val WS_EX_TOOLWINDOW = 0x00000080
+    private const val WS_EX_NOACTIVATE = 0x08000000
+    private const val WS_EX_TRANSPARENT = 0x00000020
+
+    /**
+     * 把窗口变成桌面浮层：不进任务栏、不进 Alt+Tab、点击也不抢焦点。
+     * 灵动岛需要这个——它只是一层「现在在放什么」的指示器，不该被当成第二个应用窗口。
+     */
+    fun overlay(window: Window): Boolean = runCatching {
+        val hwnd = hwndOfWindow(window) ?: run {
+            Log.e("overlay: HWND not found")
+            return@runCatching false
+        }
+        val user32 = User32.INSTANCE
+        val exStyle = user32.GetWindowLong(hwnd, GWL_EXSTYLE)
+        user32.SetWindowLong(hwnd, GWL_EXSTYLE, exStyle or WS_EX_TOOLWINDOW or WS_EX_NOACTIVATE)
+        Log.i("overlay exStyle=${Integer.toHexString(exStyle)} -> ${Integer.toHexString(exStyle or WS_EX_TOOLWINDOW or WS_EX_NOACTIVATE)}")
+        true
+    }.getOrElse { error ->
+        Log.e("overlay 失败", error)
+        false
+    }
+
+    /** 直接取 AWT 窗口的 HWND：同一进程里有多个 SunAwtFrame 时，按标题/类名找会找错窗口。 */
+    private fun hwndOfWindow(window: Window): HWND? =
+        runCatching { Native.getWindowPointer(window) }.getOrNull()?.let { HWND(it) }
+
+    /**
+     * 点击穿透：加上 WS_EX_TRANSPARENT，鼠标会直接落到下面的窗口。
+     * 注意这是「整块窗口」级别的开关，和窗口区域无关。
+     */
+    fun setClickThrough(window: Window, enabled: Boolean): Boolean = runCatching {
+        val hwnd = hwndOfWindow(window) ?: return@runCatching false
+        val user32 = User32.INSTANCE
+        var ex = user32.GetWindowLong(hwnd, GWL_EXSTYLE)
+        ex = if (enabled) ex or WS_EX_TRANSPARENT else ex and WS_EX_TRANSPARENT.inv()
+        user32.SetWindowLong(hwnd, GWL_EXSTYLE, ex)
+        Log.i("island clickThrough=$enabled exStyle=${Integer.toHexString(ex)}")
+        true
+    }.getOrElse { error ->
+        Log.e("setClickThrough 失败", error)
+        false
+    }
+
+    /**
+     * 把窗口的可见 / 可点区域裁成一颗胶囊。
+     * 灵动岛的窗口按最大尺寸创建（动画时不动窗口），收起后四周会多出一圈透明区域；
+     * 裁掉之后，那圈区域的点击会直接落到桌面上，而不是被一个看不见的窗口吃掉。
+     * 区域画得比胶囊大 1px，避免把胶囊自己的抗锯齿边缘切掉。
+     *
+     * @param redraw 动画过程中逐帧更新时传 false：内容本来就在每帧重绘，不需要系统再补一次。
+     */
+    fun pillRegion(
+        window: Window,
+        x: Int,
+        y: Int,
+        width: Int,
+        height: Int,
+        radiusPx: Int,
+        redraw: Boolean = true,
+    ): Boolean =
+        runCatching {
+            val hwnd = hwndOfWindow(window) ?: return@runCatching false
+            val g = gdi32 ?: return@runCatching false
+            val u = user32Ex ?: return@runCatching false
+            val r = g.CreateRoundRectRgn(
+                x - 1,
+                y - 1,
+                x + width + 2,
+                y + height + 2,
+                radiusPx * 2,
+                radiusPx * 2,
+            )
+            // SetWindowRgn 成功后区域归系统所有，不能自己 DeleteObject
+            u.SetWindowRgn(hwnd, r, redraw) != 0
+        }.getOrElse { error ->
+            Log.e("pillRegion 失败", error)
+            false
+        }
+
     fun roundCorners(window: Window, radiusPx: Int) {
         val hwnd = hwndOf(window) ?: return
         val w = window.width

@@ -34,6 +34,22 @@ data class AppConfig(
     /** 设置页上次停留的分组（账号/播放/一起听/关于）。 */
     val settingsSection: Int = 0,
     val showLyricsOnPlayer: Boolean = true,
+    /** 播放时最小化窗口，在屏幕顶部显示灵动岛。 */
+    val islandOnMinimize: Boolean = true,
+    /** 灵动岛背景：glass（半透明深色玻璃）/ black（纯黑）。 */
+    val islandBackground: String = "glass",
+    /** 玻璃背景的不透明度 0.4–1；纯黑背景时忽略。 */
+    val islandOpacity: Float = 0.8f,
+    /** 点击穿透：开启后鼠标直接落到灵动岛后面的窗口。 */
+    val islandClickThrough: Boolean = false,
+    /** 灵动岛整体缩放，0.8–1.4。 */
+    val islandScale: Float = 1f,
+    /** 切歌 / 暂停 / 继续时自动展开成卡片。 */
+    val islandNotify: Boolean = true,
+    /** 自动展开停留时长（毫秒）。 */
+    val islandNotifyMs: Int = 3500,
+    /** 点击胶囊的行为：restore（回到主窗口）/ console（展开控制台）。 */
+    val islandClickAction: String = "restore",
     /** Java Sound Mixer 名称；空 = 系统默认设备 */
     val audioDevice: String = "",
     /** LOCAL / FIREBASE */

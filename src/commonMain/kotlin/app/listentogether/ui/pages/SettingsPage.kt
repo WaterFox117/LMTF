@@ -1,5 +1,7 @@
 package app.listentogether.ui.pages
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,6 +29,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.OpenInNew
@@ -49,6 +54,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.listentogether.core.BuildInfo
@@ -59,8 +65,10 @@ import app.listentogether.ui.components.GhostPill
 import app.listentogether.ui.components.GlassSurface
 import app.listentogether.ui.components.PrimaryPill
 import app.listentogether.ui.components.SectionTitle
+import app.listentogether.ui.components.SeekBar
 import app.listentogether.ui.theme.AppColors
 import app.listentogether.ui.theme.AppTheme
+import kotlin.math.roundToInt
 
 private val FIREBASE_RULES_JSON = """
 {
@@ -477,47 +485,67 @@ fun SettingsPage() {
                 lineHeight = 16.sp,
             )
             Spacer(Modifier.height(14.dp))
-            Text(
-                "数据库规则（房间里不同步 / 点了没反应时先看这里）",
-                color = AppColors.text,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Firebase 控制台 → Realtime Database → 规则，把下面这段整个替换进去并发布（规则版本 2 · 2026-12-01）。" +
-                    "在 DangoMusic 的校验基础上补了 queue 节点（房主可写）和 state.queueRev。" +
-                    "1.5.0 起 state/req 只传歌曲身份（source/id/mediaId），歌名、封面等由本地缓存或按 ID 回查，不再进数据库。" +
-                    "注意：填了 relayUrl 时请求走中转站的库，这段规则只对你自己的数据库生效。",
-                color = AppColors.textDim,
-                fontSize = 11.sp,
-                lineHeight = 18.sp,
-            )
-            Spacer(Modifier.height(8.dp))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(AppColors.surface)
-                    .padding(12.dp),
-            ) {
-                Text(
-                    FIREBASE_RULES_JSON,
-                    color = AppColors.textDim,
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    lineHeight = 15.sp,
+            // 规则是一大段 JSON，平时不该占版面：默认折叠，点标题那行才展开
+            var rulesOpen by remember { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "数据库规则（房间里不同步 / 点了没反应时先看这里）",
+                        color = AppColors.text,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        if (rulesOpen) "展开中：整段替换进 Firebase 控制台的规则页并发布。" else "默认折叠，需要时再展开。",
+                        color = AppColors.textFaint,
+                        fontSize = 11.sp,
+                    )
+                }
+                Spacer(Modifier.width(16.dp))
+                GhostPill(
+                    if (rulesOpen) "收起" else "展开",
+                    { rulesOpen = !rulesOpen },
+                    icon = if (rulesOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                GhostPill("复制规则", {
-                    clipboard.setText(AnnotatedString(FIREBASE_RULES_JSON))
-                    app.toast("数据库规则已复制", ToastKind.SUCCESS)
-                }, icon = Icons.Rounded.ContentCopy)
-                GhostPill("打开 Firebase 控制台", {
-                    app.openUrl("https://console.firebase.google.com/project/_/database")
-                }, icon = Icons.Rounded.OpenInNew)
+            if (rulesOpen) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Firebase 控制台 → Realtime Database → 规则，把下面这段整个替换进去并发布（规则版本 2 · 2026-12-01）。" +
+                        "在 DangoMusic 的校验基础上补了 queue 节点（房主可写）和 state.queueRev。" +
+                        "1.5.0 起 state/req 只传歌曲身份（source/id/mediaId），歌名、封面等由本地缓存或按 ID 回查，不再进数据库。" +
+                        "注意：填了 relayUrl 时请求走中转站的库，这段规则只对你自己的数据库生效。",
+                    color = AppColors.textDim,
+                    fontSize = 11.sp,
+                    lineHeight = 18.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(AppColors.surface)
+                        .padding(12.dp),
+                ) {
+                    Text(
+                        FIREBASE_RULES_JSON,
+                        color = AppColors.textDim,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        lineHeight = 15.sp,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GhostPill("复制规则", {
+                        clipboard.setText(AnnotatedString(FIREBASE_RULES_JSON))
+                        app.toast("数据库规则已复制", ToastKind.SUCCESS)
+                    }, icon = Icons.Rounded.ContentCopy)
+                    GhostPill("打开 Firebase 控制台", {
+                        app.openUrl("https://console.firebase.google.com/project/_/database")
+                    }, icon = Icons.Rounded.OpenInNew)
+                }
             }
         }
 
@@ -539,6 +567,90 @@ fun SettingsPage() {
                 fontSize = 11.sp,
                 lineHeight = 18.sp,
             )
+        }
+
+        SettingsCard("灵动岛") {
+            SettingLine(
+                "播放时最小化窗口显示灵动岛",
+                "最小化后，屏幕顶部出现一颗深色胶囊：封面、歌名和播放进度。它不占任务栏，也不会抢走当前窗口的焦点。",
+                trailing = { IslandSwitch(app.config.islandOnMinimize) { app.setIslandOnMinimize(it) } },
+            )
+            // 总开关关掉时收起下面的细项：一排无效设置只会让人怀疑自己改错了
+            if (app.config.islandOnMinimize) {
+                Spacer(Modifier.height(6.dp))
+                SettingLine(
+                    "背景",
+                    "深色玻璃会透出一点桌面；纯黑的文字对比最稳，适合亮色壁纸。",
+                    trailing = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ChoicePill("深色玻璃", app.config.islandBackground != "black") {
+                                app.updateIsland { it.copy(islandBackground = "glass") }
+                            }
+                            ChoicePill("纯黑", app.config.islandBackground == "black") {
+                                app.updateIsland { it.copy(islandBackground = "black") }
+                            }
+                        }
+                    },
+                )
+                // 纯黑背景是不透明的，「透明度」只对玻璃背景有意义
+                if (app.config.islandBackground != "black") {
+                    OpacityRow(
+                        value = app.config.islandOpacity,
+                        onChange = { v -> app.updateIsland { it.copy(islandOpacity = v) } },
+                    )
+                }
+                SettingLine(
+                    "大小",
+                    "胶囊和卡片的整体尺寸，按屏幕缩放比例同步放大。",
+                    trailing = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(0.85f to "小", 1f to "标准", 1.2f to "大").forEach { (value, label) ->
+                                ChoicePill(label, kotlin.math.abs(app.config.islandScale - value) < 0.01f) {
+                                    app.updateIsland { it.copy(islandScale = value) }
+                                }
+                            }
+                        }
+                    },
+                )
+                SettingLine(
+                    "切歌时展开",
+                    "切歌、暂停、继续时展开成卡片。",
+                    trailing = { IslandSwitch(app.config.islandNotify) { on -> app.updateIsland { it.copy(islandNotify = on) } } },
+                )
+                // 这个时长对「点开的控制台」同样生效，所以不受上面开关影响
+                SettingLine(
+                    "展开停留时长",
+                    "每次展开后停留多久再自动收回——切歌顶开的和点开的都算。",
+                    trailing = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(2000 to "2 秒", 3500 to "3.5 秒", 5000 to "5 秒").forEach { (ms, label) ->
+                                ChoicePill(label, app.config.islandNotifyMs == ms) {
+                                    app.updateIsland { it.copy(islandNotifyMs = ms) }
+                                }
+                            }
+                        }
+                    },
+                )
+                SettingLine(
+                    "点击胶囊",
+                    "点胶囊本体时做什么。切歌时自动展开的是信息卡，只有主动点开才是带控制按钮的控制台。",
+                    trailing = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ChoicePill("回到主窗口", app.config.islandClickAction != "console") {
+                                app.updateIsland { it.copy(islandClickAction = "restore") }
+                            }
+                            ChoicePill("展开控制台", app.config.islandClickAction == "console") {
+                                app.updateIsland { it.copy(islandClickAction = "console") }
+                            }
+                        }
+                    },
+                )
+                SettingLine(
+                    "点击穿透",
+                    "开启后灵动岛完全点不到，鼠标会直接落到它后面的窗口；要用主窗口就从任务栏打开。",
+                    trailing = { IslandSwitch(app.config.islandClickThrough) { on -> app.updateIsland { it.copy(islandClickThrough = on) } } },
+                )
+            }
         }
             }
             if (section == 4) {
@@ -612,8 +724,90 @@ fun SettingsPage() {
     }
 }
 
-/** 选项胶囊：选中用强调色淡底 + 小圆点，和分组导航保持一致，不再靠勾号。 */
+/**
+ * 透明度：和音量条一样是一条可以拖的滑条 + 百分比读数。
+ * 范围 40%–100%，低于 40% 文字就压不住桌面了，所以不再往下放。
+ */
 @Composable
+private fun OpacityRow(value: Float, onChange: (Float) -> Unit) {
+    val min = 0.4f
+    val max = 1f
+    val shown = value.coerceIn(min, max)
+    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("透明度", color = AppColors.text, fontSize = 12.sp)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "玻璃背景的不透明度。越低越能看见背后的桌面，文字对比度也会跟着变差。",
+                color = AppColors.textFaint,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+            )
+        }
+        Spacer(Modifier.width(16.dp))
+        SeekBar(
+            progress = ((shown - min) / (max - min)).coerceIn(0f, 1f),
+            onSeek = { onChange((min + it * (max - min)).coerceIn(min, max)) },
+            modifier = Modifier.width(132.dp),
+            live = true,
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            "${(shown * 100).roundToInt()}%",
+            color = AppColors.text,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(36.dp),
+        )
+    }
+}
+
+/**
+ * 开关：42×24 的胶囊轨道 + 18 的圆钮。
+ * 不用 Material 的 Switch——它的尺寸和描边跟这套界面（细高光描边、胶囊按钮）不搭。
+ */
+@Composable
+private fun IslandSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+    val knob by animateDpAsState(
+        targetValue = if (checked) 21.dp else 3.dp,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 900f),
+        label = "islandKnob",
+    )
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Box(
+        Modifier
+            .size(width = 42.dp, height = 24.dp)
+            .clip(RoundedCornerShape(50))
+            .background(
+                when {
+                    checked -> AppColors.accent
+                    hovered -> AppColors.selected
+                    else -> AppColors.hover
+                },
+            )
+            .border(
+                1.dp,
+                if (checked) Color.Transparent else AppColors.border,
+                RoundedCornerShape(50),
+            )
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null) { onChange(!checked) },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            Modifier
+                .offset(x = knob)
+                .size(18.dp)
+                .clip(CircleShape)
+                // 开启时圆钮用深色：和主胶囊按钮里「深色文字压在粉色上」是同一套对比关系
+                .background(if (checked) Color(0xFF1A0710) else AppColors.textFaint),
+        )
+    }
+}
+
+/** 选项胶囊：选中用强调色淡底 + 小圆点，和分组导航保持一致，不再靠勾号。 */@Composable
 private fun ChoicePill(label: String, selected: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -770,7 +964,10 @@ private fun SettingLine(title: String, value: String, trailing: (@Composable () 
             Spacer(Modifier.height(2.dp))
             Text(value, color = AppColors.textFaint, fontSize = 11.sp, lineHeight = 16.sp)
         }
-        trailing?.invoke()
+        if (trailing != null) {
+            Spacer(Modifier.width(16.dp))
+            trailing.invoke()
+        }
     }
 }
 

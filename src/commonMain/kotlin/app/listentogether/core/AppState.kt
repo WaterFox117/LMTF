@@ -329,6 +329,22 @@ class AppState(
         saveConfig()
     }
 
+    /** 播放时最小化窗口是否显示灵动岛。桌面端窗口层直接读 config，改完立刻生效。 */
+    fun setIslandOnMinimize(enabled: Boolean) {
+        if (config.islandOnMinimize == enabled) return
+        config = config.copy(islandOnMinimize = enabled)
+        saveConfigNow()
+        toast(if (enabled) "已开启灵动岛" else "已关闭灵动岛", ToastKind.SUCCESS)
+    }
+
+    /** 灵动岛的外观 / 行为设置：一次改一个字段，走 350ms 防抖落盘。 */
+    fun updateIsland(transform: (AppConfig) -> AppConfig) {
+        val next = transform(config)
+        if (next == config) return
+        config = next
+        saveConfig()
+    }
+
     /** 记住设置页停留的分组，下次打开还在同一页。 */
     fun setSettingsSection(index: Int) {
         if (config.settingsSection == index) return

@@ -1,5 +1,10 @@
 package app.listentogether
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -15,6 +20,7 @@ import app.listentogether.core.Startup
 import app.listentogether.core.net.Http
 import app.listentogether.core.party.FirebasePartyService
 import app.listentogether.core.platform.createHttpClient
+import app.listentogether.island.DynamicIslandWindow
 import app.listentogether.party.DesktopPartyService
 import app.listentogether.platform.DesktopAudioEngine
 import app.listentogether.platform.DesktopImageLoader
@@ -26,6 +32,7 @@ import app.listentogether.platform.JnaBootstrap
 import app.listentogether.ui.theme.AppColors
 import app.listentogether.ui.theme.AppTheme
 import java.awt.Dimension
+import java.awt.Frame
 import java.awt.Toolkit
 import kotlin.math.min
 import javax.imageio.ImageIO
@@ -113,6 +120,9 @@ fun main() {
             size = DpSize(windowWidth.dp, windowHeight.dp),
             position = WindowPosition(androidx.compose.ui.Alignment.Center),
         )
+        // 灵动岛是第二个窗口，需要主窗口的 AWT 句柄才能「点一下回来」；
+        // 主窗口要等第一帧组合后才存在，所以这里先放个空位。
+        val mainWindow = remember { mutableStateOf<ComposeWindow?>(null) }
         Window(
             onCloseRequest = {
                 app.party.leave()
@@ -127,6 +137,16 @@ fun main() {
             transparent = true,
             resizable = true,
         ) {
+            SideEffect { mainWindow.value = window }
+            // WindowState.isMinimized 由 Compose 维护，但任务栏最小化不一定同步过来；
+            // 自己再挂一个监听，保证「从任务栏最小化」也能触发灵动岛。
+            DisposableEffect(window) {
+                val listener = java.awt.event.WindowStateListener { event ->
+                    windowState.isMinimized = (event.newState and Frame.ICONIFIED) != 0
+                }
+                window.addWindowStateListener(listener)
+                onDispose { window.removeWindowStateListener(listener) }
+            }
             window.minimumSize = Dimension((820 * uiScale).toInt(), (520 * uiScale).toInt())
             runCatching {
                 val icon = ImageIO.read(javaClass.getResourceAsStream("/icon.png"))
@@ -143,6 +163,15 @@ fun main() {
                     app.flushConfig()
                     exitApplication()
                 },
+            )
+        }
+        // 播放时最小化主窗口 → 屏幕顶部出现灵动岛（可在设置里关闭）
+        mainWindow.value?.let { host ->
+            DynamicIslandWindow(
+                app = app,
+                mainWindow = host,
+                uiScale = uiScale,
+                minimized = windowState.isMinimized,
             )
         }
     }

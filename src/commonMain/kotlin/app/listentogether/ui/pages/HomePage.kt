@@ -266,7 +266,6 @@ private fun Vinyl(cover: ImageBitmap?) {
                 Icon(Icons.Rounded.PlayArrow, null, tint = Color(0xFF23101A), modifier = Modifier.size(28.dp))
             }
         }
-        Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF07060A)))
     }
 }
 @Composable

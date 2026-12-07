@@ -1,7 +1,8 @@
 .gradle/
 .gradle-home/
 build/
-tools/
+tools/*
+!tools/package-msi.ps1
 .ref/
 dist/
 .idea/

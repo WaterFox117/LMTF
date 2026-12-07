@@ -47,7 +47,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,7 +102,22 @@ fun StagePage() {
                     Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
-                        .shadow(36.dp, RoundedCornerShape(30.dp), clip = false, ambientColor = Color.Black.copy(alpha = 0.5f), spotColor = Color.Black.copy(alpha = 0.35f))
+                        // 投影自己画，不用 Modifier.shadow：它会为阴影单开一个矩形图层，
+                        // 在某些合成路径下圆角之外会露出一个小方块（浅色主题下最明显）。
+                        // 这里用几层由外到内的圆角矩形叠出柔和感，形状全部是圆的。
+                        .drawBehind {
+                            val radius = 30.dp.toPx()
+                            val spread = 16.dp.toPx()
+                            for (layer in 6 downTo 1) {
+                                val s = spread * layer / 6f
+                                drawRoundRect(
+                                    color = Color.Black.copy(alpha = 0.032f),
+                                    topLeft = Offset(-s * 0.35f, s * 0.45f),
+                                    size = Size(size.width + s * 0.7f, size.height + s * 0.55f),
+                                    cornerRadius = CornerRadius(radius + s * 0.25f),
+                                )
+                            }
+                        }
                         .clip(RoundedCornerShape(30.dp))
                         .border(1.dp, AppColors.panelBorder, RoundedCornerShape(30.dp)),
                 ) {

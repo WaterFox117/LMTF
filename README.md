@@ -14,15 +14,13 @@
 
 到 [Releases](https://github.com/WaterFox117/LMTF/releases) 下载：
 
-- `ListenTogether-1.5.3-1.msi`：Windows 安装包，装完从开始菜单启动（推荐）；
-- `ListenTogether-windows-x64-<版本>.zip`：免安装版，解压后运行 `ListenTogether.exe`（Windows x64）；
+- `ListenTogether-1.5.8.msi`：Windows 安装包，装完从开始菜单启动（推荐）；
+- `ListenTogether-windows-x64-1.5.8.zip`：免安装版，解压后运行 `ListenTogether.exe`（Windows x64）；
 - `SHA256SUMS.txt`：校验值。
 
 > 1.5.3 起不再发布 jar：Windows 用 zip 或 MSI 即可，都有自带运行时；jar 反而要求本机装 JDK，还容易碰上 DPI/清单不一致。
 
 > **代码签名**：Windows 构建通过 [SignPath Foundation](https://signpath.org/) 的免费开源代码签名服务签名，证书由 SignPath Foundation 签发。
->
-> 在签名流程接入前发布的旧版本未签名，首次运行可能被 SmartScreen 拦截：点「更多信息 → 仍要运行」一次即可（同一个 exe 只需放行一次）。
 
 隐私说明见 [PRIVACY.md](PRIVACY.md)。
 
@@ -50,6 +48,7 @@
   - 只同步歌曲信息和进度，每个人用自己的账号取流；不共享 Cookie，也不经过云端 / 房主转发音频。
 - **账号与多设备**：网易云 App 扫码登录；QQ 音乐粘贴浏览器 Cookie；设置里可以一键复制 / 导入登录状态，让同一个账号在多台设备同时使用。
 - **界面**：自绘无边框窗口 + 圆角 + DWM 亚克力，左侧竖坞、底部悬浮播放胶囊、舞台页（大封面 + 逐行歌词）。三套主题：液态玻璃 / 深色 / 浅色，默认浅色。
+- **灵动岛**：播放时最小化窗口，屏幕顶部出现一颗深色胶囊（封面 + 歌名 + 音浪），切歌时展开成信息卡显示歌手与进度；点一下可以选择回到主窗口，或者展开成能切歌 / 暂停的小控制台。不占任务栏、不抢焦点。背景、透明度、大小、展开时长、点击行为、点击穿透都在设置 → 外观「灵动岛」里可调。
 - **跨平台**：Windows 与 Linux 共用同一套 Compose 代码；Kotlin Multiplatform 工程结构，为 Android 移植预留了平台接口。
 
 ## 运行
@@ -73,47 +72,12 @@ gradlew.bat run
 
 首次构建需要下载 Gradle 依赖与 Compose / Skiko 运行时，耗时几分钟。Linux 下如果 `gradlew` 没有执行权限，先运行 `chmod +x gradlew`。
 
-### 首次运行被 Windows SmartScreen 拦截？
-
-程序没有代码签名证书，Windows 会按「未签名 + 低信誉」拦一次。先看 exe 属性里有没有**「解除锁定」**复选框：
-
-- **有**：说明文件带「来自 Internet」标记（下载的 zip 解压出来的）。勾选并确定，或解压前右键 zip → 属性 → 解除锁定，再解压。包里的 `取消安全提示.bat` 等价于批量做这件事。
-- **没有**（本次构建就是这种情况）：说明没有下载标记，拦的是 SmartScreen 的**应用声誉检查**。点弹窗左上「更多信息」→「仍要运行」即可，**每个 exe 二进制只需要放行一次**：启动器 exe 的内容在后续版本里不会变化（已验证重建后 SHA256 完全一致），所以以后换 jar 不会再弹。
-
-想彻底不弹：
-
-1. Windows 安全中心 → 应用和浏览器控制 → 基于声誉的保护 →「检查应用和文件」选择关闭（会降低整机的防护，自行权衡）；
-2. 或者购买代码签名证书（EV 证书可立即通过 SmartScreen），这是发行方的成本，程序本身无法绕过。
-
-### 打开后只显示左上角一块、其余是白色/桌面？
-
-这是 **Windows 高 DPI 下两套缩放打架**，不是文件损坏。典型特征：窗口本身是大的（例如 2100×1296），但界面只画在左上角一块（正好是 1/1.75），其余区域是透明或亚克力，而且右下角那一层是直角。
-
-根因：JDK 在 DPI-aware 进程里把 AWT 组件尺寸换算成“逻辑单位”（175% 下 1200×740），而 Skia 直接按组件宽高创建绘制表面（不再乘缩放）——Compose 布局按 1.75 排，表面却只有 1.0，右侧和下方就被裁掉。
-
-**1.5.0 之后的修复**：程序在 AWT 加载前设置 `sun.java2d.uiScale=1`，让组件尺寸等于设备像素，窗口尺寸按 `1200dp × 缩放` 计算，再在 Compose 侧用 `LocalDensity` 把缩放补回去。`app.log` 里能看到：
-
-```
-window actual=2100x1296 density=1.75 gcScale=1.0 monitorScale=1.75
-pane=2100x1296 window=2100x1296
-skiaLayer=2100x1296 scale=1.0 api=DIRECT3D
-```
-
-`window / pane / skiaLayer` 三者相等就说明正常；如果 `skiaLayer` 比窗口小（例如 1200×740 对 2100×1296），就是又走回了旧路径，请更新到最新版本。
-
-如果仍出现：
-
-1. 右键 `ListenTogether.exe` → 属性 → 兼容性 → 更改高 DPI 设置 → **取消**「替代高 DPI 缩放行为」（它会把窗口强制按系统位图拉伸）；
-2. Windows 设置 → 系统 → 显示 → 高级缩放设置 → 关闭「修复应用缩放问题」；
-3. 远程桌面会缩放整个会话，建议把远程会话缩放设为 100%，或本地直连；
-4. 只运行文件夹里的 `ListenTogether.exe`，不要用 `java -jar` 去跑别的 JRE——缩放是按启动它的那个 JDK 的 AWT 行为算的。
-
 ## 使用已构建的 Windows 版本
 
 仓库里的 `dist/` 已经包含构建好的 Windows x64 便携版：
 
-- `dist/ListenTogether-windows-x64-1.5.3/ListenTogether.exe`（整个文件夹；压缩包是 `dist/ListenTogether-windows-x64-1.5.3.zip`）
-- 安装包（MSI）由 CI 在 Windows 上构建（需要 WiX）；本地 `gradlew packageMsi` 也可以，产物在 `build/compose/binaries/main/msi/`
+- `dist/ListenTogether-windows-x64-1.5.8/ListenTogether.exe`（整个文件夹；压缩包是 `dist/ListenTogether-windows-x64-1.5.8.zip`）
+- 安装包：`dist/ListenTogether-1.5.8.msi`；重新打包用 `pwsh tools/package-msi.ps1`（见下文）
 
 整个 `ListenTogether-windows-x64` 文件夹可以拷贝到其他 Windows 电脑直接运行，不需要安装 JDK。
 
@@ -138,11 +102,19 @@ sudo apt install -y fakeroot dpkg-dev   # Debian / Ubuntu
 ### 构建安装包
 
 ```bash
-gradlew.bat packageMsi     # Windows：可选，需要兼容的 WiX 3.x
-./gradlew packageDeb       # Linux
+pwsh tools/package-msi.ps1   # Windows：便携版 + MSI，输出到 dist/
+./gradlew packageDeb         # Linux
 ```
 
-> 部分 Windows 环境里 jpackage 会误判自动下载的 WiX 版本，导致 `packageMsi` 失败。此时直接使用上面的 `createDistributable` 便携版即可，功能完全一致。
+脚本会自己准备 WiX 3.14（缺了就从 GitHub 下载到 `tools/wix314`），先出便携版，再用 jpackage 生成
+镜像和 wixobj，最后手工 `light -sval` 链出 MSI。
+
+> 为什么不直接 `gradlew packageMsi`：jpackage 调 light 时会跑 ICE 校验（ICE05/06/07/09），
+> 这些校验要通过 Windows Installer 服务建临时数据库，在部分机器或非交互会话里会被拒
+> （Error 1719），light 以 216 退出，jpackage 就报「不支持的参数」。脚本跳过 ICE 校验即可，
+> 校验本身只做静态检查，不影响安装包能用。
+>
+> 另一条路：jpackage 自己下载的 WiX 有时版本不对，`packageMsi` 会直接失败——用便携版或这个脚本都行。
 
 ### 跨平台可执行 jar（仅开发自用，不再随 Release 发布）
 
@@ -152,15 +124,6 @@ gradlew.bat packageMsi     # Windows：可选，需要兼容的 WiX 3.x
 
 输出在 `build/compose/jars/`。注意：Compose 的 fat jar 只包含**当前操作系统**的 Skiko 原生库，Linux 版需要在 Linux 上构建，Windows 版需要在 Windows 上构建。
 
-## 首次运行被 Windows SmartScreen 拦截？
-
-程序没有代码签名证书，从浏览器/聊天软件下载的 zip 带「来自 Internet」标记，解压后 Windows 会弹「已保护你的电脑 / 发布者未知」。任选一种处理：
-
-1. 解压前右键 zip → 属性 → 勾选「解除锁定」→ 确定，再解压（推荐，一劳永逸）；
-2. 解压后进 `ListenTogether-windows-x64` 目录，双击 `取消安全提示.bat`；
-3. 在弹出的蓝色窗口点「更多信息」→「仍要运行」。
-
-想彻底不再提示只能购买代码签名证书（EV 证书可快速建立信誉），程序本身的 exe 图标、版本信息都已内置。
 ## 使用
 
 ### 网易云音乐
@@ -262,11 +225,12 @@ src/
 │  │  ├─ player                      队列、播放控制、一起听桥接
 │  │  ├─ party                       一起听接口、TCP / Firebase 两种实现
 │  │  └─ AppState.kt                 Compose 状态与业务编排
-│  ├─ ui/                            主题、通用组件、页面、播放栏、歌词页
+│  ├─ ui/                            主题、通用组件（含灵动岛胶囊）、页面、播放栏、歌词页
 │  └─ platform/                      expect 接口（HTTP / 平台 / 图片 / 二维码）
 └─ desktopMain/kotlin/app/listentogether/
    ├─ Main.kt                        窗口入口
    ├─ App.kt                         无边框窗口、标题栏、页面容器
+   ├─ island/                        灵动岛浮层窗口（透明置顶、窗口区域裁剪、点击穿透）
    ├─ platform/                      Java Sound + JLayer 音频、Skia 图片、存储
    └─ party/                         TCP 房间服务（房主 / 访客）
 ```
@@ -283,7 +247,10 @@ src/
 
 ## Android 移植
 
-工程已经是 Kotlin Multiplatform，业务模型、接口、播放控制、房间协议和全部 Compose UI 都在 `commonMain`。移植时只需要：
+Android 版在 **`android` 分支**上开发，`main` 只保证桌面版干净、可构建、可发布。两个分支共享
+`commonMain`（业务模型、接口、播放控制、房间协议、全部 Compose UI），差异只在各自的平台层。
+
+移植时需要在分支上做：
 
 1. 在 `build.gradle.kts` 增加 `androidTarget()` 和 Android Gradle Plugin。
 2. 在 `androidMain` 实现这些 `expect` / 接口：

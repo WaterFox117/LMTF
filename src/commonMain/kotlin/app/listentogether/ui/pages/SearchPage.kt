@@ -32,7 +32,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
@@ -74,8 +73,10 @@ fun SearchPage() {
             Row(
                 Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(Color.White.copy(alpha = 0.045f))
-                    .border(1.dp, AppColors.hover, RoundedCornerShape(50))
+                    // 用主题的 hover 色而不是白色叠加：浅色主题下白色叠加几乎看不见，
+                    // 两段控件会失去"是一个整体"的感觉
+                    .background(AppColors.hover)
+                    .border(1.dp, AppColors.border, RoundedCornerShape(50))
                     .padding(4.dp),
             ) {
                 SourceSegment("网易云", search.source == MusicSource.NETEASE) {
@@ -175,6 +176,8 @@ private fun SearchField(
 
 @Composable
 private fun SourceSegment(label: String, selected: Boolean, onClick: () -> Unit) {
+    // 选中态用实心强调色（同一屏里的「随便听听」等主按钮也是这个语言），不再用粉→紫渐变：
+    // 渐变在这套界面里是唯一一个"第二个强调色"，浅色主题下尤其跳。
     Text(
         label,
         color = if (selected) Color(0xFF1A0710) else AppColors.textDim,
@@ -182,10 +185,7 @@ private fun SourceSegment(label: String, selected: Boolean, onClick: () -> Unit)
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(
-                if (selected) Brush.horizontalGradient(listOf(AppColors.accent, AppColors.violet))
-                else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)),
-            )
+            .background(if (selected) AppColors.accent else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 15.dp, vertical = 8.dp),
     )
