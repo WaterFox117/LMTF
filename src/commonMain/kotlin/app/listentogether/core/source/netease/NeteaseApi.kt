@@ -225,10 +225,14 @@ class NeteaseApi(private val http: Http) {
         }
 
         // 最后兜底：官方外链（参考 DangoMusic 的回退链最后一环）。
-        // 免费歌曲能正常播放；会员歌曲会被 302 到试听片段，界面会提示。
+        // 免费歌曲能正常播放；没版权的歌会被 302 到 music.163.com/404 的网页，
+        // 所以这里先探一下 Content-Type，别把网页当音频交给播放器。
         val outer = "https://music.163.com/song/media/outer/url?id=${track.id}.mp3"
-        Log.i("netease.resolve 降级外链 id=${track.id} lastCode=$lastCode quality=$quality")
-        return ResolvedUrl(outer, trial = true)
+        val outerType = http.probeContentType(outer, headers()).orEmpty().lowercase()
+        val playable = outerType.contains("audio") || outerType.contains("octet-stream") || outerType.contains("mpeg")
+        Log.i("netease.resolve 降级外链 id=${track.id} lastCode=$lastCode type=$outerType playable=$playable")
+        if (playable) return ResolvedUrl(outer, trial = true)
+        throw MusicException("这首歌没有可播放的音源：账号可能没有会员权益，或歌曲已下架 / 无版权。")
     }
 
     /** 探测当前歌曲实际能拿到的档位（MP3 按 kbps、FLAC 按采样率），供音质切换菜单使用。 */
