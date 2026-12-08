@@ -612,13 +612,16 @@ fun sourceColor(source: MusicSource): Color =
 fun QualitySelector(app: AppState, state: PlayerState) {
     var open by remember { mutableStateOf(false) }
     val current = state.qualityOptions.firstOrNull { it.key == state.quality }
-    // 探测到之后直接显示实际档位：MP3 是 320k，FLAC 是 44.1kHz / 96kHz 这种。
-    val label = current?.label ?: when (state.quality) {
+    // 胶囊上只放档位名（"无损"/"极高"），采样率 / 码率放在下拉项里：
+    // 完整写法（"无损 44.1kHz"）在房间里有「一起听」徽标时会被挤成两行，
+    // 把播放胶囊撑高、顺便把队列按钮顶出去。
+    val full = current?.label ?: when (state.quality) {
         "standard" -> "标准"
         "higher" -> "较高"
         "lossless" -> "无损"
         else -> "极高"
     }
+    val label = full.substringBefore(' ')
     Box {
         Row(
             Modifier
@@ -635,7 +638,13 @@ fun QualitySelector(app: AppState, state: PlayerState) {
                 modifier = Modifier.size(12.dp),
             )
             Spacer(Modifier.width(3.dp))
-            Text(label, color = AppColors.accentSoft, fontSize = 10.sp)
+            Text(
+                label,
+                color = AppColors.accentSoft,
+                fontSize = 10.sp,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (state.qualityOptions.isEmpty()) {

@@ -229,7 +229,14 @@ fun PlayerBar(modifier: Modifier = Modifier, compact: Boolean = false) {
                     ) {
                         Box(Modifier.size(6.dp).clip(CircleShape).background(AppColors.success))
                         Spacer(Modifier.width(6.dp))
-                        Text("一起听 · ${party.members.size} 人", color = AppColors.success, fontSize = 10.sp)
+                        Text(
+                            // 窄窗口里只留人数，把宽度让给音质和队列
+                            if (compact) "${party.members.size} 人" else "一起听 · ${party.members.size} 人",
+                            color = AppColors.success,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                     Spacer(Modifier.width(10.dp))
                 }
@@ -252,7 +259,8 @@ fun PlayerBar(modifier: Modifier = Modifier, compact: Boolean = false) {
                     SeekBar(
                         progress = state.volume,
                         onSeek = { app.setVolume(it) },
-                        modifier = Modifier.width(96.dp),
+                        // 房间里有「一起听」徽标占位，音量条收窄一点，别把队列按钮挤出胶囊
+                        modifier = Modifier.width(if (party.inRoom) 56.dp else 96.dp),
                         live = true,
                     )
                 }
