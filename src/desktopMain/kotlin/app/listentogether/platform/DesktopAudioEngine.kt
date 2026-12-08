@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.file.Files
@@ -37,6 +38,12 @@ class DesktopAudioEngine : AudioEngine {
     private companion object {
         /** 开播前预滚的时长：先往声卡缓冲里写这么多再 start（foobar 的 prerollMS 思路）。 */
         const val PREROLL_SECONDS = 0.2f
+
+        /** 边下边播时，攒到这么多字节就开播（320kbps 大约 3 秒的音频）。 */
+        const val START_BYTES = 192L * 1024L
+
+        /** 小于这个大小的文件不当成完整缓存，继续下载。 */
+        const val CACHE_MIN_BYTES = 32L * 1024L
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -67,21 +74,74 @@ class DesktopAudioEngine : AudioEngine {
         listener?.onBuffering(0f)
         loadJob = scope.launch {
             try {
-                val file = ensureDownloaded(url, cachePath, headers) { progress ->
-                    listener?.onBuffering(progress)
+                val target = File(cachePath)
+                target.parentFile?.mkdirs()
+
+                // 1) 已经有完整缓存：直接播，零等待
+                if (target.isFile && target.length() > CACHE_MIN_BYTES) {
+                    val duration = probeDuration(target)
+                    listener?.onBuffering(1f)
+                    if (!isActive) return@launch
+                    val player = PlaybackThread(target, startMs, autoPlay, duration)
+                    thread = player
+                    streamLine = null
+                    player.start()
+                    return@launch
                 }
+
+                // 2) 边下边播：先下到 .part，读到足够数据就开声，剩下的边放边下
+                val part = File("$cachePath.part")
+                runCatching { part.delete() }
+                part.parentFile?.mkdirs()
+                part.createNewFile()
+                val source = GrowingSource(part)
+                val downloader = launch {
+                    downloadInto(url, part, headers, source) { progress ->
+                        // 已经出声之后就不再报缓冲百分比，否则播放中界面会一直显示「缓冲中」
+                        if (!source.playbackStarted) listener?.onBuffering(progress)
+                    }
+                }
+
+                source.awaitBytes(START_BYTES, 15_000)
                 if (!isActive) return@launch
-                val duration = probeDuration(file)
-                listener?.onBuffering(1f)
-                if (!isActive) return@launch
-                val player = PlaybackThread(file, startMs, autoPlay, duration)
+                if (source.bytes() <= 0L) {
+                    val cause = source.error()
+                    throw MusicException(cause?.message ?: "音频缓冲超时，请检查网络")
+                }
+                // 平台偶尔返回网页/JSON 而不是音频：先看文件头，别让解码器去啃 HTML
+                val head = part.inputStream().use { stream ->
+                    val bytes = ByteArray(4)
+                    val n = stream.read(bytes)
+                    if (n <= 0) ByteArray(0) else bytes.copyOf(n)
+                }
+                if (head.isNotEmpty() && (head[0] == '<'.code.toByte() || head[0] == '{'.code.toByte())) {
+                    throw MusicException("平台返回了网页而不是音频，请重新登录后再试。")
+                }
+
+                // 时长先不探测：探测要读到文件尾，等于又回到「等下完」。进度按已播采样算，时长用元数据里的。
+                val player = PlaybackThread(part, startMs, autoPlay, 0L, source)
                 thread = player
                 streamLine = null
+                source.playbackStarted = true
                 player.start()
-            } catch (e: Exception) {
-                if (isActive) {
-                    listener?.onError(friendlyError(e))
+
+                downloader.join()
+                val failure = source.error()
+                if (failure != null) {
+                    Log.e("audio.stream 下载中断", failure)
+                } else if (part.length() > CACHE_MIN_BYTES) {
+                    // 3) 下完后落成正式缓存：先写 tmp 再原子替换，避免半截文件被下次当成完整缓存
+                    runCatching {
+                        val tmp = File("$cachePath.tmp")
+                        part.copyTo(tmp, overwrite = true)
+                        Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    }.onFailure { Log.e("audio.cache 写入失败", it) }
+                    runCatching { part.delete() }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isActive) listener?.onError(friendlyError(e))
             }
         }
     }
@@ -190,19 +250,17 @@ class DesktopAudioEngine : AudioEngine {
 
     // ------------------------------------------------------------ 下载缓存
 
-    private fun ensureDownloaded(
+    /**
+     * 把音频写进 [part]，边写边通知 [source]。
+     * 与旧实现「下完再返回」不同：播放线程同时从同一个文件读，所以缓冲一点就能出声。
+     */
+    private suspend fun downloadInto(
         url: String,
-        cachePath: String,
+        part: File,
         headers: Map<String, String>,
+        source: GrowingSource,
         onProgress: (Float) -> Unit,
-    ): File {
-        val target = File(cachePath)
-        target.parentFile?.mkdirs()
-        if (target.isFile && target.length() > 32 * 1024) return target
-
-        val part = File("$cachePath.${System.nanoTime()}.part")
-        if (part.isFile) part.delete()
-
+    ) {
         var current = url
         var hop = 0
         try {
@@ -244,15 +302,18 @@ class DesktopAudioEngine : AudioEngine {
                 val total = conn.contentLengthLong
                 var read = 0L
                 var lastUpdate = 0L
-                conn.inputStream.use { input ->
-                    part.outputStream().use { output ->
+                java.io.FileOutputStream(part, true).use { output ->
+                    conn.inputStream.use { input ->
                         val buffer = ByteArray(128 * 1024)
                         while (true) {
-                            if (!scope.isActive) break
+                            if (!kotlinx.coroutines.currentCoroutineContext().isActive) break
                             val n = input.read(buffer)
                             if (n < 0) break
                             output.write(buffer, 0, n)
+                            // 必须立刻刷：播放线程读的是同一个文件，不 flush 可能一直读到旧长度
+                            output.flush()
                             read += n
+                            source.appended(n.toLong())
                             val now = System.currentTimeMillis()
                             if (now - lastUpdate > 150) {
                                 lastUpdate = now
@@ -264,22 +325,103 @@ class DesktopAudioEngine : AudioEngine {
                 conn.disconnect()
                 break
             }
-            if (part.length() < 1024) throw MusicException("下载到的音频为空，请稍后重试。")
-            val head = part.inputStream().use { stream ->
-                val bytes = ByteArray(4)
-                val n = stream.read(bytes)
-                if (n <= 0) ByteArray(0) else bytes.copyOf(n)
-            }
-            if (head.isNotEmpty() && (head[0] == '<'.code.toByte() || head[0] == '{'.code.toByte())) {
-                throw MusicException("平台返回了网页而不是音频，请重新登录后再试。")
-            }
-            Files.move(part.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            onProgress(1f)
-            return target
-        } catch (e: Exception) {
-            runCatching { part.delete() }
-            Log.e("audio.download 失败 url=$url hops=$hop", e)
+            source.finish()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // 被新播放请求顶掉：当成正常结束，让读端自己收尾
+            source.finish()
             throw e
+        } catch (e: Exception) {
+            Log.e("audio.download 失败 url=$url hops=$hop", e)
+            source.fail(e)
+        }
+    }
+
+    /**
+     * 边下边播的数据源：下载线程往里追加，播放线程读到文件尾就等一会儿再读，
+     * 只有下载结束（或出错）才真正返回 EOF。
+     */
+    private class GrowingSource(val file: File) {
+        private val lock = Object()
+        private var written = 0L
+
+        @Volatile
+        private var finished = false
+
+        @Volatile
+        private var failure: Throwable? = null
+
+        /** 播放线程真正出声之后置 true：之后不再上报下载百分比。 */
+        @Volatile
+        var playbackStarted = false
+
+        fun bytes(): Long = synchronized(lock) { written }
+
+        fun error(): Throwable? = failure
+
+        fun appended(n: Long) {
+            synchronized(lock) {
+                written += n
+                lock.notifyAll()
+            }
+        }
+
+        fun finish() {
+            synchronized(lock) {
+                finished = true
+                lock.notifyAll()
+            }
+        }
+
+        fun fail(t: Throwable) {
+            synchronized(lock) {
+                failure = t
+                finished = true
+                lock.notifyAll()
+            }
+        }
+
+        /** 等到至少有 [minBytes]，或者下载结束/超时。 */
+        fun awaitBytes(minBytes: Long, timeoutMs: Long): Boolean {
+            val deadline = System.currentTimeMillis() + timeoutMs
+            synchronized(lock) {
+                while (written < minBytes && !finished) {
+                    val left = deadline - System.currentTimeMillis()
+                    if (left <= 0) break
+                    lock.wait(minOf(left, 200L))
+                }
+                return written >= minBytes || finished
+            }
+        }
+
+        fun openStream(): InputStream {
+            val input = FileInputStream(file)
+            return object : InputStream() {
+                override fun read(): Int {
+                    val one = ByteArray(1)
+                    val n = read(one, 0, 1)
+                    return if (n <= 0) -1 else one[0].toInt() and 0xFF
+                }
+
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    if (len == 0) return 0
+                    while (true) {
+                        val n = input.read(b, off, len)
+                        if (n > 0) return n
+                        failure?.let { throw java.io.IOException(it.message ?: "音频下载失败", it) }
+                        if (finished) return -1
+                        try {
+                            synchronized(lock) { if (!finished) lock.wait(100L) }
+                        } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            return -1
+                        }
+                    }
+                }
+
+                override fun close() {
+                    runCatching { input.close() }
+                }
+            }
         }
     }
 
@@ -332,6 +474,8 @@ class DesktopAudioEngine : AudioEngine {
         private val initialStartMs: Long,
         initialAutoPlay: Boolean,
         private val durationMs: Long,
+        /** 非空 = 边下边播：读的是还在增长的文件，读到底要等下载线程继续写。 */
+        private val source: GrowingSource? = null,
     ) : Thread("ListenTogether-Audio") {
 
         private val autoPlayInitially: Boolean = initialAutoPlay
@@ -404,8 +548,13 @@ class DesktopAudioEngine : AudioEngine {
 
         /** @return true 表示正常播放到结尾 */
         private fun playFrom(startMs: Long, autoPlay: Boolean): Boolean {
-            if (isFlacFile(file)) return playFlacFrom(startMs, autoPlay)
-            val input = BufferedInputStream(FileInputStream(file), 128 * 1024)
+            // 边下边播时走「读到底就等」的流；完整缓存时还是普通文件流，跳转更快
+            val growing = source
+            if (isFlacFile(file)) {
+                return if (growing != null) playFlacStreaming(growing, startMs, autoPlay) else playFlacFrom(startMs, autoPlay)
+            }
+            val raw: InputStream = growing?.openStream() ?: FileInputStream(file)
+            val input = BufferedInputStream(raw, 128 * 1024)
             val bitstream = Bitstream(input)
             val decoder = Decoder()
             var baseMs = startMs
@@ -493,6 +642,100 @@ class DesktopAudioEngine : AudioEngine {
                 runCatching { line?.drain() }
                 closeLine()
                 runCatching { bitstream.close() }
+                runCatching { input.close() }
+            }
+        }
+
+        /**
+         * 边下边播的 FLAC：文件还在增长，不能随机访问，只能顺序解帧。
+         * 起始位置靠「解出来再丢掉前面的采样」实现，和 MP3 跳帧是同一个思路。
+         */
+        private fun playFlacStreaming(source: GrowingSource, startMs: Long, autoPlay: Boolean): Boolean {
+            val input = BufferedInputStream(source.openStream(), 128 * 1024)
+            val decoder = org.jflac.FLACDecoder(input)
+            val info = decoder.readStreamInfo()
+            val sampleRate = info.sampleRate.takeIf { it > 0 } ?: 44100
+            val channels = info.channels.coerceAtLeast(1)
+            val bytesPerSample = ((info.bitsPerSample + 7) / 8).coerceAtLeast(2)
+            val frameSize = bytesPerSample * channels
+            var skipFrames = startMs * sampleRate / 1000
+            val baseMs = startMs
+            var framesWritten = 0L
+            var lineOpened = false
+            var lastReport = 0L
+
+            decoder.addPCMProcessor(object : org.jflac.PCMProcessor {
+                override fun processStreamInfo(info: org.jflac.metadata.StreamInfo) = Unit
+
+                override fun processPCM(pcm: org.jflac.util.ByteData) {
+                    if (stopRequested) throw FlacStop()
+                    if (seekTarget != null) throw FlacSeek()
+                    if (paused) {
+                        line?.stop()
+                        playing = false
+                        while (paused && !stopRequested && seekTarget == null) Thread.sleep(25)
+                        if (stopRequested) throw FlacStop()
+                        if (seekTarget != null) throw FlacSeek()
+                        line?.start()
+                        playing = true
+                    }
+                    var offset = 0
+                    val len = pcm.len
+                    if (skipFrames > 0L) {
+                        val frames = (len / frameSize).toLong()
+                        val drop = minOf(skipFrames, frames).toInt()
+                        skipFrames -= drop
+                        offset = drop * frameSize
+                    }
+                    if (offset >= len) return
+                    if (!lineOpened) {
+                        val outFormat = AudioFormat(sampleRate.toFloat(), 16, channels, true, false)
+                        val newLine = try {
+                            openLine(outFormat).also { it.open(outFormat, 128 * 1024) }
+                        } catch (e: Exception) {
+                            listener?.onError("无法打开音频输出：${e.message}")
+                            throw FlacStop()
+                        }
+                        line = newLine
+                        streamLine = newLine
+                        applyVolume(volume)
+                        armPreroll(sampleRate, channels)
+                        if (autoPlay && !paused && prerollBytes <= 0) {
+                            newLine.start()
+                            playing = true
+                            lineStarted = true
+                        }
+                        lineOpened = true
+                        openProcessors(sampleRate, channels)
+                        if (!started) {
+                            started = true
+                            listener?.onStarted()
+                        }
+                    }
+                    val samples = toShorts16(pcm.data, offset, len - offset, bytesPerSample)
+                    if (line == null) return
+                    afterWrite(writePcm(samples), autoPlay)
+                    framesWritten += samples.size / channels
+                    positionMs = baseMs + framesWritten * 1000L / sampleRate
+                    val now = System.currentTimeMillis()
+                    if (now - lastReport > 200L) {
+                        lastReport = now
+                        listener?.onProgress(positionMs, durationMs)
+                    }
+                }
+            })
+
+            return try {
+                decoder.decodeFrames()
+                startLineForced()
+                true
+            } catch (_: FlacSeek) {
+                false
+            } catch (_: FlacStop) {
+                true
+            } finally {
+                runCatching { line?.drain() }
+                closeLine()
                 runCatching { input.close() }
             }
         }
