@@ -40,7 +40,7 @@ import java.util.concurrent.ConcurrentHashMap
  * 桌面端“一起听”：房主开一个 TCP 端口，成员输入地址 + 房间口令加入。
  * 同步的是“歌曲元数据 + 播放位置”，每个成员用自己的账号取流，所以不共享 Cookie / 音频。
  */
-class DesktopPartyService : PartyService {
+class TcpPartyService : PartyService {
 
     private val json = Json {
         ignoreUnknownKeys = true

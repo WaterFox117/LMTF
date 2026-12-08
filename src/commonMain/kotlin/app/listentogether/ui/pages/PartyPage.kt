@@ -8,6 +8,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -64,6 +66,7 @@ import app.listentogether.core.party.PartyMode
 import app.listentogether.core.party.PartyUiState
 import app.listentogether.ui.LocalApp
 import app.listentogether.ui.components.CoverArt
+import app.listentogether.ui.LocalIsCompact
 import app.listentogether.ui.components.GhostPill
 import app.listentogether.ui.components.GlassSurface
 import app.listentogether.ui.components.PrimaryPill
@@ -81,6 +84,7 @@ fun PartyPage() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Lobby(app: AppState, party: PartyUiState) {
     var nickname by remember { mutableStateOf(app.config.nickname) }
@@ -89,12 +93,13 @@ private fun Lobby(app: AppState, party: PartyUiState) {
     var joinAddress by remember { mutableStateOf("") }
     var joinCode by remember { mutableStateOf("") }
     val cloud = app.activePartyMode == PartyMode.FIREBASE
+    val compact = LocalIsCompact.current
 
     Column(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 30.dp, vertical = 24.dp),
+            .padding(horizontal = if (compact) 20.dp else 30.dp, vertical = 24.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -146,7 +151,12 @@ private fun Lobby(app: AppState, party: PartyUiState) {
             Spacer(Modifier.height(14.dp))
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp), modifier = Modifier.fillMaxWidth()) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            maxItemsInEachRow = if (compact) 1 else 2,
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             GlassSurface(Modifier.weight(1f), shape = RoundedCornerShape(24.dp)) {
                 Column(Modifier.padding(22.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -316,7 +326,7 @@ private fun Room(app: AppState, party: PartyUiState) {
     val cloud = party.mode == PartyMode.FIREBASE || app.activePartyMode == PartyMode.FIREBASE
 
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 20.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = if (LocalIsCompact.current) 20.dp else 30.dp, vertical = 20.dp)) {
         GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
             Column(Modifier.padding(22.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

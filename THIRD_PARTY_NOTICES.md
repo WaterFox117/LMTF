@@ -11,6 +11,8 @@
 | ZXing core | 3.5.3 | Apache-2.0 | 二维码生成 |
 | SLF4J | 2.0.17 | MIT | 日志门面 |
 | Skiko | 0.9.4.2 | Apache-2.0 | Compose 图形运行时 |
+| Media3 ExoPlayer | 1.5.1 | Apache-2.0 | Android 音频播放 |
+| AndroidX Activity / Core | 1.9.3 / 1.15.0 | Apache-2.0 | Android 生命周期与 Compose 入口 |
 
 ## 字体
 

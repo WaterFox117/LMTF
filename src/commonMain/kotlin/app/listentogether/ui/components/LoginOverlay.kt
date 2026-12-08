@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -62,23 +63,34 @@ fun LoginOverlay() {
     var cookie by remember { mutableStateOf("") }
     var neteaseCookie by remember { mutableStateOf("") }
 
-    Box(
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .background(Color(0xB8000000))
             .clickable { app.closeLogin() },
         contentAlignment = Alignment.Center,
     ) {
+        // 手机竖屏放不下 540dp：按屏宽收窄，桌面仍保持原来的 540。
+        val panelWidth = minOf(maxWidth * 0.92f, 540.dp)
+        val light = AppColors.isLight
         Column(
             Modifier
-                .width(540.dp)
+                .width(panelWidth)
                 .clip(RoundedCornerShape(26.dp))
                 .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xFF211A2E), Color(0xFF100C18)),
-                    ),
+                    if (light) {
+                        Brush.verticalGradient(listOf(AppColors.surface, AppColors.surfaceHigh))
+                    } else {
+                        Brush.verticalGradient(
+                            listOf(Color(0xFF211A2E), Color(0xFF100C18)),
+                        )
+                    },
                 )
-                .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(26.dp))
+                .border(
+                    1.dp,
+                    if (light) AppColors.panelBorder else Color.White.copy(alpha = 0.1f),
+                    RoundedCornerShape(26.dp),
+                )
                 .pointerInput(Unit) { detectTapGestures { } }
                 .padding(26.dp),
         ) {

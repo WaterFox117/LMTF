@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.listentogether.core.MusicSource
 import app.listentogether.ui.LocalApp
+import app.listentogether.ui.LocalIsCompact
 import app.listentogether.ui.components.EmptyState
 import app.listentogether.ui.components.ErrorState
 import app.listentogether.ui.components.LoadingState
@@ -53,23 +54,17 @@ fun SearchPage() {
     val app = LocalApp.current
     val search = app.search
     val player by app.player.state.collectAsState()
+    val compact = LocalIsCompact.current
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 24.dp),
+        Modifier.fillMaxSize().padding(horizontal = if (compact) 20.dp else 30.dp, vertical = 24.dp),
     ) {
         Text("搜索", style = MaterialTheme.typography.headlineLarge, color = AppColors.text)
         Spacer(Modifier.height(5.dp))
         Text("两个平台一起搜，找到就直接播放", color = AppColors.textDim, fontSize = 13.sp)
         Spacer(Modifier.height(20.dp))
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SearchField(
-                value = search.query,
-                placeholder = "搜索歌曲、歌手、专辑…",
-                onValueChange = { app.updateSearchQuery(it) },
-                onClear = { app.updateSearchQuery("") },
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(14.dp))
+        // 手机竖屏：搜索框占满整行，音源切换放到下一行右侧；桌面保持同一行。
+        val sourceSwitch: @Composable () -> Unit = {
             Row(
                 Modifier
                     .clip(RoundedCornerShape(50))
@@ -85,6 +80,31 @@ fun SearchPage() {
                 SourceSegment("QQ 音乐", search.source == MusicSource.QQ) {
                     app.switchSearchSource(MusicSource.QQ)
                 }
+            }
+        }
+        if (compact) {
+            Column {
+                SearchField(
+                    value = search.query,
+                    placeholder = "搜索歌曲、歌手、专辑…",
+                    onValueChange = { app.updateSearchQuery(it) },
+                    onClear = { app.updateSearchQuery("") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { sourceSwitch() }
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SearchField(
+                    value = search.query,
+                    placeholder = "搜索歌曲、歌手、专辑…",
+                    onValueChange = { app.updateSearchQuery(it) },
+                    onClear = { app.updateSearchQuery("") },
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(14.dp))
+                sourceSwitch()
             }
         }
 

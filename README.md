@@ -250,19 +250,27 @@ src/
 Android 版在 **`android` 分支**上开发，`main` 只保证桌面版干净、可构建、可发布。两个分支共享
 `commonMain`（业务模型、接口、播放控制、房间协议、全部 Compose UI），差异只在各自的平台层。
 
-移植时需要在分支上做：
+当前状态（2026-12-08）：已能在手机上运行——底部悬浮坞 + 迷你播放器 + 全屏舞台，Media3 ExoPlayer
+播放，封面用系统解码，局域网 TCP 房间和 Firebase 云房间都能用。
 
-1. 在 `build.gradle.kts` 增加 `androidTarget()` 和 Android Gradle Plugin。
-2. 在 `androidMain` 实现这些 `expect` / 接口：
-   - `AudioEngine`：用 Media3 ExoPlayer 替换 JLayer + Java Sound；
-   - `Storage`：`Context.filesDir`；
-   - `ImageLoader`：Coil；
-   - `QrRenderer`：ZXing Android Embedded；
-   - `Platform`：`nowEpochMs`、`openUrl`、局域网地址；
-   - `PartyService`：复用现有 JSON 协议，把 `ServerSocket` / `Socket` 换成 `OkHttp` / Ktor 的 TCP 或 WebSocket。
-3. 新建 `androidMain` 的 Activity，用 `setContent { App(...) }` 复用界面；桌面专用的 `App.kt` / `Main.kt` 不参与 Android 编译。
+```bash
+# 需要 Android SDK（local.properties 指向 sdk.dir）
+./gradlew :assembleDebug
+# 产物：build/outputs/apk/debug/listentogether-debug.apk
+adb install -r build/outputs/apk/debug/listentogether-debug.apk
+```
 
-限制：`DesktopAudioEngine`、`DesktopStorage` 等都在 `desktopMain`，不会污染 Android；`commonMain` 没有引用 `java.*`。
+结构：
+
+- `jvmSharedMain`：桌面 / Android 共用的一份实现——TCP 房间（`TcpPartyService`）、ZXing 二维码、
+  网易云 EAPI/weapi 加密、Ktor CIO 客户端、局域网 / 公网 IP。
+- `androidMain`：`AndroidStorage`（`filesDir` / `cacheDir`）、`AndroidAudioEngine`（Media3）、
+  `AndroidImageLoader`（BitmapFactory）、`MainActivity` / `LmtfApplication`、`MobileApp` 手机外壳。
+- `commonMain/ui/mobile`：手机端外壳与全屏舞台；`LocalIsCompact` 控制页面在窄屏下的列数、
+  间距和堆叠方式，桌面窗口不受影响。
+
+限制：音频目前是流式播放（没有落地缓存），也还没有前台服务 / 媒体通知；平板与横屏尚未单独排版。
+
 
 ## 开发与验证
 

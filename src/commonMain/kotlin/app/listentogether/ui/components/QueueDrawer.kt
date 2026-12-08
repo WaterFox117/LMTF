@@ -50,7 +50,7 @@ import app.listentogether.ui.LocalApp
 import app.listentogether.ui.theme.AppColors
 
 @Composable
-fun QueueDrawer() {
+fun QueueDrawer(width: androidx.compose.ui.unit.Dp = 390.dp) {
     val app = LocalApp.current
     val state by app.player.state.collectAsState()
     // 浅色主题下队列面板是 L4 浮层：不透明 surface + 1dp 描边，不能沿用深色玻璃，
@@ -90,7 +90,7 @@ fun QueueDrawer() {
         ) {
             Box(
                 Modifier
-                    .width(390.dp)
+                    .width(width)
                     .fillMaxHeight()
                     // 面板空白处也要吃掉点击，否则会穿透到后面的遮罩上把抽屉关掉。
                     .pointerInput(Unit) { detectTapGestures { } }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -60,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import app.listentogether.core.BuildInfo
 import app.listentogether.core.ToastKind
 import app.listentogether.ui.LocalApp
+import app.listentogether.ui.LocalIsCompact
 import app.listentogether.ui.components.CoverArt
 import app.listentogether.ui.components.GhostPill
 import app.listentogether.ui.components.GlassSurface
@@ -156,13 +158,17 @@ fun SettingsPage() {
 
     val sections = listOf("账号", "播放", "外观", "一起听", "关于")
     var section by remember { mutableStateOf(app.config.settingsSection.coerceIn(0, sections.lastIndex)) }
+    val compact = LocalIsCompact.current
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 24.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = if (compact) 20.dp else 30.dp, vertical = 24.dp)) {
         Text("设置", style = MaterialTheme.typography.headlineLarge, color = AppColors.text)
         Text("账号、播放与一起听", color = AppColors.textDim, fontSize = 13.sp)
         Spacer(Modifier.height(14.dp))
         // 分组导航：一页里塞太多卡片很难找，按用途分四类
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             sections.forEachIndexed { index, title ->
                 SettingsTab(
                     title = title,

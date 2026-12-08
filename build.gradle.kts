@@ -6,6 +6,7 @@ plugins {
     kotlin("plugin.serialization") version "2.1.21"
     id("org.jetbrains.kotlin.plugin.compose") version "2.1.21"
     id("org.jetbrains.compose") version "1.8.2"
+    id("com.android.application") version "8.7.3"
 }
 
 group = "app.listentogether"
@@ -15,6 +16,12 @@ kotlin {
     jvm("desktop") {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_21)
+        }
+    }
+
+    androidTarget {
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
         }
     }
 
@@ -37,11 +44,21 @@ kotlin {
                 implementation("com.google.zxing:core:3.5.3")
             }
         }
+
+        // 桌面与 Android 都是 JVM：TCP 房间、二维码、网易云加密、HTTP 工厂这些
+        // 「和 UI / 系统无关」的实现放这里，两个平台共用一份，不再各写一遍。
+        val jvmSharedMain by creating {
+            dependsOn(commonMain)
+            dependencies {
+                implementation("io.ktor:ktor-client-cio:3.1.3")
+            }
+        }
+
         val desktopMain by getting {
+            dependsOn(jvmSharedMain)
             dependencies {
                 implementation(compose.desktop.currentOs)
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
-                implementation("io.ktor:ktor-client-cio:3.1.3")
                 implementation("javazoom:jlayer:1.0.1")
                 // FLAC 解码：提供 Java Sound SPI，AudioSystem 能直接读 .flac
                 implementation("org.jflac:jflac-codec:1.5.2")
@@ -50,6 +67,54 @@ kotlin {
                 implementation("net.java.dev.jna:jna-platform:5.14.0")
             }
         }
+
+        val androidMain by getting {
+            dependsOn(jvmSharedMain)
+            dependencies {
+                implementation("androidx.activity:activity-compose:1.9.3")
+                implementation("androidx.core:core-ktx:1.15.0")
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+                implementation("androidx.media3:media3-exoplayer:1.5.1")
+                implementation("androidx.media3:media3-common:1.5.1")
+            }
+        }
+    }
+}
+
+android {
+    namespace = "app.listentogether"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "app.listentogether"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.5.8"
+    }
+
+    sourceSets["main"].manifest.srcFile("src/androidMain/AndroidManifest.xml")
+    sourceSets["main"].res.srcDirs("src/androidMain/res")
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+        }
+    }
+
+    packaging {
+        resources.excludes += setOf(
+            "META-INF/AL2.0",
+            "META-INF/LGPL2.1",
+            "META-INF/LICENSE.md",
+            "META-INF/LICENSE-notice.md",
+            "META-INF/INDEX.LIST",
+        )
     }
 }
 

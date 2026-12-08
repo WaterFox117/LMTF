@@ -55,6 +55,7 @@ import app.listentogether.core.MusicSource
 import app.listentogether.core.Page
 import app.listentogether.core.Playlist
 import app.listentogether.ui.LocalApp
+import app.listentogether.ui.LocalIsCompact
 import app.listentogether.ui.LocalImageLoader
 import app.listentogether.ui.components.CoverArt
 import app.listentogether.ui.components.EmptyState
@@ -72,12 +73,21 @@ fun HomePage() {
     val app = LocalApp.current
     val home = app.home
     BoxWithConstraints(Modifier.fillMaxSize()) {
-    val columns = if (maxWidth < 900.dp) 3 else 4
-    val showVinyl = maxWidth > 760.dp
+    // 手机竖屏 2 列（3 列会把封面压到 80dp 以下），桌面窗口保持原样。
+    val compact = LocalIsCompact.current
+    val columns = when {
+        compact || maxWidth < 600.dp -> 2
+        maxWidth < 900.dp -> 3
+        else -> 4
+    }
+    val showVinyl = !compact && maxWidth > 760.dp
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 30.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(26.dp),
+        contentPadding = PaddingValues(
+            horizontal = if (compact) 20.dp else 30.dp,
+            vertical = if (compact) 18.dp else 24.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 20.dp else 26.dp),
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {

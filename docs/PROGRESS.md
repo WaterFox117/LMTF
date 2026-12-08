@@ -231,3 +231,42 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
 5. **音频冒烟测试**（`gradlew audioSmoke [-PaudioUrl=<本地文件>]`）：本地起临时 HTTP 服务把文件喂给
    `DesktopAudioEngine`，校验 started / progress / pause-resume / seek，并统计插件 PCM 处理器的
    open/process/close。实测 FLAC（48kHz/24bit→16bit）与 MP3 两条路径都是 `result ok=true`。
+
+## 八、Android 版（`android` 分支，2026-12-08）
+
+目标：手机竖屏能真正用起来，和桌面共用 `commonMain`；平台差异只落在 `androidMain`。
+
+### 已完成
+
+- **构建**：AGP 8.7.3 + Kotlin 2.1.21，`compileSdk 35 / minSdk 26`，`assembleDebug` 产出约 21MB APK。
+- **共用层下沉**：新增 `jvmSharedMain`，桌面 / Android 共用一份实现——
+  `TcpPartyService`（原 `DesktopPartyService`，纯 `java.net` + JSON）、`ZxingQrRenderer`、
+  `JvmNeteaseCrypto`（EAPI / weapi）、`JvmHttpClient`（Ktor CIO）、`JvmPlatformSupport`
+  （网卡枚举 / 公网 IP / 时间）。各自的 `actual` 只做一行转发。
+- **androidMain**：`AndroidStorage`（`filesDir` / `cacheDir`，日志进 logcat + `app.log`）、
+  `AndroidAudioEngine`（Media3 ExoPlayer，带音频焦点、耳机拔出暂停、400ms 进度回调）、
+  `AndroidImageLoader`（`BitmapFactory` + 内存 LRU）、`MainActivity` / `LmtfApplication`
+  （`AppState` 挂在 Application 上，旋转不丢队列）。
+- **手机界面**：`ui/mobile/MobileApp` 是手机外壳——底部悬浮坞（曲库 / 搜索 / 一起听 / 设置）+
+  迷你播放器（封面、歌名、进度线、播放 / 下一首，点开进舞台）；`MobileStagePage` 是全屏舞台——
+  封面占满宽度、标题歌手居中、控制条在拇指区、歌词在下半屏、所有可点目标 ≥ 48dp。
+  `LocalIsCompact` 让共用页面自适应：首页 2 列、搜索音源切换换行、设置分组可横滑、
+  `TrackRow` 隐藏专辑 / 时长 / 音源徽章、一起听创建 / 加入卡改为竖排、登录浮层按屏宽收窄
+  （顺手修了浅色主题下登录浮层深底深字的问题）。
+
+### 请你在手机上验证
+
+```bash
+adb install -r build/outputs/apk/debug/listentogether-debug.apk
+```
+
+重点看：首页两列是否舒服、迷你播放器点开是否顺、播放 / 暂停 / 拖动进度、搜索并播放、
+网易云扫码登录、局域网建房（两台设备同一 Wi-Fi）、锁屏后是否还在放。
+
+### 已知缺口（下一步）
+
+1. 音频是流式播放，没有落地缓存；断网重播要重新拉流。可接 Media3 `SimpleCache`。
+2. 没有前台服务 / 媒体通知，切后台久了系统可能回收；下一步上 `MediaSessionService`。
+3. 平板 / 横屏还没单独排版（当前按手机竖屏设计）。
+4. 系统深色模式未联动，主题仍以 App 设置为准。
+5. 一起听「房间内」页面还没按窄屏重排（大厅已经竖排）。
