@@ -533,10 +533,15 @@ class PlaybackController(
                 _state.update { it.copy(current = null, playing = false, positionMs = 0L) }
                 return
             }
+            // 快照里的 positionMs 是房主「发出那一刻」的位置，网络和解析播放地址都要时间。
+            // 直接用会让慢的一方永远落后一截；这里按发出到现在的时间往前推，
+            // 但最多补 3 秒——两台机器时钟没对齐时，别把位置推到离谱的地方。
+            val elapsed = (Platform.nowEpochMs() - snapshot.atEpochMs).coerceIn(0L, 3000L)
+            val targetMs = snapshot.positionMs + elapsed
             val st = _state.value
             val targetQueue = snapshot.queue.ifEmpty { listOf(track) }
             if (st.current?.key != track.key) {
-                playInternal(track, targetQueue, snapshot.positionMs, snapshot.playing)
+                playInternal(track, targetQueue, targetMs, snapshot.playing)
                 return
             }
             if (st.queue.map { it.key } != targetQueue.map { it.key }) {
@@ -548,9 +553,9 @@ class PlaybackController(
                     audio.resume()
                     _state.update { it.copy(playing = true) }
                 }
-                if (abs(st.positionMs - snapshot.positionMs) > 1800L) {
-                    audio.seekTo(snapshot.positionMs)
-                    _state.update { it.copy(positionMs = snapshot.positionMs) }
+                if (abs(st.positionMs - targetMs) > 1800L) {
+                    audio.seekTo(targetMs)
+                    _state.update { it.copy(positionMs = targetMs) }
                 }
             } else {
                 if (st.playing) {
