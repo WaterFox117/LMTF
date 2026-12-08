@@ -1,0 +1,51 @@
+# AGENTS.md · 本项目的协作规则
+
+> 用户（Fox）在 2026-12-08 明确立下的规则。后续所有会话、所有分支都按这里执行；
+> 与旧文档冲突时以本文为准，产品/视觉细节以 [docs/DESIGN.md](docs/DESIGN.md) 为准。
+
+## 一、六条硬规则
+
+1. **不要请求审批**。会话策略是「从不询问用户」，需要权限的操作直接做，不要弹审批、
+   不要因为怕越权而停下来问。做完在回复里说清楚改了什么即可。
+2. **少测试，测试交给我**。不要主动跑单元测试、UI 测试、冒烟播放、真机安装这类耗时验证；
+   能编译通过就够了。需要人工确认的（外观、触摸手感、真机行为）写清「请你在手机上验证 X」，
+   由用户自己测。只有编译失败、必须拿到错误信息时才跑构建。
+3. **不重复造轮子**。优先用成熟开源方案：音频 Media3 ExoPlayer、图片 Coil、二维码 ZXing、
+   HTTP Ktor、序列化 kotlinx。项目里已有实现的（TCP 房间协议、Firebase REST、主题系统）
+   直接复用/下沉，不要为平台再写一份。新增依赖要记进 `THIRD_PARTY_NOTICES.md`。
+4. **外观改动先过设计**。任何会影响界面的功能，先按 [docs/DESIGN.md](docs/DESIGN.md) 的三条硬规则做
+   设计取舍（玻璃只给功能层、一屏一个焦点、一个强调色），再写代码。手机端不能照搬桌面尺寸：
+   按触摸目标 ≥ 48dp、系统安全区、单手可达、竖屏优先重新排布；宁可少一个装饰，不要多一层廉价玻璃。
+5. **改进不升版本号**。已有功能的效果/交互改进，直接顶掉当前版本号重新构建，不单独升小版本。
+   只有对外发布新能力（例如 Android 版首次发布）才升版本，并同步
+   `build.gradle.kts`、`core/BuildInfo.kt`、`README.md`、`docs/PROGRESS.md` 四处。
+6. **分支纪律**。`main` 只保证桌面版干净、可构建、可发布；Android 相关代码只在 `android` 分支。
+   两个分支共享 `commonMain`，差异只允许出现在各自平台层（`desktopMain` / `androidMain`）。
+
+## 二、工程约束（实现时必须遵守）
+
+- `commonMain` 不出现 `java.*`、`javax.*`、AWT/Swing、Skiko 桌面 API；平台差异用 `expect/actual`
+  或 `core/platform` 里的接口收敛。
+- 颜色、字号、圆角、间距只从 `ui/theme` 取，不硬编码；例外只有 DESIGN.md 列出的装饰性深色。
+- 新页面/新组件先在 `commonMain/ui` 里做成可复用组件，再由各平台壳层装配，不要把业务写进平台层。
+- 数据目录、缓存、日志都走 `Storage` 接口；Android 用 `Context.filesDir`，不要写到外部存储。
+- 提交信息沿用现有风格：`feat(scope): …` / `fix(scope): …` / `docs: …`，一次提交只做一件事。
+
+## 三、上下文入口
+
+- 现状、为什么、下一步：[docs/PROGRESS.md](docs/PROGRESS.md)
+- 分层与协议：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- 视觉规范：[docs/DESIGN.md](docs/DESIGN.md)
+- 插件接口：[docs/PLUGINS.md](docs/PLUGINS.md)
+
+## 四、构建备忘（Windows 本机）
+
+```powershell
+# 桌面：Gradle 在本机 tools/，依赖缓存在工程内 .gradle-home
+.\gradlew.bat --offline -g .gradle-home compileKotlinDesktop
+
+# Android：需要 ANDROID_HOME / local.properties 指向 SDK
+.\gradlew.bat -g .gradle-home :assembleDebug
+```
+
+不要用 `java -jar` 验证桌面 UI（DPI 问题，见 PROGRESS.md 第六节）。
