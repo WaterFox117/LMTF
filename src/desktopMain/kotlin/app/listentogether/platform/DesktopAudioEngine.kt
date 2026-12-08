@@ -123,7 +123,7 @@ class DesktopAudioEngine : AudioEngine {
                     if (n <= 0) ByteArray(0) else bytes.copyOf(n)
                 }
                 if (head.isNotEmpty() && (head[0] == '<'.code.toByte() || head[0] == '{'.code.toByte())) {
-                    throw MusicException("平台返回了网页而不是音频，请重新登录后再试。")
+                    throw MusicException("该歌曲暂无版权，暂时无法播放。")
                 }
 
                 // 时长先不探测：探测要读到文件尾，等于又回到「等下完」。进度按已播采样算，时长用元数据里的。
@@ -315,7 +315,7 @@ class DesktopAudioEngine : AudioEngine {
                 val type = conn.contentType.orEmpty().lowercase()
                 if (type.contains("text/") || type.contains("json") || type.contains("html")) {
                     conn.disconnect()
-                    throw MusicException("平台返回了网页而不是音频，请重新登录后再试。")
+                    throw MusicException("该歌曲暂无版权，暂时无法播放。")
                 }
                 val total = conn.contentLengthLong
                 Log.i("audio.download host=${runCatching { URL(current).host }.getOrDefault("?")} status=$code type=$type len=$total")

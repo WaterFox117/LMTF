@@ -575,10 +575,13 @@ class PlaybackController(
         onNotice(message)
     }
 
-    /** 这些错误多半是「地址不可用 / 平台返回网页」，换地址或降档有机会成功。 */
+    /**
+     * 这些错误多半是「地址失效 / 下载被中断」，换地址或降档有机会成功。
+     * 版权类的提示不在这里：那种歌换哪个档位都一样，逐级重试只是浪费时间。
+     */
     private fun looksLikeContentFailure(message: String): Boolean =
-        message.contains("网页") || message.contains("HTTP 4") || message.contains("HTTP 5") ||
-            message.contains("下载失败") || message.contains("无法获取音频") || message.contains("空")
+        message.contains("HTTP 4") || message.contains("HTTP 5") ||
+            message.contains("下载失败") || message.contains("无法获取音频") || message.contains("网络连接失败")
 
     private fun nextLowerQuality(current: String): String? {
         val order = listOf("lossless", "exhigh", "higher", "standard")

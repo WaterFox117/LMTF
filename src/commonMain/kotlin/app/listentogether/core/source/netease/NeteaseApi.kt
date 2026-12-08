@@ -232,7 +232,7 @@ class NeteaseApi(private val http: Http) {
         val playable = outerType.contains("audio") || outerType.contains("octet-stream") || outerType.contains("mpeg")
         Log.i("netease.resolve 降级外链 id=${track.id} lastCode=$lastCode type=$outerType playable=$playable")
         if (playable) return ResolvedUrl(outer, trial = true)
-        throw MusicException("这首歌没有可播放的音源：账号可能没有会员权益，或歌曲已下架 / 无版权。")
+        throw MusicException("该歌曲暂无版权，暂时无法播放。")
     }
 
     /** 探测当前歌曲实际能拿到的档位（MP3 按 kbps、FLAC 按采样率），供音质切换菜单使用。 */
