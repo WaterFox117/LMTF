@@ -20,6 +20,7 @@ import app.listentogether.core.source.netease.ResolvedUrl
 import app.listentogether.core.source.qq.QqApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -63,6 +64,10 @@ class PlaybackController(
     private var defaultQuality: String = initialQuality.lowercase()
     private val urlCache = LinkedHashMap<String, Pair<String, Long>>()
 
+    /** 一起听：房主快照里的目标位置，以及收到它的本地时间。出声后按这个补掉加载耗时。 */
+    private var remoteStartAnchorMs: Long? = null
+    private var remoteStartAtEpochMs: Long = 0L
+
     /** 设置页里的默认音质：之后每一首都按它取流。 */
     fun setQuality(value: String) {
         val next = value.lowercase()
@@ -89,6 +94,14 @@ class PlaybackController(
     init {
         audio.setListener(this)
         audio.setVolume(initialVolume.coerceIn(0f, 1f))
+        // 房主每 4 秒补发一次状态：客人中途卡顿/落后时能靠这份快照自己追回来，
+        // 不然只有「换歌/暂停/跳转」才发，落后了永远没人纠正。
+        scope.launch {
+            while (true) {
+                delay(4000)
+                if (_state.value.playing) publish()
+            }
+        }
     }
 
     fun attachParty(partyService: PartyService) {
@@ -234,6 +247,8 @@ class PlaybackController(
         autoPlay: Boolean,
         keepQuality: Boolean = false,
     ) {
+        // 本地主动换歌：把上一次一起听留下的对齐锚点丢掉，免得补到这次播放上
+        if (!applyingRemote) remoteStartAnchorMs = null
         if (!keepQuality) quality = defaultQuality
         TrackMetaCache.remember(track)
         val q = if (queue.isEmpty()) listOf(track) else queue
@@ -491,6 +506,19 @@ class PlaybackController(
         if (pendingPause) {
             audio.pause()
             pendingPause = false
+        } else {
+            // 一起听：快照给的是「收到那一刻」的位置，解析播放地址 + 缓冲又花掉一段时间。
+            // 出声后把这段时间补上，否则客人永远领先不了、一直慢半拍。
+            val anchor = remoteStartAnchorMs
+            remoteStartAnchorMs = null
+            if (anchor != null) {
+                val lag = (Platform.nowEpochMs() - remoteStartAtEpochMs).coerceIn(0L, 8000L)
+                if (lag > 500L) {
+                    val target = anchor + lag
+                    audio.seekTo(target)
+                    _state.update { it.copy(positionMs = target) }
+                }
+            }
         }
         publish()
     }
@@ -533,15 +561,16 @@ class PlaybackController(
                 _state.update { it.copy(current = null, playing = false, positionMs = 0L) }
                 return
             }
-            // 快照里的 positionMs 是房主「发出那一刻」的位置，网络和解析播放地址都要时间。
-            // 直接用会让慢的一方永远落后一截；这里按发出到现在的时间往前推，
-            // 但最多补 3 秒——两台机器时钟没对齐时，别把位置推到离谱的地方。
-            val elapsed = (Platform.nowEpochMs() - snapshot.atEpochMs).coerceIn(0L, 3000L)
-            val targetMs = snapshot.positionMs + elapsed
             val st = _state.value
             val targetQueue = snapshot.queue.ifEmpty { listOf(track) }
             if (st.current?.key != track.key) {
-                playInternal(track, targetQueue, targetMs, snapshot.playing)
+                // 位置已经是「收到这一刻」的位置（两个后端都在 applyCloudState / normalize 里做了时间补偿），
+                // 这里只需要记住它，等真正出声后再补上解析 + 缓冲花掉的时间。
+                playInternal(track, targetQueue, snapshot.positionMs, snapshot.playing)
+                if (snapshot.playing) {
+                    remoteStartAnchorMs = snapshot.positionMs
+                    remoteStartAtEpochMs = Platform.nowEpochMs()
+                }
                 return
             }
             if (st.queue.map { it.key } != targetQueue.map { it.key }) {
@@ -553,9 +582,9 @@ class PlaybackController(
                     audio.resume()
                     _state.update { it.copy(playing = true) }
                 }
-                if (abs(st.positionMs - targetMs) > 1800L) {
-                    audio.seekTo(targetMs)
-                    _state.update { it.copy(positionMs = targetMs) }
+                if (abs(st.positionMs - snapshot.positionMs) > 1800L) {
+                    audio.seekTo(snapshot.positionMs)
+                    _state.update { it.copy(positionMs = snapshot.positionMs) }
                 }
             } else {
                 if (st.playing) {
