@@ -27,7 +27,7 @@ fun main(args: Array<String>) {
     runBlocking {
         val options = runCatching { api.probeQualities(track) }.getOrNull().orEmpty()
         println("qualities=" + options.joinToString(",") { "${it.key}:${it.br}" })
-        for (quality in listOf("exhigh", "higher", "standard")) {
+        for (quality in listOf("lossless", "exhigh", "higher", "standard")) {
             try {
                 val resolved = api.resolve(track, quality)
                 println("quality=$quality trial=${resolved.trial} URL=${resolved.url}")

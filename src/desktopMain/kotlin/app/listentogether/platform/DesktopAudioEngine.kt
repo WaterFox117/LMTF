@@ -272,6 +272,11 @@ class DesktopAudioEngine : AudioEngine {
     ) {
         var current = url
         var hop = 0
+        // 网易云给的 CDN 地址经常是明文 http://m701.music.126.net/...：
+        // 明文下载会被某些网络/安全软件塞进 HTML 提示页，能走 https 就走 https。
+        if (current.startsWith("http://") && current.contains(".music.126.net")) {
+            current = "https://" + current.removePrefix("http://")
+        }
         try {
             while (true) {
                 val conn = (URL(current).openConnection() as HttpURLConnection).apply {
@@ -282,6 +287,10 @@ class DesktopAudioEngine : AudioEngine {
                     readTimeout = 45_000
                     requestMethod = "GET"
                     setRequestProperty("User-Agent", MUSIC_USER_AGENT)
+                    // HttpURLConnection 默认的 Accept 是 text/html, image/gif...，
+                    // 个别 CDN 边缘会照着它回一个 HTML 页面（表现就是「平台返回了网页」），必须固定成 */*
+                    setRequestProperty("Accept", "*/*")
+                    setRequestProperty("Accept-Encoding", "identity")
                     headersFor(current, headers).forEach { (k, v) -> setRequestProperty(k, v) }
                 }
                 val code = conn.responseCode
@@ -309,6 +318,7 @@ class DesktopAudioEngine : AudioEngine {
                     throw MusicException("平台返回了网页而不是音频，请重新登录后再试。")
                 }
                 val total = conn.contentLengthLong
+                Log.i("audio.download host=${runCatching { URL(current).host }.getOrDefault("?")} status=$code type=$type len=$total")
                 var read = 0L
                 var lastUpdate = 0L
                 java.io.FileOutputStream(part, true).use { output ->
