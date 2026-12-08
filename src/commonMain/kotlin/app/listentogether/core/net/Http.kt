@@ -58,6 +58,25 @@ class Http(private val client: HttpClient) {
         execute(url, HttpMethod.Get, null, null, headers)
 
     /**
+     * 只读响应头、不下载正文：用来判断一个地址到底是不是音频。
+     * 网易云的 `song/media/outer/url` 在歌曲没有版权时会 302 到 `music.163.com/404` 的 HTML 页面，
+     * 光看「有没有地址」判断不出来，只能真的请求一下看 Content-Type。
+     */
+    suspend fun probeContentType(url: String, headers: Map<String, String> = emptyMap()): String? = runCatching {
+        var type: String? = null
+        client.prepareGet(url) {
+            header(HttpHeaders.UserAgent, MUSIC_USER_AGENT)
+            header(HttpHeaders.Range, "bytes=0-1")
+            headers.forEach { (k, v) -> header(k, v) }
+        }.execute { response ->
+            if (response.status.value in 200..299) {
+                type = response.headers[HttpHeaders.ContentType]
+            }
+        }
+        type
+    }.getOrNull()
+
+    /**
      * 订阅 Server-Sent Events（Firebase Realtime Database 的 REST 流式接口）。
      * 服务端每有变化就推一条 `event: put` + `data: {...}`；连接断开时正常返回。
      * 如果对方返回的不是 text/event-stream（例如中转把它当普通 JSON 缓存），会抛异常，调用方回退轮询。
