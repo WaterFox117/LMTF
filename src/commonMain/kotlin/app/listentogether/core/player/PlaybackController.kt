@@ -68,6 +68,9 @@ class PlaybackController(
     private var remoteStartAnchorMs: Long? = null
     private var remoteStartAtEpochMs: Long = 0L
 
+    /** 音质自动降级重试的次数：0 = 首次，1 = 换地址重试，2+ = 降档。 */
+    private var retryDepth = 0
+
     /** 设置页里的默认音质：之后每一首都按它取流。 */
     fun setQuality(value: String) {
         val next = value.lowercase()
@@ -246,9 +249,12 @@ class PlaybackController(
         startMs: Long,
         autoPlay: Boolean,
         keepQuality: Boolean = false,
+        /** 音质自动降级重试；为重试时不要清空重试计数。 */
+        isRetry: Boolean = false,
     ) {
         // 本地主动换歌：把上一次一起听留下的对齐锚点丢掉，免得补到这次播放上
         if (!applyingRemote) remoteStartAnchorMs = null
+        if (!isRetry) retryDepth = 0
         if (!keepQuality) quality = defaultQuality
         TrackMetaCache.remember(track)
         val q = if (queue.isEmpty()) listOf(track) else queue
@@ -502,6 +508,7 @@ class PlaybackController(
     // ------------------------------------------------------------ 音频回调
 
     override fun onStarted() {
+        retryDepth = 0
         _state.update { it.copy(playing = !pendingPause, buffering = false, bufferProgress = 1f, error = null) }
         if (pendingPause) {
             audio.pause()
@@ -541,8 +548,51 @@ class PlaybackController(
     }
 
     override fun onError(message: String) {
+        val st = _state.value
+        val track = st.current
+        // 部分歌曲平台返回的是网页 / 403：先换一次新地址，再逐档降音质重试，
+        // 别把「无损拿不到」直接变成「这首歌不能放」。
+        if (track != null && retryDepth < 4 && looksLikeContentFailure(message)) {
+            retryDepth++
+            if (retryDepth == 1) {
+                urlCache.keys.removeAll { it.startsWith(track.key + "@") }
+                Log.i("audio 失败($message)，清掉地址缓存重试一次 id=${track.id}")
+                playInternal(track, st.queue, st.positionMs, autoPlay = true, keepQuality = true, isRetry = true)
+                return
+            }
+            val next = nextLowerQuality(quality)
+            if (next != null) {
+                Log.i("audio 失败($message)，音质 $quality -> $next 重试 id=${track.id}")
+                val was = qualityLabel(quality)
+                quality = next
+                _state.update { it.copy(quality = next) }
+                onNotice("${was}音源不可用，已改用${qualityLabel(next)}")
+                playInternal(track, st.queue, st.positionMs, autoPlay = true, keepQuality = true, isRetry = true)
+                return
+            }
+        }
         _state.update { it.copy(playing = false, buffering = false, error = message) }
         onNotice(message)
+    }
+
+    /** 这些错误多半是「地址不可用 / 平台返回网页」，换地址或降档有机会成功。 */
+    private fun looksLikeContentFailure(message: String): Boolean =
+        message.contains("网页") || message.contains("HTTP 4") || message.contains("HTTP 5") ||
+            message.contains("下载失败") || message.contains("无法获取音频") || message.contains("空")
+
+    private fun nextLowerQuality(current: String): String? {
+        val order = listOf("lossless", "exhigh", "higher", "standard")
+        val idx = order.indexOf(current.lowercase())
+        if (idx < 0 || idx >= order.lastIndex) return null
+        return order[idx + 1]
+    }
+
+    private fun qualityLabel(key: String): String = when (key.lowercase()) {
+        "lossless" -> "无损"
+        "exhigh" -> "极高"
+        "higher" -> "较高"
+        "standard" -> "标准"
+        else -> key
     }
 
     override fun onPaused() {
