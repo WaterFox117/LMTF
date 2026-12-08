@@ -90,9 +90,17 @@ class DesktopAudioEngine : AudioEngine {
                 }
 
                 // 2) 边下边播：先下到 .part，读到足够数据就开声，剩下的边放边下
-                val part = File("$cachePath.part")
-                runCatching { part.delete() }
+                // part 名字带纳秒：同一台机器上开两个实例（一起听本机双开测试）会写同一个缓存路径，
+                // 共用同一个 .part 会互相截断，表现就是「一直缓冲、没有声音」。
+                val part = File("$cachePath.${System.nanoTime()}.part")
                 part.parentFile?.mkdirs()
+                // 顺手清掉上次崩溃留下的旧 part（2 小时前的才算陈旧）
+                runCatching {
+                    val now = System.currentTimeMillis()
+                    part.parentFile?.listFiles { f ->
+                        f.name.startsWith(target.name + ".") && f.name.endsWith(".part")
+                    }?.forEach { stale -> if (now - stale.lastModified() > 2 * 3600_000L) stale.delete() }
+                }
                 part.createNewFile()
                 val source = GrowingSource(part)
                 val downloader = launch {
@@ -119,6 +127,7 @@ class DesktopAudioEngine : AudioEngine {
                 }
 
                 // 时长先不探测：探测要读到文件尾，等于又回到「等下完」。进度按已播采样算，时长用元数据里的。
+                Log.i("audio.stream start bytes=${source.bytes()} file=${part.name}")
                 val player = PlaybackThread(part, startMs, autoPlay, 0L, source)
                 thread = player
                 streamLine = null
@@ -628,7 +637,8 @@ class DesktopAudioEngine : AudioEngine {
                             started = true
                             listener?.onStarted()
                         }
-                        listener?.onProgress(positionMs, durationMs)
+                        // 正在跳转时不要上报旧位置，否则界面会先跳到目标又被打回原处
+                        if (seekTarget == null) listener?.onProgress(positionMs, durationMs)
                     }
                 }
                 if (!started && playing) {
@@ -639,7 +649,8 @@ class DesktopAudioEngine : AudioEngine {
                 startLineForced()
                 return true
             } finally {
-                runCatching { line?.drain() }
+                // 跳转/停止时直接丢弃声卡缓冲；只有正常播完才等它放干净
+                if (seekTarget != null || stopRequested) runCatching { line?.flush() } else runCatching { line?.drain() }
                 closeLine()
                 runCatching { bitstream.close() }
                 runCatching { input.close() }
@@ -720,7 +731,8 @@ class DesktopAudioEngine : AudioEngine {
                     val now = System.currentTimeMillis()
                     if (now - lastReport > 200L) {
                         lastReport = now
-                        listener?.onProgress(positionMs, durationMs)
+                        // 正在跳转时不要上报旧位置，否则界面会先跳到目标又被打回原处
+                        if (seekTarget == null) listener?.onProgress(positionMs, durationMs)
                     }
                 }
             })
@@ -734,7 +746,8 @@ class DesktopAudioEngine : AudioEngine {
             } catch (_: FlacStop) {
                 true
             } finally {
-                runCatching { line?.drain() }
+                // 跳转/停止时直接丢弃声卡缓冲；只有正常播完才等它放干净
+                if (seekTarget != null || stopRequested) runCatching { line?.flush() } else runCatching { line?.drain() }
                 closeLine()
                 runCatching { input.close() }
             }
@@ -823,7 +836,8 @@ class DesktopAudioEngine : AudioEngine {
                     val now = System.currentTimeMillis()
                     if (now - lastReport > 200L) {
                         lastReport = now
-                        listener?.onProgress(positionMs, durationMs)
+                        // 正在跳转时不要上报旧位置，否则界面会先跳到目标又被打回原处
+                        if (seekTarget == null) listener?.onProgress(positionMs, durationMs)
                     }
                 }
             })
@@ -838,7 +852,8 @@ class DesktopAudioEngine : AudioEngine {
             } catch (_: FlacStop) {
                 true
             } finally {
-                runCatching { line?.drain() }
+                // 跳转/停止时直接丢弃声卡缓冲；只有正常播完才等它放干净
+                if (seekTarget != null || stopRequested) runCatching { line?.flush() } else runCatching { line?.drain() }
                 closeLine()
                 runCatching { input.close() }
             }
