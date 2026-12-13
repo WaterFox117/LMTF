@@ -38,15 +38,21 @@ data class PartyCommand(
     val playing: Boolean = false,
 )
 
+/**
+ * 一起听的连接方式。
+ *  - SERVER   自建服务器（主方案）：一条 WebSocket，房间在服务端内存里；
+ *  - FIREBASE 备用：没有自己的服务器时，用 Firebase 实时数据库凑一个房间。
+ * 局域网直连已弃用。
+ */
 enum class PartyMode(val label: String) {
-    LOCAL("局域网直连"),
-    FIREBASE("Firebase 云房间"),
+    SERVER("自建服务器"),
+    FIREBASE("Firebase（备用）"),
 }
 
 data class PartyUiState(
     val inRoom: Boolean = false,
     val isHost: Boolean = false,
-    val mode: PartyMode = PartyMode.LOCAL,
+    val mode: PartyMode = PartyMode.SERVER,
     val roomCode: String = "",
     val address: String = "",
     val myName: String = "",
@@ -109,6 +115,9 @@ interface PartyService {
 
     /** Firebase 模式下由 AppState 注入连接参数；TCP 实现忽略。 */
     fun updateCloudConfig(apiKey: String, databaseUrl: String, relayUrl: String = "") {}
+
+    /** 自建服务器地址（`ws://host:port`）；Firebase 实现忽略。 */
+    fun updateServerConfig(url: String) {}
 
     /** 云房间注入歌曲元信息解析器；局域网实现忽略。 */
     fun setTrackResolver(resolver: PartyTrackResolver) {}

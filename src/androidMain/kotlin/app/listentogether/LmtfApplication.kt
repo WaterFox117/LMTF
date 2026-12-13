@@ -9,7 +9,7 @@ import app.listentogether.core.Page
 import app.listentogether.core.net.Http
 import app.listentogether.core.party.FirebasePartyService
 import app.listentogether.core.platform.createHttpClient
-import app.listentogether.party.TcpPartyService
+import app.listentogether.party.ServerPartyService
 import app.listentogether.platform.AndroidApp
 import app.listentogether.platform.AndroidAudioEngine
 import app.listentogether.platform.AndroidImageLoader
@@ -40,7 +40,7 @@ class LmtfApplication : Application() {
             images = AndroidImageLoader(http),
             qrRenderer = ZxingQrRenderer(),
             audio = AndroidAudioEngine(this),
-            localParty = TcpPartyService(),
+            serverParty = ServerPartyService(storage),
             cloudParty = FirebasePartyService(http, storage),
             initialConfig = config,
         )

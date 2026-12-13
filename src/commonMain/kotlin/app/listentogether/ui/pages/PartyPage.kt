@@ -116,8 +116,8 @@ private fun Lobby(app: AppState, party: PartyUiState) {
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TagChip("局域网", selected = !cloud) { app.usePartyMode(PartyMode.LOCAL) }
-                TagChip("Firebase 云端", selected = cloud) { app.usePartyMode(PartyMode.FIREBASE) }
+                TagChip("自建服务器", selected = !cloud) { app.usePartyMode(PartyMode.SERVER) }
+                TagChip("Firebase", selected = cloud) { app.usePartyMode(PartyMode.FIREBASE) }
             }
         }
         Spacer(Modifier.height(18.dp))
@@ -177,13 +177,13 @@ private fun Lobby(app: AppState, party: PartyUiState) {
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(
-                                if (cloud) "创建云房间" else "创建房间",
+                                if (cloud) "创建 Firebase 房间" else "创建房间",
                                 color = AppColors.text,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                if (cloud) "异地好友只需口令" else "让好友连到你的电脑",
+                                if (cloud) "异地好友只需口令" else "朋友只要 6 位口令",
                                 color = AppColors.textFaint,
                                 fontSize = 11.sp,
                             )
@@ -192,21 +192,13 @@ private fun Lobby(app: AppState, party: PartyUiState) {
                     Spacer(Modifier.height(22.dp))
                     PartyField("房间口令", hostCode, "6 位数字", { hostCode = it.filter { c -> c.isDigit() }.take(6) })
                     Spacer(Modifier.height(14.dp))
-                    if (cloud) {
-                        PartyField("你的昵称", nickname, "听友", { nickname = it.take(20) })
-                    } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            PartyField("端口", hostPort, "25888", { hostPort = it.filter { c -> c.isDigit() }.take(5) }, Modifier.weight(1f))
-                            PartyField("你的昵称", nickname, "听友", { nickname = it.take(20) }, Modifier.weight(1.4f))
-                        }
-                    }
+                    PartyField("你的昵称", nickname, "听友", { nickname = it.take(20) })
                     Spacer(Modifier.height(22.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         PrimaryPill(
-                            if (cloud) "创建云房间" else "创建房间",
+                            if (cloud) "创建 Firebase 房间" else "创建房间",
                             {
-                                val port = hostPort.toIntOrNull() ?: 25888
-                                app.hostRoom(port, nickname, hostCode)
+                                app.hostRoom(app.config.roomPort, nickname, hostCode)
                             },
                         )
                         Spacer(Modifier.width(10.dp))
@@ -226,7 +218,7 @@ private fun Lobby(app: AppState, party: PartyUiState) {
                         if (cloud) {
                             "房间状态保存在 Firebase Realtime Database。每位成员用自己的账号取流，音频不会经过云端。"
                         } else {
-                            "需要公网联机时，在路由器把端口转发到这台电脑；也可以使用内网穿透工具。"
+                            "房间开在 ${app.config.serverUrl}。服务器只转发歌单和进度，每位成员用自己的账号取流。"
                         },
                         color = AppColors.textFaint,
                         fontSize = 11.sp,
@@ -250,38 +242,34 @@ private fun Lobby(app: AppState, party: PartyUiState) {
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(
-                                if (cloud) "加入云房间" else "加入房间",
+                                if (cloud) "加入 Firebase 房间" else "加入房间",
                                 color = AppColors.text,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                if (cloud) "输入房主分享的 6 位口令" else "输入房主分享的地址",
+                                "输入房主分享的 6 位口令",
                                 color = AppColors.textFaint,
                                 fontSize = 11.sp,
                             )
                         }
                     }
                     Spacer(Modifier.height(22.dp))
-                    if (!cloud) {
-                        PartyField("房主地址", joinAddress, "192.168.1.8:25888", { joinAddress = it.trim() })
-                        Spacer(Modifier.height(14.dp))
-                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         PartyField("房间口令", joinCode, "6 位数字", { joinCode = it.filter { c -> c.isDigit() }.take(6) }, Modifier.weight(1f))
                         PartyField("你的昵称", nickname, "听友", { nickname = it.take(20) }, Modifier.weight(1.4f))
                     }
                     Spacer(Modifier.height(22.dp))
                     PrimaryPill(
-                        if (cloud) "加入云房间" else "加入房间",
-                        { app.joinRoom(if (cloud) "" else joinAddress, nickname, joinCode) },
+                        if (cloud) "加入 Firebase 房间" else "加入房间",
+                        { app.joinRoom("", nickname, joinCode) },
                     )
                     Spacer(Modifier.height(16.dp))
                     Text(
                         if (cloud) {
                             "不需要同一个服务器，也不需要公网 IP；同一账号在多台设备登录后，各自取流、同步进度。"
                         } else {
-                            "房主在房间页可以看到自己的局域网地址和公网地址，复制给好友即可。"
+                            "两台电脑连到同一个服务器就行，不用在同一个网络，也不用公网 IP。"
                         },
                         color = AppColors.textFaint,
                         fontSize = 11.sp,
@@ -300,7 +288,7 @@ private fun Lobby(app: AppState, party: PartyUiState) {
                     if (cloud) {
                         "Firebase 只保存歌曲元数据、播放位置和聊天；每个人用自己的网易云 / QQ 账号取流，不共享 Cookie 与音频。"
                     } else {
-                        "只同步歌曲信息和播放进度，每个人用自己的账号取流；音频不会经过房主，也不会共享登录信息。"
+                        "服务器只转发「第几首、第几秒」这类状态；每个人用自己的账号取流，音频和登录信息都不经过服务器。"
                     },
                     color = AppColors.textDim,
                     fontSize = 12.sp,

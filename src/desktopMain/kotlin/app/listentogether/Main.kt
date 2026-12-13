@@ -21,7 +21,7 @@ import app.listentogether.core.net.Http
 import app.listentogether.core.party.FirebasePartyService
 import app.listentogether.core.platform.createHttpClient
 import app.listentogether.island.DynamicIslandWindow
-import app.listentogether.party.TcpPartyService
+import app.listentogether.party.ServerPartyService
 import app.listentogether.platform.DesktopAudioEngine
 import app.listentogether.platform.DesktopImageLoader
 import app.listentogether.platform.DesktopPluginLoader
@@ -59,7 +59,7 @@ fun main() {
     val http = Http(createHttpClient())
     val images = DesktopImageLoader(http)
     val audio = DesktopAudioEngine()
-    val localParty = TcpPartyService()
+    val serverParty = ServerPartyService(storage)
     val cloudParty = FirebasePartyService(http, storage)
     val config = ConfigManager(storage).load()
     // 诊断：jar 方式跑时 java.exe 的 manifest 决定进程 DPI 感知，应用内无法覆盖；
@@ -88,7 +88,7 @@ fun main() {
         images = images,
         qrRenderer = ZxingQrRenderer(),
         audio = audio,
-        localParty = localParty,
+        serverParty = serverParty,
         cloudParty = cloudParty,
         initialConfig = config,
         plugins = plugins,

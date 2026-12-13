@@ -51,6 +51,8 @@ kotlin {
             dependsOn(commonMain)
             dependencies {
                 implementation("io.ktor:ktor-client-cio:3.1.3")
+                // 自建房间服务端走 WebSocket；Firebase 走 REST/SSE
+                implementation("io.ktor:ktor-client-websockets:3.1.3")
             }
         }
 
@@ -172,18 +174,7 @@ tasks.register<JavaExec>("neteaseProbe") {
     )
 }
 
-/** 云房间自检：gradlew partyProbe -Pconfig=<config.json> */
-tasks.register<JavaExec>("partyProbe") {
-    group = "verification"
-    description = "同一进程内起房主+客人，验证 Firebase 云房间的同步与指令链路"
-    val mainCompilation = kotlin.targets.getByName("desktop").compilations.getByName("main")
-    classpath = files(mainCompilation.output.allOutputs, mainCompilation.runtimeDependencyFiles)
-    mainClass.set("app.listentogether.PartyProbeKt")
-    args = listOf(
-        (project.findProperty("config") as? String) ?: "",
-        (project.findProperty("mode") as? String) ?: "relay",
-    )
-}
+/** 自建房间服务端：`gradlew :server:run`（默认 0.0.0.0:8090） */
 
 
 

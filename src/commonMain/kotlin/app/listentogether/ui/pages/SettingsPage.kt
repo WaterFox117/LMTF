@@ -380,36 +380,51 @@ fun SettingsPage() {
 
             }
             if (section == 3) {
-        SettingsCard("一起听") {
-            var port by remember { mutableStateOf(app.config.roomPort.toString()) }
+        SettingsCard("房间服务器") {
+            var serverUrl by remember { mutableStateOf(app.config.serverUrl) }
             var nickname by remember { mutableStateOf(app.config.nickname) }
-            SettingLine("默认端口", "创建房间时使用，可被一起听页面临时覆盖。")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                BasicTextField(
-                    value = port,
-                    onValueChange = { port = it.filter { c -> c.isDigit() }.take(5) },
-                    modifier = Modifier
-                        .width(110.dp)
-                        .height(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(AppColors.hover)
-                        .border(1.dp, AppColors.hover, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp),
-                    singleLine = true,
-                    textStyle = TextStyle(color = AppColors.text, fontSize = 12.sp),
-                    cursorBrush = SolidColor(AppColors.accent),
-                )
-                Spacer(Modifier.width(10.dp))
-                GhostPill("保存端口", {
-                    val p = port.toIntOrNull()
-                    if (p != null && p in 1..65535) {
-                        app.hostRoomPortSave(p)
-                    } else {
-                        app.toast("端口需在 1-65535 之间", ToastKind.ERROR)
+            Text(
+                "一起听默认走自建服务器：在任意一台常开的电脑 / 云主机上启动服务端，把它的地址填在这里，两台设备连同一个服务器就能听同一秒。",
+                color = AppColors.textDim,
+                fontSize = 12.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(12.dp))
+            BasicTextField(
+                value = serverUrl,
+                onValueChange = { serverUrl = it.trim().take(120) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(AppColors.hover)
+                    .border(1.dp, AppColors.hover, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp),
+                singleLine = true,
+                textStyle = TextStyle(color = AppColors.text, fontSize = 12.sp),
+                cursorBrush = SolidColor(AppColors.accent),
+                decorationBox = { inner ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                        if (serverUrl.isEmpty()) {
+                            Text("ws://1.2.3.4:8090", color = AppColors.textFaint, fontSize = 11.sp)
+                        }
+                        inner()
                     }
-                })
+                },
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                GhostPill("保存地址", { app.setServerUrl(serverUrl) })
+                GhostPill("测试连接", { app.testPartyConnection() })
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "启动服务端：在仓库根目录运行 gradlew :server:run（默认监听 0.0.0.0:8090，可用 LMTF_PORT 改端口）。",
+                color = AppColors.textFaint,
+                fontSize = 11.sp,
+                lineHeight = 17.sp,
+            )
+            Spacer(Modifier.height(16.dp))
             SettingLine("房间昵称", "成员在房间里看到的名字")
             BasicTextField(
                 value = nickname,
@@ -427,10 +442,16 @@ fun SettingsPage() {
             )
             Spacer(Modifier.height(10.dp))
             GhostPill("保存昵称", { app.setNickname(nickname) })
-
         }
 
-        SettingsCard("Firebase 云房间") {
+        SettingsCard("Firebase 云房间（备用）") {
+            Text(
+                "没有自己的服务器时，可以临时用 Firebase 实时数据库当房间。它需要你自己建一个 Firebase 项目，配置比自建服务器麻烦，只建议在应急时用。",
+                color = AppColors.textDim,
+                fontSize = 12.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(12.dp))
             var apiKey by remember { mutableStateOf(app.config.firebaseApiKey) }
             var dbUrl by remember { mutableStateOf(app.config.firebaseDatabaseUrl) }
             var relayUrl by remember { mutableStateOf(app.config.firebaseRelayUrl) }
