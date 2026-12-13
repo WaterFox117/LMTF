@@ -159,7 +159,7 @@ fun SettingsPage() {
 
     Column(Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 24.dp)) {
         Text("设置", style = MaterialTheme.typography.headlineLarge, color = AppColors.text)
-        Text("账号、播放与一起听", color = AppColors.textDim, fontSize = 13.sp)
+        Text("按你的习惯调好，改完立刻生效", color = AppColors.textDim, fontSize = 13.sp)
         Spacer(Modifier.height(14.dp))
         // 分组导航：一页里塞太多卡片很难找，按用途分四类
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

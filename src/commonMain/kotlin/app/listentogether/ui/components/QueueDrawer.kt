@@ -143,8 +143,8 @@ fun QueueDrawer() {
                     Spacer(Modifier.height(14.dp))
                     if (state.queue.isEmpty()) {
                         EmptyState(
-                            "队列是空的",
-                            "在歌单或搜索里点一首歌开始",
+                            "还没排上歌",
+                            "在歌单或搜索结果里点一下「加入队列」，歌就会排到这里，接下来按顺序放。",
                             Modifier.fillMaxSize(),
                             icon = Icons.Rounded.QueueMusic,
                         )
