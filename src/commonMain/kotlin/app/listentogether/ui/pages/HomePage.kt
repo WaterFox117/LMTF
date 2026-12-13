@@ -95,7 +95,7 @@ fun HomePage() {
                     Text("发现音乐", style = MaterialTheme.typography.headlineLarge, color = AppColors.text)
                     Spacer(Modifier.height(5.dp))
                     Text(
-                        "你好，${app.config.nickname} · 网易云与 QQ 音乐都在这里",
+                        "你好，${app.config.nickname}。今天想和朋友们一起听点什么？",
                         color = AppColors.textDim,
                         fontSize = 13.sp,
                     )
@@ -204,7 +204,7 @@ private fun HeroCard(playlist: Playlist?, showVinyl: Boolean = true) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    "今晚，听点什么？",
+                    "挑一首，现在就听",
                     color = Color.White,
                     fontSize = 34.sp,
                     fontWeight = FontWeight.Bold,
@@ -212,7 +212,7 @@ private fun HeroCard(playlist: Playlist?, showVinyl: Boolean = true) {
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "从网易云和 QQ 音乐里挑一首，或者和朋友同步到同一秒。",
+                    "网易云和 QQ 音乐的曲库都在这儿。想自己听就随便挑一首，想和朋友一起就开个房间，大家同步到同一秒。",
                     color = Color.White.copy(alpha = 0.72f),
                     fontSize = 13.sp,
                 )

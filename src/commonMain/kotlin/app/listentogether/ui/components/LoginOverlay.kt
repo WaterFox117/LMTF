@@ -95,7 +95,7 @@ fun LoginOverlay() {
                 .padding(26.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("登录音乐账号", color = AppColors.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("登录你的音乐账号", color = AppColors.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
                 Box(
                     Modifier
@@ -110,7 +110,7 @@ fun LoginOverlay() {
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                "登录只发生在本机，Cookie 保存在本地数据目录。",
+                "用你自己的账号登录，听你能听的歌。登录只发生在这台电脑上，凭据保存在本地数据目录，不会上传。",
                 color = AppColors.textFaint,
                 fontSize = 11.sp,
             )

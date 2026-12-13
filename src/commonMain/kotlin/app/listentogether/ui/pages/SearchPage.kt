@@ -60,7 +60,7 @@ fun SearchPage() {
     ) {
         Text("搜索", style = MaterialTheme.typography.headlineLarge, color = AppColors.text)
         Spacer(Modifier.height(5.dp))
-        Text("两个平台一起搜，找到就直接播放", color = AppColors.textDim, fontSize = 13.sp)
+        Text("想听什么直接搜，网易云和 QQ 音乐一起找", color = AppColors.textDim, fontSize = 13.sp)
         Spacer(Modifier.height(20.dp))
 
         // 手机竖屏：搜索框占满整行，音源切换放到下一行右侧；桌面保持同一行。
@@ -114,8 +114,8 @@ fun SearchPage() {
             search.error != null -> ErrorState(search.error) { app.performSearch() }
             !search.searched && search.query.isBlank() -> SearchSuggestions()
             search.results.isEmpty() -> EmptyState(
-                "没有找到结果",
-                "换个关键词，或者切换另一个平台试试",
+                "这个关键词没搜到歌",
+                "换个说法试试，或者切到另一个平台——两边的曲库不完全一样。",
                 Modifier.fillMaxSize(),
             )
             else -> {

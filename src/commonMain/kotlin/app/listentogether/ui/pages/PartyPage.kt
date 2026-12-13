@@ -107,9 +107,9 @@ private fun Lobby(app: AppState, party: PartyUiState) {
                 Spacer(Modifier.height(5.dp))
                 Text(
                     if (cloud) {
-                        "同一个账号可以在多处登录；只凭 6 位口令，靠 Firebase 同步到同一秒。"
+                        "把 6 位口令发给朋友，不在同一个网络也能听到同一秒。"
                     } else {
-                        "房主开一个房间，好友输入地址和口令，就能同步到同一首歌、同一秒。"
+                        "开个房间，把地址和口令发给朋友，大家就同步到同一首歌。"
                     },
                     color = AppColors.textDim,
                     fontSize = 13.sp,
@@ -547,14 +547,14 @@ private fun Room(app: AppState, party: PartyUiState) {
                         when {
                             upcoming.isEmpty() -> Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                                 Text(
-                                    if (party.isHost) "队列还是空的" else "房主还没有添加待播放歌曲",
+                                    if (party.isHost) "接下来还没排歌" else "房主还没排下一首",
                                     color = AppColors.textDim,
                                     fontSize = 12.sp,
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 Text(
-                                    if (party.isHost) "在歌单 / 搜索结果里点歌曲右侧的「加入队列」按钮，就会排到这里；只有房主能添加。"
-                                    else "房主添加后会自动同步过来，你也可以点歌让房主播放。",
+                                    if (party.isHost) "在歌单或搜索结果里点歌曲右边的「加入队列」，歌就会排到这里，一首接一首放完。"
+                                    else "房主排好歌会自动同步过来；想听什么可以点歌，房主点了就能放。",
                                     color = AppColors.textFaint,
                                     fontSize = 11.sp,
                                     lineHeight = 17.sp,
