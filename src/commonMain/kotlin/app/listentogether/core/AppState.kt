@@ -307,6 +307,23 @@ class AppState(
         }
     }
 
+    /**
+     * 进入「一起听」时静默探测服务器，不弹 toast，结果交给页面展示。
+     * 用已保存的 serverUrl；从设置页保存后回到「一起听」会重新探测。
+     */
+    suspend fun probePartyServer(): Result<String> {
+        val clean = config.serverUrl.trim()
+        if (clean.isBlank()) return Result.failure(Exception("还没有填写服务器地址"))
+        serverParty.updateServerConfig(clean)
+        return serverParty.testCloudConnection()
+    }
+
+    /** 从「一起听」跳到 设置 → 一起听（「房间服务器」就在这一组）。 */
+    fun openPartyServerSettings() {
+        setSettingsSection(3)
+        page = Page.Settings
+    }
+
     private fun applyFirebaseConfig(apiKey: String, databaseUrl: String, relayUrl: String) {
         config = config.copy(
             firebaseApiKey = apiKey.trim(),

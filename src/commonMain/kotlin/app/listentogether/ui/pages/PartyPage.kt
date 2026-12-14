@@ -1,5 +1,11 @@
 package app.listentogether.ui.pages
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,13 +34,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -95,6 +105,23 @@ private fun Lobby(app: AppState, party: PartyUiState) {
     val cloud = app.activePartyMode == PartyMode.FIREBASE
     val compact = LocalIsCompact.current
 
+    // 进入页面先探一次服务器；不可用时把创建 / 加入藏起来，只留「去设置」。
+    var serverReady by remember { mutableStateOf(false) }
+    var serverError by remember { mutableStateOf<String?>(null) }
+    var probeKey by remember { mutableStateOf(0) }
+    val gateChecking = !cloud && !serverReady && serverError == null
+    // 后端没准备好时先不露出创建 / 加入：自建服务器看探测结果，Firebase 看是否已配置。
+    val roomsVisible = if (cloud) app.firebaseConfigured else serverReady
+
+    LaunchedEffect(cloud, app.config.serverUrl, probeKey) {
+        if (cloud) return@LaunchedEffect
+        serverReady = false
+        serverError = null
+        app.probePartyServer()
+            .onSuccess { serverReady = true }
+            .onFailure { serverError = it.message ?: "连不上服务器" }
+    }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -106,10 +133,11 @@ private fun Lobby(app: AppState, party: PartyUiState) {
                 Text("一起听", style = androidx.compose.material3.MaterialTheme.typography.headlineLarge, color = AppColors.text)
                 Spacer(Modifier.height(5.dp))
                 Text(
-                    if (cloud) {
-                        "把 6 位口令发给朋友，不在同一个网络也能听到同一秒。"
-                    } else {
-                        "开个房间，把地址和口令发给朋友，大家就同步到同一首歌。"
+                    when {
+                        cloud -> "把 6 位口令发给朋友，不在同一个网络也能听到同一秒。"
+                        gateChecking -> "正在确认房间服务器是否可用…"
+                        !serverReady -> "服务器暂时连不上，先去设置填写可用地址。"
+                        else -> "开个房间，把地址和口令发给朋友，大家就同步到同一首歌。"
                     },
                     color = AppColors.textDim,
                     fontSize = 13.sp,
@@ -134,7 +162,7 @@ private fun Lobby(app: AppState, party: PartyUiState) {
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(10.dp))
-                    GhostPill("去设置", { app.page = Page.Settings })
+                    GhostPill("去设置", { app.openPartyServerSettings() })
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -151,151 +179,250 @@ private fun Lobby(app: AppState, party: PartyUiState) {
             Spacer(Modifier.height(14.dp))
         }
 
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            maxItemsInEachRow = if (compact) 1 else 2,
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            GlassSurface(Modifier.weight(1f), shape = RoundedCornerShape(24.dp)) {
-                Column(Modifier.padding(22.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(AppColors.accent.copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                if (cloud) Icons.Rounded.Cloud else Icons.Rounded.Wifi,
-                                null,
-                                tint = AppColors.accent,
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                if (cloud) "创建 Firebase 房间" else "创建房间",
-                                color = AppColors.text,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                if (cloud) "异地好友只需口令" else "朋友只要 6 位口令",
-                                color = AppColors.textFaint,
-                                fontSize = 11.sp,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(22.dp))
-                    PartyField("房间口令", hostCode, "6 位数字", { hostCode = it.filter { c -> c.isDigit() }.take(6) })
-                    Spacer(Modifier.height(14.dp))
-                    PartyField("你的昵称", nickname, "听友", { nickname = it.take(20) })
-                    Spacer(Modifier.height(22.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        PrimaryPill(
-                            if (cloud) "创建 Firebase 房间" else "创建房间",
-                            {
-                                app.hostRoom(app.config.roomPort, nickname, hostCode)
-                            },
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Box(
-                            Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(AppColors.hover)
-                                .clickable { hostCode = app.generateRoomCode() },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Rounded.Refresh, "换一个口令", tint = AppColors.textDim, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        if (cloud) {
-                            "房间状态保存在 Firebase Realtime Database。每位成员用自己的账号取流，音频不会经过云端。"
-                        } else {
-                            "房间开在 ${app.config.serverUrl}。服务器只转发歌单和进度，每位成员用自己的账号取流。"
-                        },
-                        color = AppColors.textFaint,
-                        fontSize = 11.sp,
-                        lineHeight = 17.sp,
-                    )
-                }
-            }
+        if (!cloud) {
+            ServerGateCard(
+                url = app.config.serverUrl,
+                checking = gateChecking,
+                error = serverError,
+                onRetry = { probeKey += 1 },
+                onOpenSettings = { app.openPartyServerSettings() },
+            )
+            Spacer(Modifier.height(14.dp))
+        }
 
-            GlassSurface(Modifier.weight(1f), shape = RoundedCornerShape(24.dp)) {
-                Column(Modifier.padding(22.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(AppColors.violet.copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Rounded.Group, null, tint = AppColors.violet, modifier = Modifier.size(19.dp))
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column {
+        // 只有探测通过（或 Firebase 模式）才露出创建 / 加入房间，避免连不上时让人白填口令。
+        AnimatedVisibility(
+            visible = roomsVisible,
+            enter = fadeIn(tween(200)) + expandVertically(tween(260)),
+            exit = fadeOut(tween(160)) + shrinkVertically(tween(220)),
+        ) {
+            Column {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    maxItemsInEachRow = if (compact) 1 else 2,
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    GlassSurface(Modifier.weight(1f), shape = RoundedCornerShape(24.dp)) {
+                        Column(Modifier.padding(22.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(AppColors.accent.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        if (cloud) Icons.Rounded.Cloud else Icons.Rounded.Wifi,
+                                        null,
+                                        tint = AppColors.accent,
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        if (cloud) "创建 Firebase 房间" else "创建房间",
+                                        color = AppColors.text,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        if (cloud) "异地好友只需口令" else "朋友只要 6 位口令",
+                                        color = AppColors.textFaint,
+                                        fontSize = 11.sp,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(22.dp))
+                            PartyField("房间口令", hostCode, "6 位数字", { hostCode = it.filter { c -> c.isDigit() }.take(6) })
+                            Spacer(Modifier.height(14.dp))
+                            PartyField("你的昵称", nickname, "听友", { nickname = it.take(20) })
+                            Spacer(Modifier.height(22.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                PrimaryPill(
+                                    if (cloud) "创建 Firebase 房间" else "创建房间",
+                                    {
+                                        app.hostRoom(app.config.roomPort, nickname, hostCode)
+                                    },
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Box(
+                                    Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(AppColors.hover)
+                                        .clickable { hostCode = app.generateRoomCode() },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Rounded.Refresh, "换一个口令", tint = AppColors.textDim, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            Spacer(Modifier.height(16.dp))
                             Text(
-                                if (cloud) "加入 Firebase 房间" else "加入房间",
-                                color = AppColors.text,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                "输入房主分享的 6 位口令",
+                                if (cloud) {
+                                    "房间状态保存在 Firebase Realtime Database。每位成员用自己的账号取流，音频不会经过云端。"
+                                } else {
+                                    "房间开在 ${app.config.serverUrl}。服务器只转发歌单和进度，每位成员用自己的账号取流。"
+                                },
                                 color = AppColors.textFaint,
                                 fontSize = 11.sp,
+                                lineHeight = 17.sp,
                             )
                         }
                     }
-                    Spacer(Modifier.height(22.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        PartyField("房间口令", joinCode, "6 位数字", { joinCode = it.filter { c -> c.isDigit() }.take(6) }, Modifier.weight(1f))
-                        PartyField("你的昵称", nickname, "听友", { nickname = it.take(20) }, Modifier.weight(1.4f))
+
+                    GlassSurface(Modifier.weight(1f), shape = RoundedCornerShape(24.dp)) {
+                        Column(Modifier.padding(22.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(AppColors.violet.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Rounded.Group, null, tint = AppColors.violet, modifier = Modifier.size(19.dp))
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        if (cloud) "加入 Firebase 房间" else "加入房间",
+                                        color = AppColors.text,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        "输入房主分享的 6 位口令",
+                                        color = AppColors.textFaint,
+                                        fontSize = 11.sp,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(22.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                PartyField("房间口令", joinCode, "6 位数字", { joinCode = it.filter { c -> c.isDigit() }.take(6) }, Modifier.weight(1f))
+                                PartyField("你的昵称", nickname, "听友", { nickname = it.take(20) }, Modifier.weight(1.4f))
+                            }
+                            Spacer(Modifier.height(22.dp))
+                            PrimaryPill(
+                                if (cloud) "加入 Firebase 房间" else "加入房间",
+                                { app.joinRoom("", nickname, joinCode) },
+                            )
+                            Spacer(Modifier.height(16.dp))
+                            Text(
+                                if (cloud) {
+                                    "不需要同一个服务器，也不需要公网 IP；同一账号在多台设备登录后，各自取流、同步进度。"
+                                } else {
+                                    "两台电脑连到同一个服务器就行，不用在同一个网络，也不用公网 IP。"
+                                },
+                                color = AppColors.textFaint,
+                                fontSize = 11.sp,
+                                lineHeight = 17.sp,
+                            )
+                        }
                     }
-                    Spacer(Modifier.height(22.dp))
-                    PrimaryPill(
-                        if (cloud) "加入 Firebase 房间" else "加入房间",
-                        { app.joinRoom("", nickname, joinCode) },
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        if (cloud) {
-                            "不需要同一个服务器，也不需要公网 IP；同一账号在多台设备登录后，各自取流、同步进度。"
-                        } else {
-                            "两台电脑连到同一个服务器就行，不用在同一个网络，也不用公网 IP。"
-                        },
-                        color = AppColors.textFaint,
-                        fontSize = 11.sp,
-                        lineHeight = 17.sp,
-                    )
+                }
+
+                Spacer(Modifier.height(18.dp))
+                GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+                    Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("原理", color = AppColors.accentSoft, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.width(14.dp))
+                        Text(
+                            if (cloud) {
+                                "Firebase 只保存歌曲元数据、播放位置和聊天；每个人用自己的网易云 / QQ 账号取流，不共享 Cookie 与音频。"
+                            } else {
+                                "服务器只转发「第几首、第几秒」这类状态；每个人用自己的账号取流，音频和登录信息都不经过服务器。"
+                            },
+                            color = AppColors.textDim,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            // 一定要给权重：不给的话这一行会按文字宽度撑开，卡片被窗口右边缘切掉
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
         }
+    }
+}
 
-        Spacer(Modifier.height(18.dp))
-        GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
-            Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("原理", color = AppColors.accentSoft, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.width(14.dp))
-                Text(
-                    if (cloud) {
-                        "Firebase 只保存歌曲元数据、播放位置和聊天；每个人用自己的网易云 / QQ 账号取流，不共享 Cookie 与音频。"
+@Composable
+private fun ServerGateCard(
+    url: String,
+    checking: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    val ready = !checking && error == null
+    val tint = when {
+        checking -> AppColors.accent
+        ready -> AppColors.success
+        else -> AppColors.danger
+    }
+    val shownUrl = url.trim().ifBlank { "（还没填地址）" }
+
+    GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(tint.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (checking) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            color = AppColors.accent,
+                            strokeWidth = 2.dp,
+                        )
                     } else {
-                        "服务器只转发「第几首、第几秒」这类状态；每个人用自己的账号取流，音频和登录信息都不经过服务器。"
-                    },
-                    color = AppColors.textDim,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
-                    // 一定要给权重：不给的话这一行会按文字宽度撑开，卡片被窗口右边缘切掉
-                    modifier = Modifier.weight(1f),
-                )
+                        Icon(
+                            if (ready) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                            null,
+                            tint = tint,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        when {
+                            checking -> "正在检测服务器…"
+                            ready -> "服务器可用"
+                            else -> "服务器暂时连不上"
+                        },
+                        color = if (checking) AppColors.text else tint,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        when {
+                            checking -> "正在连接 $shownUrl，最多等 6 秒。"
+                            ready -> "$shownUrl 连接正常，可以创建或加入房间了。"
+                            else -> "${error ?: "连不上服务器"}\n" +
+                                "当前地址：$shownUrl\n" +
+                                "到「设置 → 一起听 → 房间服务器」填好地址，保存后再回来。"
+                        },
+                        color = AppColors.textDim,
+                        fontSize = 11.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
+            }
+            if (!checking && !ready) {
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PrimaryPill("去设置", onOpenSettings, icon = Icons.Rounded.Settings)
+                    GhostPill("重试", onRetry)
+                }
             }
         }
     }
