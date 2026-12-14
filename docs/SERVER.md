@@ -9,16 +9,46 @@
 Google 网络影响。自建服务器只需要一台常开的机器（家里的旧电脑、云主机都行），客户端填一个
 `ws://` 地址就能用，延迟也比 Firebase 低得多。
 
-## 启动
+## 启动（跨平台）
+
+服务端是**纯 JVM 的单文件包**，不依赖任何 Windows 专有实现：
 
 ```bash
-# 仓库根目录，默认监听 0.0.0.0:8090
-./gradlew :server:run
+# 1) 打成单文件 jar（Windows / Linux / macOS 通用）
+./gradlew :server:fatJar
+# 产物：server/build/libs/lmtf-server.jar（约 15 MB，含全部依赖）
 
-# 换端口
-LMTF_PORT=9000 ./gradlew :server:run
-# 只监听本机（前面挂 Nginx 时用）
-LMTF_HOST=127.0.0.1 ./gradlew :server:run
+# 2) 有 Java 17+ 的机器直接跑
+java -jar server/build/libs/lmtf-server.jar
+
+# 换端口 / 只监听本机
+LMTF_PORT=9000 java -jar server/build/libs/lmtf-server.jar
+LMTF_HOST=127.0.0.1 java -jar server/build/libs/lmtf-server.jar
+```
+
+Windows 上如果 `java` 指向的是很老的版本（`C:\Program Files\Common Files\Oracle\Java\javapath`
+经常是 Java 8），用 `JAVA_HOME` 指到 17+ 再启动，或者用发布包里的 `start.bat`（会优先读 `JAVA_HOME`）。
+
+### 没有 Java：Docker（任何支持 Docker 的系统）
+
+```bash
+./gradlew :server:fatJar
+docker build -t lmtf-server ./server
+docker run -d --name lmtf-server -p 8090:8090 --restart unless-stopped lmtf-server
+```
+
+或者用 compose：
+
+```bash
+docker compose -f server/docker-compose.yml up -d --build
+```
+
+镜像基于 `eclipse-temurin:21-jre-alpine`，Linux / macOS / Windows（Docker Desktop）都能跑。
+
+### 开发时直接跑
+
+```bash
+./gradlew :server:run
 ```
 
 自检：
@@ -26,13 +56,6 @@ LMTF_HOST=127.0.0.1 ./gradlew :server:run
 ```bash
 curl http://127.0.0.1:8090/health
 # {"ok":true,"rooms":0}
-```
-
-打包成可分发目录（带运行时，不需要目标机器装 JDK）：
-
-```bash
-./gradlew :server:installDist
-# server/build/install/server/bin/server
 ```
 
 ### 公网部署

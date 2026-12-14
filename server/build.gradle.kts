@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "app.listentogether"
-version = "1.0.0"
+version = "1.5.8"
 
 repositories {
     mavenCentral()
@@ -28,4 +28,33 @@ kotlin {
 
 application {
     mainClass.set("app.listentogether.server.ServerMainKt")
+}
+
+/**
+ * 跨平台单文件包：所有依赖打成一个 jar。
+ *
+ * 为什么不用 shadow 插件：只有一个 main 模块，Gradle 自带的 Jar 任务就能干完，
+ * 少一个第三方插件、少一份依赖树。产物 `lmtf-server.jar` 在 Windows / Linux / macOS
+ * 上用法完全一样：`java -jar lmtf-server.jar`（需要 JRE 17+）。
+ *
+ * 目标机器连 Java 都不想装时，用同目录的 Dockerfile —— 任何支持 Docker 的系统都能跑。
+ */
+tasks.register<Jar>("fatJar") {
+    group = "distribution"
+    description = "把所有依赖打成一个可执行 jar（跨平台）"
+    archiveFileName.set("lmtf-server.jar")
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    manifest {
+        attributes["Main-Class"] = "app.listentogether.server.ServerMainKt"
+        attributes["Implementation-Version"] = project.version
+    }
+    from(sourceSets.main.get().output)
+    dependsOn(configurations.runtimeClasspath)
+    from({
+        configurations.runtimeClasspath.get()
+            .filter { it.name.endsWith(".jar") }
+            .map { zipTree(it) }
+    }) {
+        exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "META-INF/INDEX.LIST")
+    }
 }
