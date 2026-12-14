@@ -1,0 +1,5 @@
+# 启动脚本的换行符不能跟着 Windows 走：
+# - .bat 必须是 CRLF，否则 cmd 解析多行 if 块会直接闪退；
+# - .sh 必须是 LF，否则 Linux/macOS 上会报 bad interpreter。
+*.bat text eol=crlf
+*.sh text eol=lf
