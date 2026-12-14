@@ -415,7 +415,7 @@ fun SettingsPage() {
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 GhostPill("保存地址", { app.setServerUrl(serverUrl) })
-                GhostPill("测试连接", { app.testPartyConnection() })
+                GhostPill("测试连接", { app.testServerConnection(serverUrl) })
             }
             Spacer(Modifier.height(8.dp))
             Text(

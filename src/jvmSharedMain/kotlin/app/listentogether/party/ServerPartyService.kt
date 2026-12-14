@@ -405,16 +405,20 @@ class ServerPartyService(private val storage: Storage) : PartyService {
         }
     }
 
+    /** 只测自建服务器（`/health`），和当前房间模式无关。 */
     override suspend fun testCloudConnection(): Result<String> {
         val url = baseUrl
         if (url.isBlank()) return Result.failure(Exception("还没有填服务器地址"))
-        return runCatching {
-            val http = client ?: HttpClient(CIO) { install(WebSockets) { pingIntervalMillis = 20_000 } }.also { client = it }
-            val response = http.get("${httpBase()}/health")
-            val code = response.status.value
-            if (code !in 200..299) throw Exception("服务器返回 HTTP $code")
-            "服务器可用：$url"
+        val attempt = kotlinx.coroutines.withTimeoutOrNull(6_000L) {
+            runCatching {
+                val http = client ?: HttpClient(CIO) { install(WebSockets) { pingIntervalMillis = 20_000 } }.also { client = it }
+                val response = http.get("${httpBase()}/health")
+                val code = response.status.value
+                if (code !in 200..299) throw Exception("服务器返回 HTTP $code")
+                "服务器可用：$url"
+            }
         }
+        return attempt ?: Result.failure(Exception("连接超时（6 秒没响应），检查地址、端口和防火墙"))
     }
 
     // ---------------------------------------------------------------- 工具

@@ -286,11 +286,24 @@ class AppState(
     }
 
     /** 设置页「测试连接」：自建服务器走 /health，Firebase 走原来的自检。 */
-    fun testPartyConnection() {
+    /**
+     * 设置页「房间服务器 → 测试连接」：**永远测自建服务器**，和当前房间模式无关。
+     * 以前这里调的是 `party.testCloudConnection()`，模式停在 Firebase 时会误弹「Firebase 连接成功」。
+     */
+    fun testServerConnection(url: String) {
+        val clean = url.trim()
+        if (clean.isBlank()) {
+            toast("先填服务器地址，例如 ws://1.2.3.4:8090", ToastKind.ERROR)
+            return
+        }
+        serverParty.updateServerConfig(clean)
         scope.launch {
-            party.testCloudConnection()
+            toast("正在测试 $clean …", ToastKind.INFO)
+            serverParty.testCloudConnection()
                 .onSuccess { toast(it, ToastKind.SUCCESS) }
-                .onFailure { toast(it.message ?: "连接失败", ToastKind.ERROR) }
+                .onFailure { error ->
+                    toast("服务器连接失败：${error.message ?: "连不上"}", ToastKind.ERROR)
+                }
         }
     }
 
