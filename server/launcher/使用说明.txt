@@ -1,0 +1,34 @@
+一起听 · 房间服务端（跨平台）
+==============================
+
+这个东西是「一起听」的房间服务器：只转发“第几首、第几秒”和聊天，
+不传音频、不传账号 Cookie。客户端在设置里填 ws://<这台机器的地址>:8090 就能连。
+
+两种跑法，任选一种：
+
+一、有 Java 的机器（Windows / Linux / macOS 都一样）
+--------------------------------------------
+1. 装 JRE 17 或更高（推荐 21）；
+2. Windows 双击 start.bat；Linux / macOS 运行：./start.sh
+   或者直接：java -jar lmtf-server.jar
+3. 浏览器打开 http://127.0.0.1:8090/health，看到 {"ok":true,...} 就是好了。
+
+换端口：Windows  set LMTF_PORT=9000 && start.bat
+        Linux    LMTF_PORT=9000 ./start.sh
+只监听本机（前面挂 Nginx 时）：设 LMTF_HOST=127.0.0.1
+
+二、没有 Java，但有 Docker（任何系统都行）
+--------------------------------------------
+  docker build -t lmtf-server .
+  docker run -d --name lmtf-server -p 8090:8090 --restart unless-stopped lmtf-server
+
+或者在本目录：
+  docker compose up -d --build
+
+注意
+----
+- 服务端没有账号体系，知道 6 位口令的人都能进房间；公网暴露前请自己加反向代理 / 防火墙。
+- 房间在内存里，进程重启就清空；房主离开房间即关闭。
+- 云主机要记得在安全组放行端口（默认 8090）。
+
+协议、部署细节、限制见仓库里的 docs/SERVER.md。
