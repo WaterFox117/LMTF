@@ -456,6 +456,7 @@ class ServerPartyService(private val storage: Storage) : PartyService {
         java.net.URLEncoder.encode(value, "UTF-8")
 
     private companion object {
-        const val DEFAULT_SERVER = "ws://127.0.0.1:8090"
+        /** 所有客户端共用的默认服务端，定义在 commonMain 的 PartyDefaults 里。 */
+        val DEFAULT_SERVER = app.listentogether.core.party.PartyDefaults.SERVER_URL
     }
 }

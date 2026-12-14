@@ -384,7 +384,7 @@ fun SettingsPage() {
             var serverUrl by remember { mutableStateOf(app.config.serverUrl) }
             var nickname by remember { mutableStateOf(app.config.nickname) }
             Text(
-                "一起听默认走自建服务器：在任意一台常开的电脑 / 云主机上启动服务端，把它的地址填在这里，两台设备连同一个服务器就能听同一秒。",
+                "所有平台默认连同一台服务器：把服务端跑在任意一台常开的电脑 / 云主机上，大家填同一个地址就能听同一秒。不知道填什么就用默认值，那是打包时写进客户端的共用地址。",
                 color = AppColors.textDim,
                 fontSize = 12.sp,
                 lineHeight = 19.sp,
