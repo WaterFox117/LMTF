@@ -27,6 +27,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.slf4j.LoggerFactory
+import java.io.File
+import java.nio.file.Paths
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.seconds
 
@@ -46,15 +48,62 @@ private val log = LoggerFactory.getLogger("LMTF-Server")
 private val rooms = ConcurrentHashMap<String, Room>()
 
 fun main(args: Array<String>) {
+    val config = loadServerConfig()
     val port = args.getOrNull(0)?.toIntOrNull()
         ?: System.getenv("LMTF_PORT")?.toIntOrNull()
+        ?: config["port"]?.toIntOrNull()
         ?: 8090
-    val host = System.getenv("LMTF_HOST") ?: "0.0.0.0"
+    val host = System.getenv("LMTF_HOST")?.takeIf { it.isNotBlank() }
+        ?: config["host"]?.takeIf { it.isNotBlank() }
+        ?: "0.0.0.0"
+    log.info("Java {}（{}）", System.getProperty("java.version"), System.getProperty("java.home"))
     log.info("一起听房间服务启动：ws://{}:{}/ws  （GET /health 自检）", host, port)
     embeddedServer(Netty, port = port, host = host) {
         installServer()
     }.start(wait = true)
 }
+
+/**
+ * 读取 `server.conf`（`key=value`，`#` 开头是注释）。
+ *
+ * 查找顺序：`-Dlmtf.config=<路径>` > jar 同目录 > 当前工作目录。
+ * 这样双击 `start.bat` / `start.sh` 和直接 `java -jar lmtf-server.jar`
+ * 都能读到发布包里的同一份配置；Docker 镜像里没有这个文件，继续用环境变量。
+ *
+ * 端口 / 监听地址的优先级：命令行参数 > 环境变量 > 配置文件 > 默认值。
+ * `java=` 和 `jvm_args=` 只由启动脚本使用，JVM 已经起来后改不了。
+ */
+private fun loadServerConfig(): Map<String, String> {
+    val candidates = buildList {
+        System.getProperty("lmtf.config")?.takeIf { it.isNotBlank() }?.let { add(File(it)) }
+        codeSourceDir()?.let { add(File(it, "server.conf")) }
+        add(File("server.conf"))
+    }
+    val file = candidates.firstOrNull { it.isFile } ?: return emptyMap()
+    return runCatching {
+        log.info("读取配置文件：{}", file.absolutePath)
+        file.readLines(Charsets.UTF_8).mapNotNull { raw ->
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#")) return@mapNotNull null
+            val eq = line.indexOf('=')
+            if (eq <= 0) return@mapNotNull null
+            val key = line.substring(0, eq).trim().lowercase()
+            var value = line.substring(eq + 1).trim()
+            if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+                value = value.substring(1, value.length - 1)
+            }
+            key to value
+        }.toMap()
+    }.onFailure {
+        log.warn("配置文件读取失败：{}", it.message)
+    }.getOrDefault(emptyMap())
+}
+
+/** 当前 class / jar 所在目录；拿不到就返回 null。 */
+private fun codeSourceDir(): File? = runCatching {
+    val location = object {}.javaClass.protectionDomain?.codeSource?.location ?: return@runCatching null
+    Paths.get(location.toURI()).toFile().parentFile
+}.getOrNull()
 
 private fun Application.installServer() {
     install(ContentNegotiation) { json() }

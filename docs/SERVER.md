@@ -42,7 +42,34 @@ LMTF_HOST=127.0.0.1 java -jar server/build/libs/lmtf-server.jar
 ```
 
 Windows 上如果 `java` 指向的是很老的版本（`C:\Program Files\Common Files\Oracle\Java\javapath`
-经常是 Java 8），用 `JAVA_HOME` 指到 17+ 再启动，或者用发布包里的 `start.bat`（会优先读 `JAVA_HOME`）。
+经常是 Java 8），不用改系统环境变量：发布包里的 `server.conf` 可以直接指定 Java 路径，
+`start.bat` / `start.sh` 会读它。见下一节。
+
+### 配置文件 server.conf（推荐）
+
+发布包根目录的 `server.conf` 和 `lmtf-server.jar` 放在一起，改完重启即可：
+
+```ini
+# Java：填 java.exe 的完整路径，或 JDK/JRE 目录；留空 = 用系统 PATH 里的 java
+java=
+
+# 端口：命令行参数 > 环境变量 LMTF_PORT > 这里 > 8090
+port=8090
+
+# 监听地址：环境变量 LMTF_HOST > 这里 > 0.0.0.0
+host=0.0.0.0
+
+# 启动 jar 时的 JVM 参数
+jvm_args=-Xms64m -Xmx256m
+```
+
+- `java=` 留空时默认用系统 `PATH` 里的 java；PATH 里的 java 起不来时自动退回 `JAVA_HOME`；
+- 想固定版本就填路径，目录和可执行文件都行：
+  `java=C:\Program Files\Java\jdk-21`、`java=/usr/lib/jvm/java-21-openjdk-amd64`；
+- `start.bat` / `start.sh` 读这份文件；直接 `java -jar lmtf-server.jar` 时，服务端也会从
+  jar 同目录或当前目录读 `server.conf`（`port` / `host` 生效，`java` / `jvm_args` 只对启动脚本有效）；
+- 也可以用 `-Dlmtf.config=<路径>` 指定另一份配置文件；Docker 镜像没有这份文件，继续用环境变量。
+
 
 ### 没有 Java：Docker（任何支持 Docker 的系统）
 

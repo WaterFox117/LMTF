@@ -13,8 +13,25 @@
    或者直接：java -jar lmtf-server.jar
 3. 浏览器打开 http://127.0.0.1:8090/health，看到 {"ok":true,...} 就是好了。
 
-换端口：Windows  set LMTF_PORT=9000 && start.bat
-        Linux    LMTF_PORT=9000 ./start.sh
+配置文件 server.conf
+--------------------
+和 start.bat / start.sh / lmtf-server.jar 放在同一个文件夹，用记事本打开就能改：
+
+  java=         Java 路径。留空 = 默认用系统 PATH 里的 java；PATH 里的起不来时自动退回 JAVA_HOME。
+                想固定某个版本就填，例如：
+                  java=C:\Program Files\Java\jdk-21
+                  java=C:\Program Files\Java\jdk-21\bin\java.exe
+                  java=/usr/lib/jvm/java-21-openjdk-amd64
+  port=8090     监听端口；也可以临时用 LMTF_PORT 环境变量覆盖。
+  host=0.0.0.0  监听地址；只给本机 / 挂 Nginx 时填 127.0.0.1。
+  jvm_args=     启动 jar 时的 JVM 参数，默认 -Xms64m -Xmx256m。
+
+改完保存，重新运行 start.bat / start.sh 即可，不用改脚本。
+（java= 留空时先用系统 PATH；PATH 里的 java 起不来才退回 JAVA_HOME。）
+
+换端口（不改配置文件时）：
+  Windows  set LMTF_PORT=9000 && start.bat
+  Linux    LMTF_PORT=9000 ./start.sh
 只监听本机（前面挂 Nginx 时）：设 LMTF_HOST=127.0.0.1
 
 二、没有 Java，但有 Docker（任何系统都行）
