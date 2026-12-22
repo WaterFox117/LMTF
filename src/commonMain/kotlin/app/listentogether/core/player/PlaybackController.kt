@@ -68,6 +68,15 @@ class PlaybackController(
     private var remoteStartAnchorMs: Long? = null
     private var remoteStartAtEpochMs: Long = 0L
 
+    /**
+     * 一起听：已经发出远端 seek，但播放线程还没真正落到目标位置。
+     * 落点前不再跟快照继续 seek：无损 FLAC 边下边播时 seek 要从头顺序解码到目标位置，
+     * 每 4 秒一次快照补充 seek 会把加载反复掐断，表现就是永远「缓冲中 0%」。
+     */
+    private var remoteSeekPending = false
+    private var remoteSeekTargetMs = 0L
+    private var remoteSeekAtMs = 0L
+
     /** 音质自动降级重试的次数：0 = 首次，1 = 换地址重试，2+ = 降档。 */
     private var retryDepth = 0
 
@@ -254,6 +263,7 @@ class PlaybackController(
     ) {
         // 本地主动换歌：把上一次一起听留下的对齐锚点丢掉，免得补到这次播放上
         if (!applyingRemote) remoteStartAnchorMs = null
+        remoteSeekPending = false
         if (!isRetry) retryDepth = 0
         if (!keepQuality) quality = defaultQuality
         TrackMetaCache.remember(track)
@@ -509,6 +519,7 @@ class PlaybackController(
 
     override fun onStarted() {
         retryDepth = 0
+        remoteSeekPending = false
         _state.update { it.copy(playing = !pendingPause, buffering = false, bufferProgress = 1f, error = null) }
         if (pendingPause) {
             audio.pause()
@@ -522,6 +533,9 @@ class PlaybackController(
                 val lag = (Platform.nowEpochMs() - remoteStartAtEpochMs).coerceIn(0L, 8000L)
                 if (lag > 500L) {
                     val target = anchor + lag
+                    remoteSeekPending = true
+                    remoteSeekTargetMs = target
+                    remoteSeekAtMs = Platform.nowEpochMs()
                     audio.seekTo(target)
                     _state.update { it.copy(positionMs = target) }
                 }
@@ -531,6 +545,9 @@ class PlaybackController(
     }
 
     override fun onProgress(positionMs: Long, durationMs: Long) {
+        if (remoteSeekPending && abs(positionMs - remoteSeekTargetMs) <= 2500L) {
+            remoteSeekPending = false
+        }
         _state.update {
             it.copy(
                 positionMs = positionMs.coerceAtLeast(0L),
@@ -635,7 +652,17 @@ class PlaybackController(
                     audio.resume()
                     _state.update { it.copy(playing = true) }
                 }
-                if (abs(st.positionMs - snapshot.positionMs) > 1800L) {
+                val drift = abs(st.positionMs - snapshot.positionMs)
+                // 还没加载完（st.buffering）时别追快照：先把当前目标加载出来。
+                // 已经发出过 seek 但落点前，也别再覆盖：等 onProgress 到达目标附近再继续追。
+                if (remoteSeekPending && Platform.nowEpochMs() - remoteSeekAtMs > 30_000L) {
+                    remoteSeekPending = false
+                }
+                if (!st.buffering && !remoteSeekPending && drift > 1800L) {
+                    remoteSeekPending = true
+                    remoteSeekTargetMs = snapshot.positionMs
+                    remoteSeekAtMs = Platform.nowEpochMs()
+                    Log.i("party.seek pos=${snapshot.positionMs} drift=$drift")
                     audio.seekTo(snapshot.positionMs)
                     _state.update { it.copy(positionMs = snapshot.positionMs) }
                 }

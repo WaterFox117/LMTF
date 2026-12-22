@@ -35,6 +35,8 @@ class AndroidAudioEngine(private val context: Context) : AudioEngine {
     private var ticker: Job? = null
     private var prepared = false
     private var startedToken = 0
+    /** ExoPlayer 缓冲结束后要补一次 onStarted，把 buffering 状态清掉（一起听 seek 后会走这里）。 */
+    private var bufferingNotified = false
 
     override fun setListener(listener: AudioEngine.Listener?) {
         this.listener = listener
@@ -58,14 +60,18 @@ class AndroidAudioEngine(private val context: Context) : AudioEngine {
                         Player.STATE_READY -> {
                             prepared = true
                             val token = startedToken
-                            if (token > 0) {
-                                startedToken = 0
+                            startedToken = 0
+                            if (token > 0 || bufferingNotified) {
+                                bufferingNotified = false
                                 listener?.onStarted()
                             }
                             tick()
                         }
 
-                        Player.STATE_BUFFERING -> listener?.onBuffering(0f)
+                        Player.STATE_BUFFERING -> {
+                            bufferingNotified = true
+                            listener?.onBuffering(0f)
+                        }
                         Player.STATE_ENDED -> {
                             stopTicker()
                             listener?.onEnded()
@@ -98,6 +104,7 @@ class AndroidAudioEngine(private val context: Context) : AudioEngine {
         val exo = player()
         prepared = false
         startedToken = 1
+        bufferingNotified = false
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(
                 "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) " +
