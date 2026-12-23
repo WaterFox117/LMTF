@@ -102,6 +102,47 @@ class QqApi(private val http: Http) {
         }
     }
 
+    suspend fun searchPlaylists(keyword: String, limit: Int = 20): List<Playlist> {
+        val q = keyword.trim()
+        if (q.isEmpty()) return emptyList()
+        val payload = buildJsonObject {
+            put("comm", buildJsonObject {
+                put("ct", 19)
+                put("cv", 1859)
+                put("uin", "0")
+            })
+            put("req_0", buildJsonObject {
+                put("module", "music.search.SearchCgiService")
+                put("method", "DoSearchForQQMusicDesktop")
+                put("param", buildJsonObject {
+                    put("num_per_page", limit)
+                    put("page_num", 1)
+                    put("query", q)
+                    put("search_type", 3)
+                })
+            })
+        }
+        val text = runCatching {
+            http.postJson("https://u.y.qq.com/cgi-bin/musicu.fcg", payload.toString(), headers())
+        }.getOrNull() ?: return emptyList()
+        val root = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return emptyList()
+        val list = root.obj("req_0")?.obj("data")?.obj("body")?.obj("songlist")?.arr("list")?.objects().orEmpty()
+        return list.mapNotNull { p ->
+            val id = p.str("dissid")
+            if (id.isBlank()) return@mapNotNull null
+            val cover = p.str("imgurl")
+            Playlist(
+                source = MusicSource.QQ,
+                id = id,
+                name = p.str("dissname"),
+                coverUrl = if (cover.startsWith("http://")) "https://" + cover.removePrefix("http://") else cover,
+                trackCount = p.int("song_count"),
+                creator = p.obj("creator")?.str("name").orEmpty(),
+                description = p.str("introduction"),
+            )
+        }
+    }
+
     private fun cover(albumMid: String): String =
         if (albumMid.isBlank()) "" else "https://y.gtimg.cn/music/photo_new/T002R300x300M000$albumMid.jpg"
 

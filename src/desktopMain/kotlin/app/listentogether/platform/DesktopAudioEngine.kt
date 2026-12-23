@@ -5,6 +5,7 @@ import app.listentogether.core.MusicException
 import app.listentogether.core.net.MUSIC_USER_AGENT
 import app.listentogether.core.player.AudioDevice
 import app.listentogether.core.player.AudioEngine
+import com.synthbot.jasiohost.AsioDriver
 import javazoom.jl.decoder.Bitstream
 import javazoom.jl.decoder.Decoder
 import javazoom.jl.decoder.SampleBuffer
@@ -206,8 +207,18 @@ class DesktopAudioEngine : AudioEngine {
                 }
             }
         }
+        runCatching {
+            AsioDriver.getDriverNames().forEach { name ->
+                val id = "asio:$name"
+                if (result.none { it.id == id }) {
+                    result += AudioDevice(id, "ASIO：$name")
+                }
+            }
+        }.onFailure { Log.i("asio 设备枚举不可用：${it.message}") }
         return result
     }
+
+    override val supportsExclusive: Boolean = true
 
     override fun setOutputDevice(deviceId: String) {
         outputDeviceId = deviceId
@@ -222,6 +233,9 @@ class DesktopAudioEngine : AudioEngine {
 
     private fun openLine(format: AudioFormat): SourceDataLine {
         val id = outputDeviceId
+        if (id.startsWith("asio:")) {
+            return AsioSourceLine(id.removePrefix("asio:"))
+        }
         if (id.isNotBlank()) {
             val info = AudioSystem.getMixerInfo().firstOrNull { it.name == id }
             if (info != null) {

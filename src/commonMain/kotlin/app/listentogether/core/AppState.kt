@@ -368,6 +368,20 @@ class AppState(
         )
     }
 
+    fun setAudioExclusive(enabled: Boolean) {
+        if (config.audioExclusive == enabled) return
+        val isAsio = config.audioDevice.startsWith("asio:")
+        val nextDevice = if (enabled == isAsio) config.audioDevice else ""
+        config = config.copy(audioExclusive = enabled, audioDevice = nextDevice)
+        audio.setOutputDevice(nextDevice)
+        saveConfigNow()
+        if (player.state.value.current != null) player.seekTo(player.state.value.positionMs)
+        toast(
+            if (enabled) "已开启独占模式（ASIO），请选择 ASIO 输出设备" else "已关闭独占模式",
+            ToastKind.INFO,
+        )
+    }
+
     fun setTheme(key: String) {
         if (themeKey == key) return
         themeKey = key
@@ -441,7 +455,7 @@ class AppState(
         search = search.copy(query = text)
         searchJob?.cancel()
         if (text.isBlank()) {
-            search = search.copy(results = emptyList(), searched = false, error = null, loading = false)
+            search = search.copy(results = emptyList(), playlists = emptyList(), searched = false, error = null, loading = false)
             return
         }
         searchJob = scope.launch {
@@ -452,9 +466,29 @@ class AppState(
 
     fun switchSearchSource(source: MusicSource) {
         if (search.source == source) return
-        search = search.copy(source = source, results = emptyList(), searched = false, error = null)
+        search = search.copy(
+            source = source,
+            results = emptyList(),
+            playlists = emptyList(),
+            searched = false,
+            error = null,
+            loading = false,
+        )
         config = config.copy(lastSource = source.name)
         saveConfig()
+        if (search.query.isNotBlank()) performSearch()
+    }
+
+    fun switchSearchKind(kind: SearchKind) {
+        if (search.kind == kind) return
+        search = search.copy(
+            kind = kind,
+            results = emptyList(),
+            playlists = emptyList(),
+            searched = false,
+            error = null,
+            loading = false,
+        )
         if (search.query.isNotBlank()) performSearch()
     }
 
@@ -462,22 +496,37 @@ class AppState(
         val query = search.query.trim()
         if (query.isEmpty()) return
         val source = search.source
+        val kind = search.kind
         search = search.copy(loading = true, error = null, searched = true)
         scope.launch {
-            val result = runCatching {
-                when (source) {
-                    MusicSource.NETEASE -> netease.search(query, 50)
-                    MusicSource.QQ -> qq.search(query, 50)
+            if (kind == SearchKind.PLAYLIST) {
+                val result = runCatching {
+                    when (source) {
+                        MusicSource.NETEASE -> netease.searchPlaylists(query, 20)
+                        MusicSource.QQ -> qq.searchPlaylists(query, 20)
+                    }
                 }
+                if (search.source != source || search.kind != kind || search.query.trim() != query) return@launch
+                search = result.fold(
+                    onSuccess = { playlists -> search.copy(playlists = playlists, loading = false) },
+                    onFailure = { search.copy(loading = false, error = it.message ?: "搜索失败") },
+                )
+            } else {
+                val result = runCatching {
+                    when (source) {
+                        MusicSource.NETEASE -> netease.search(query, 50)
+                        MusicSource.QQ -> qq.search(query, 50)
+                    }
+                }
+                if (search.source != source || search.kind != kind || search.query.trim() != query) return@launch
+                search = result.fold(
+                    onSuccess = { tracks ->
+                        TrackMetaCache.rememberAll(tracks)
+                        search.copy(results = tracks, loading = false)
+                    },
+                    onFailure = { search.copy(loading = false, error = it.message ?: "搜索失败") },
+                )
             }
-            if (search.source != source || search.query.trim() != query) return@launch
-            search = result.fold(
-                onSuccess = { tracks ->
-                    TrackMetaCache.rememberAll(tracks)
-                    search.copy(results = tracks, loading = false)
-                },
-                onFailure = { search.copy(loading = false, error = it.message ?: "搜索失败") },
-            )
         }
     }
 

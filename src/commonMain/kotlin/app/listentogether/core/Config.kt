@@ -51,8 +51,10 @@ data class AppConfig(
     val islandNotifyMs: Int = 3500,
     /** 点击胶囊的行为：restore（回到主窗口）/ console（展开控制台）。 */
     val islandClickAction: String = "restore",
-    /** Java Sound Mixer 名称；空 = 系统默认设备 */
+    /** Java Sound Mixer 名称 / `asio:<驱动名>`；空 = 系统默认设备 */
     val audioDevice: String = "",
+    /** 独占模式：只列出 ASIO 输出设备（ASIO 本身会独占声卡） */
+    val audioExclusive: Boolean = false,
     /** 一起听方式：SERVER（自建服务器，默认）/ FIREBASE（备用） */
     val partyMode: String = "SERVER",
     /** 自建房间服务器地址，例如 ws://1.2.3.4:8090 */

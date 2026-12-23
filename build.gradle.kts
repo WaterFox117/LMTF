@@ -57,6 +57,8 @@ kotlin {
                 implementation("org.slf4j:slf4j-simple:2.0.17")
                 implementation("net.java.dev.jna:jna:5.14.0")
                 implementation("net.java.dev.jna:jna-platform:5.14.0")
+                // ASIO 驱动枚举 / 输出（Windows JNI），原生库随 resources 一起打包
+                implementation(files("libs/JAsioHost.jar"))
             }
         }
     }
@@ -65,6 +67,8 @@ kotlin {
 compose.desktop {
     application {
         mainClass = "app.listentogether.MainKt"
+        // 打包后 $APPDIR 由 jpackage 展开；开发时从项目根目录的 libs 找 jasiohost64.dll
+        jvmArgs += listOf("-Djava.library.path=\$APPDIR;libs")
 
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb)
@@ -87,6 +91,15 @@ compose.desktop {
                 shortcut = true
             }
         }
+    }
+}
+
+/** 把 ASIO 原生库放进打包后的 app 目录；createDistributable 生成 app image 后执行。 */
+tasks.matching { it.name == "createDistributable" }.configureEach {
+    doLast {
+        val appDir = layout.buildDirectory.dir("compose/binaries/main/app/ListenTogether/app").get().asFile
+        appDir.mkdirs()
+        rootProject.file("libs/jasiohost64.dll").copyTo(File(appDir, "jasiohost64.dll"), overwrite = true)
     }
 }
 
