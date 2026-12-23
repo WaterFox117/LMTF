@@ -27,6 +27,7 @@ internal class AsioSourceLine(private val driverName: String) : SourceDataLine {
     @Volatile private var closed = false
     @Volatile private var opened = false
     @Volatile private var running = false
+    @Volatile private var paused = false
     @Volatile private var driverStarted = false
     @Volatile private var positionFrames = 0L
     private var driver: AsioDriver? = null
@@ -168,6 +169,7 @@ internal class AsioSourceLine(private val driverName: String) : SourceDataLine {
             driverStarted = true
         }
         synchronized(lock) {
+            paused = false
             running = true
             lock.notifyAll()
         }
@@ -175,11 +177,12 @@ internal class AsioSourceLine(private val driverName: String) : SourceDataLine {
 
     override fun stop() {
         synchronized(lock) {
+            paused = true
             running = false
             lock.notifyAll()
         }
         // 暂停 / 停止时立即卸载 ASIO 驱动，把独占设备交还给系统；
-        // 恢复播放时 start() 会重新 acquireDriver()。
+        // 恢复播放时 start() 会重新 acquireDriver()。环形缓冲保留，恢复后接着放。
         releaseDriver()
     }
 
@@ -219,7 +222,7 @@ internal class AsioSourceLine(private val driverName: String) : SourceDataLine {
         }
         var done = 0
         synchronized(lock) {
-            while (done < samples.size && !closed) {
+            while (done < samples.size && !closed && !paused) {
                 val free = capacityShorts - size
                 if (free <= 0) {
                     lock.wait(50)
