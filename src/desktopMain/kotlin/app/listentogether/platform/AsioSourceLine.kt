@@ -48,6 +48,26 @@ internal class AsioSourceLine(private val driverName: String) : SourceDataLine {
         }
         channels = format.channels
         if (channels !in 1..8) throw LineUnavailableException("不支持的声道数：$channels")
+        this.format = format
+        // 引擎会在写满 0.2 秒 preroll 后才 line.start()；环形缓冲至少要能装下这段数据，
+        // 否则解码线程会卡在 write() 里，永远走不到 start()。
+        val capacityFrames = maxOf(512 * 8, format.sampleRate.toInt().coerceAtLeast(8000))
+        capacityShorts = capacityFrames * channels
+        ring = ShortArray(capacityShorts)
+        channelData = emptyArray()
+        readPos = 0
+        writePos = 0
+        size = 0
+        positionFrames = 0L
+        closed = false
+        opened = true
+        // 真正加载 ASIO 驱动推迟到 start()：open 只准备缓冲区，
+        // 暂停 / 切换输出时由 releaseDriver() 立即交还独占设备。
+    }
+
+    private fun acquireDriver() {
+        if (driver != null) return
+        val f = format ?: return
         val d = try {
             AsioDriver.getDriver(driverName)
         } catch (t: Throwable) {
@@ -56,30 +76,28 @@ internal class AsioSourceLine(private val driverName: String) : SourceDataLine {
         if (d.numChannelsOutput < channels) {
             throw LineUnavailableException("ASIO 驱动 $driverName 只有 ${d.numChannelsOutput} 个输出通道")
         }
-        val rate = format.sampleRate.toDouble()
+        val rate = f.sampleRate.toDouble()
         if (!d.canSampleRate(rate)) {
             throw LineUnavailableException("ASIO 驱动 $driverName 不支持 ${rate.toInt()} Hz")
         }
         d.setSampleRate(rate)
-        driver = d
-        outChannels = (0 until channels).map { d.getChannelOutput(it) }
         bufferFrames = d.bufferPreferredSize.takeIf { it > 0 } ?: 512
-        // 引擎会在写满 0.2 秒 preroll 后才 line.start()；环形缓冲至少要能装下这段数据，
-        // 否则解码线程会卡在 write() 里，永远走不到 start()。
-        val capacityFrames = maxOf(bufferFrames * 8, format.sampleRate.toInt().coerceAtLeast(8000))
-        capacityShorts = capacityFrames * channels
-        ring = ShortArray(capacityShorts)
         channelData = Array(channels) { FloatArray(bufferFrames) }
-        this.format = format
-        readPos = 0
-        writePos = 0
-        size = 0
-        positionFrames = 0L
-        closed = false
+        outChannels = (0 until channels).map { d.getChannelOutput(it) }
         d.addAsioDriverListener(listener)
         d.createBuffers(outChannels.toSet())
-        opened = true
-        Log.i("asio open driver=$driverName rate=${rate.toInt()} ch=$channels buffer=$bufferFrames")
+        driver = d
+        Log.i("asio acquire driver=$driverName rate=${rate.toInt()} ch=$channels buffer=$bufferFrames")
+    }
+
+    private fun releaseDriver() {
+        val d = driver ?: return
+        driver = null
+        outChannels = emptyList()
+        driverStarted = false
+        runCatching { d.shutdownAndUnloadDriver() }
+            .onFailure { Log.e("asio release 失败 driver=$driverName", it) }
+        Log.i("asio release driver=$driverName")
     }
 
     override fun open(format: AudioFormat) {
@@ -96,18 +114,13 @@ internal class AsioSourceLine(private val driverName: String) : SourceDataLine {
         closed = true
         opened = false
         running = false
-        driverStarted = false
         synchronized(lock) {
             size = 0
             readPos = 0
             writePos = 0
             lock.notifyAll()
         }
-        val d = driver
-        driver = null
-        outChannels = emptyList()
-        runCatching { d?.shutdownAndUnloadDriver() }
-            .onFailure { Log.e("asio close 失败 driver=$driverName", it) }
+        releaseDriver()
     }
 
     override fun isOpen(): Boolean = opened
@@ -126,9 +139,10 @@ internal class AsioSourceLine(private val driverName: String) : SourceDataLine {
     override fun removeLineListener(listener: LineListener) {}
 
     override fun drain() {
+        if (!running) return
         synchronized(lock) {
             var remaining = 60_000L
-            while (size > 0 && remaining > 0) {
+            while (size > 0 && running && remaining > 0) {
                 val step = 50L
                 lock.wait(step)
                 remaining -= step
@@ -147,6 +161,7 @@ internal class AsioSourceLine(private val driverName: String) : SourceDataLine {
 
     override fun start() {
         if (!opened) return
+        acquireDriver()
         val d = driver ?: return
         if (!driverStarted) {
             d.start()
@@ -163,6 +178,9 @@ internal class AsioSourceLine(private val driverName: String) : SourceDataLine {
             running = false
             lock.notifyAll()
         }
+        // 暂停 / 停止时立即卸载 ASIO 驱动，把独占设备交还给系统；
+        // 恢复播放时 start() 会重新 acquireDriver()。
+        releaseDriver()
     }
 
     override fun isRunning(): Boolean = running
@@ -233,7 +251,8 @@ internal class AsioSourceLine(private val driverName: String) : SourceDataLine {
         override fun bufferSwitch(sampleTime: Long, samplePosition: Long, activeChannels: Set<AsioChannel>) {
             if (!opened) return
             val chans = outChannels
-            if (chans.isEmpty()) return
+            val data = channelData
+            if (chans.isEmpty() || data.size < chans.size) return
             var played = false
             synchronized(lock) {
                 if (running && !closed) {
@@ -241,14 +260,14 @@ internal class AsioSourceLine(private val driverName: String) : SourceDataLine {
                     val availableFrames = size / channels
                     val n = minOf(frames, availableFrames)
                     for (ch in 0 until channels) {
-                        val data = channelData[ch]
+                        val out = data[ch]
                         var p = readPos + ch
                         for (f in 0 until n) {
-                            data[f] = ring[p].toFloat() / 32768f
+                            out[f] = ring[p].toFloat() / 32768f
                             p += channels
                             if (p >= capacityShorts) p -= capacityShorts
                         }
-                        for (f in n until frames) data[f] = 0f
+                        for (f in n until frames) out[f] = 0f
                     }
                     if (n > 0) {
                         val consumed = n * channels
@@ -262,7 +281,7 @@ internal class AsioSourceLine(private val driverName: String) : SourceDataLine {
             }
             if (played) {
                 for (idx in chans.indices) {
-                    runCatching { chans[idx].write(channelData[idx]) }
+                    runCatching { chans[idx].write(data[idx]) }
                 }
             } else {
                 val zeros = FloatArray(bufferFrames)
