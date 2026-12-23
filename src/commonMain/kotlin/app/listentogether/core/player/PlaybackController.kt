@@ -68,6 +68,15 @@ class PlaybackController(
     private var remoteStartAnchorMs: Long? = null
     private var remoteStartAtEpochMs: Long = 0L
 
+    /**
+     * 一起听：已经发出远端 seek，但播放线程还没真正落到目标位置。
+     * 落点前不再跟快照继续 seek：无损 FLAC 边下边播时 seek 要从头顺序解码到目标位置，
+     * 每 4 秒一次快照补充 seek 会把加载反复掐断，表现就是永远「缓冲中 0%」。
+     */
+    private var remoteSeekPending = false
+    private var remoteSeekTargetMs = 0L
+    private var remoteSeekAtMs = 0L
+
     /** 音质自动降级重试的次数：0 = 首次，1 = 换地址重试，2+ = 降档。 */
     private var retryDepth = 0
 
@@ -134,13 +143,25 @@ class PlaybackController(
         if (index >= 0) playAt(index) else playTrack(track)
     }
 
-    /** 把歌曲加入待播放队列（只有房主能加，客人只会收到提示）。 */
+    /** 把歌曲加入待播放队列；房主直接加，客人按房主开放的权限发起请求。 */
     fun addToQueue(track: Track) {
         val ps = party?.state?.value
         if (ps != null && ps.inRoom && !ps.isHost) {
-            onNotice("只有房主可以添加待播放歌曲")
+            if (!ps.allowGuestAddToQueue) {
+                onNotice("房主还没有开放成员添加歌曲")
+                return
+            }
+            if (_state.value.queue.any { it.key == track.key }) {
+                onNotice("队列里已经有这首歌了")
+                return
+            }
+            party?.requestAddToQueue(track)
             return
         }
+        addToQueueLocal(track)
+    }
+
+    private fun addToQueueLocal(track: Track) {
         val st = _state.value
         if (st.current == null) {
             playInternal(track, listOf(track), 0L, true)
@@ -254,6 +275,7 @@ class PlaybackController(
     ) {
         // 本地主动换歌：把上一次一起听留下的对齐锚点丢掉，免得补到这次播放上
         if (!applyingRemote) remoteStartAnchorMs = null
+        remoteSeekPending = false
         if (!isRetry) retryDepth = 0
         if (!keepQuality) quality = defaultQuality
         TrackMetaCache.remember(track)
@@ -509,6 +531,7 @@ class PlaybackController(
 
     override fun onStarted() {
         retryDepth = 0
+        remoteSeekPending = false
         _state.update { it.copy(playing = !pendingPause, buffering = false, bufferProgress = 1f, error = null) }
         if (pendingPause) {
             audio.pause()
@@ -522,6 +545,9 @@ class PlaybackController(
                 val lag = (Platform.nowEpochMs() - remoteStartAtEpochMs).coerceIn(0L, 8000L)
                 if (lag > 500L) {
                     val target = anchor + lag
+                    remoteSeekPending = true
+                    remoteSeekTargetMs = target
+                    remoteSeekAtMs = Platform.nowEpochMs()
                     audio.seekTo(target)
                     _state.update { it.copy(positionMs = target) }
                 }
@@ -531,6 +557,9 @@ class PlaybackController(
     }
 
     override fun onProgress(positionMs: Long, durationMs: Long) {
+        if (remoteSeekPending && abs(positionMs - remoteSeekTargetMs) <= 2500L) {
+            remoteSeekPending = false
+        }
         _state.update {
             it.copy(
                 positionMs = positionMs.coerceAtLeast(0L),
@@ -635,7 +664,17 @@ class PlaybackController(
                     audio.resume()
                     _state.update { it.copy(playing = true) }
                 }
-                if (abs(st.positionMs - snapshot.positionMs) > 1800L) {
+                val drift = abs(st.positionMs - snapshot.positionMs)
+                // 还没加载完（st.buffering）时别追快照：先把当前目标加载出来。
+                // 已经发出过 seek 但落点前，也别再覆盖：等 onProgress 到达目标附近再继续追。
+                if (remoteSeekPending && Platform.nowEpochMs() - remoteSeekAtMs > 30_000L) {
+                    remoteSeekPending = false
+                }
+                if (!st.buffering && !remoteSeekPending && drift > 1800L) {
+                    remoteSeekPending = true
+                    remoteSeekTargetMs = snapshot.positionMs
+                    remoteSeekAtMs = Platform.nowEpochMs()
+                    Log.i("party.seek pos=${snapshot.positionMs} drift=$drift")
                     audio.seekTo(snapshot.positionMs)
                     _state.update { it.copy(positionMs = snapshot.positionMs) }
                 }
@@ -659,6 +698,12 @@ class PlaybackController(
                     applyingRemote = false
                     playInternal(track, command.queue, 0L, true)
                     publish()
+                    return
+                }
+                PartyCommandKind.ADD_TRACK -> {
+                    val track = command.track ?: return
+                    applyingRemote = false
+                    addToQueueLocal(track)
                     return
                 }
                 PartyCommandKind.TOGGLE -> {

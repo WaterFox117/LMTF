@@ -9,6 +9,7 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -60,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import app.listentogether.core.BuildInfo
 import app.listentogether.core.ToastKind
 import app.listentogether.ui.LocalApp
+import app.listentogether.ui.LocalIsCompact
 import app.listentogether.ui.components.CoverArt
 import app.listentogether.ui.components.GhostPill
 import app.listentogether.ui.components.GlassSurface
@@ -82,6 +84,7 @@ private val FIREBASE_RULES_JSON = """
         "hostName": { ".validate": "newData.isString() && newData.val().length <= 64" },
         "protocol": { ".validate": "newData.isNumber()" },
         "memberControl": { ".validate": "newData.isBoolean()" },
+        "addControl": { ".validate": "newData.isBoolean()" },
         "createdAt": { ".validate": "newData.isNumber()" },
         "members": {
           "@@uid": {
@@ -114,7 +117,7 @@ private val FIREBASE_RULES_JSON = """
           ".validate": "newData.isString() && newData.val().length <= 400000"
         },
         "req": {
-          ".write": "auth != null && root.child('rooms').child(@@code).child('members').child(auth.uid).exists() && root.child('rooms').child(@@code).child('memberControl').val() === true",
+          ".write": "auth != null && (root.child('rooms').child(@@code).child('host').val() === auth.uid || (root.child('rooms').child(@@code).child('members').child(auth.uid).exists() && (root.child('rooms').child(@@code).child('memberControl').val() === true || root.child('rooms').child(@@code).child('addControl').val() === true)))",
           "id": { ".validate": "newData.isString() && newData.val().length <= 64" },
           "by": { ".validate": "newData.isString() && newData.val() === auth.uid" },
           "byName": { ".validate": "newData.isString() && newData.val().length <= 64" },
@@ -156,13 +159,17 @@ fun SettingsPage() {
 
     val sections = listOf("账号", "播放", "外观", "一起听", "关于")
     var section by remember { mutableStateOf(app.config.settingsSection.coerceIn(0, sections.lastIndex)) }
+    val compact = LocalIsCompact.current
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 24.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = if (compact) 20.dp else 30.dp, vertical = 24.dp)) {
         Text("设置", style = MaterialTheme.typography.headlineLarge, color = AppColors.text)
         Text("按你的习惯调好，改完立刻生效", color = AppColors.textDim, fontSize = 13.sp)
         Spacer(Modifier.height(14.dp))
         // 分组导航：一页里塞太多卡片很难找，按用途分四类
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             sections.forEachIndexed { index, title ->
                 SettingsTab(
                     title = title,
@@ -374,36 +381,51 @@ fun SettingsPage() {
 
             }
             if (section == 3) {
-        SettingsCard("一起听") {
-            var port by remember { mutableStateOf(app.config.roomPort.toString()) }
+        SettingsCard("房间服务器") {
+            var serverUrl by remember { mutableStateOf(app.config.serverUrl) }
             var nickname by remember { mutableStateOf(app.config.nickname) }
-            SettingLine("默认端口", "创建房间时使用，可被一起听页面临时覆盖。")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                BasicTextField(
-                    value = port,
-                    onValueChange = { port = it.filter { c -> c.isDigit() }.take(5) },
-                    modifier = Modifier
-                        .width(110.dp)
-                        .height(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(AppColors.hover)
-                        .border(1.dp, AppColors.hover, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp),
-                    singleLine = true,
-                    textStyle = TextStyle(color = AppColors.text, fontSize = 12.sp),
-                    cursorBrush = SolidColor(AppColors.accent),
-                )
-                Spacer(Modifier.width(10.dp))
-                GhostPill("保存端口", {
-                    val p = port.toIntOrNull()
-                    if (p != null && p in 1..65535) {
-                        app.hostRoomPortSave(p)
-                    } else {
-                        app.toast("端口需在 1-65535 之间", ToastKind.ERROR)
+            Text(
+                "所有平台默认连同一台服务器：把服务端跑在任意一台常开的电脑 / 云主机上，大家填同一个地址就能听同一秒。不知道填什么就用默认值，那是打包时写进客户端的共用地址。",
+                color = AppColors.textDim,
+                fontSize = 12.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(12.dp))
+            BasicTextField(
+                value = serverUrl,
+                onValueChange = { serverUrl = it.trim().take(120) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(AppColors.hover)
+                    .border(1.dp, AppColors.hover, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp),
+                singleLine = true,
+                textStyle = TextStyle(color = AppColors.text, fontSize = 12.sp),
+                cursorBrush = SolidColor(AppColors.accent),
+                decorationBox = { inner ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                        if (serverUrl.isEmpty()) {
+                            Text("ws://1.2.3.4:8090", color = AppColors.textFaint, fontSize = 11.sp)
+                        }
+                        inner()
                     }
-                })
+                },
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                GhostPill("保存地址", { app.setServerUrl(serverUrl) })
+                GhostPill("测试连接", { app.testServerConnection(serverUrl) })
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "启动服务端：在仓库根目录运行 gradlew :server:run（默认监听 0.0.0.0:8090，可用 LMTF_PORT 改端口）。",
+                color = AppColors.textFaint,
+                fontSize = 11.sp,
+                lineHeight = 17.sp,
+            )
+            Spacer(Modifier.height(16.dp))
             SettingLine("房间昵称", "成员在房间里看到的名字")
             BasicTextField(
                 value = nickname,
@@ -421,10 +443,16 @@ fun SettingsPage() {
             )
             Spacer(Modifier.height(10.dp))
             GhostPill("保存昵称", { app.setNickname(nickname) })
-
         }
 
-        SettingsCard("Firebase 云房间") {
+        SettingsCard("Firebase 云房间（备用）") {
+            Text(
+                "没有自己的服务器时，可以临时用 Firebase 实时数据库当房间。它需要你自己建一个 Firebase 项目，配置比自建服务器麻烦，只建议在应急时用。",
+                color = AppColors.textDim,
+                fontSize = 12.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(12.dp))
             var apiKey by remember { mutableStateOf(app.config.firebaseApiKey) }
             var dbUrl by remember { mutableStateOf(app.config.firebaseDatabaseUrl) }
             var relayUrl by remember { mutableStateOf(app.config.firebaseRelayUrl) }
@@ -512,7 +540,7 @@ fun SettingsPage() {
             if (rulesOpen) {
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "Firebase 控制台 → Realtime Database → 规则，把下面这段整个替换进去并发布（规则版本 2 · 2026-12-01）。" +
+                    "Firebase 控制台 → Realtime Database → 规则，把下面这段整个替换进去并发布（规则版本 3 · 2026-12-23）。" +
                         "在 DangoMusic 的校验基础上补了 queue 节点（房主可写）和 state.queueRev。" +
                         "1.5.0 起 state/req 只传歌曲身份（source/id/mediaId），歌名、封面等由本地缓存或按 ID 回查，不再进数据库。" +
                         "注意：填了 relayUrl 时请求走中转站的库，这段规则只对你自己的数据库生效。",
@@ -633,7 +661,7 @@ fun SettingsPage() {
                 )
                 SettingLine(
                     "点击胶囊",
-                    "点胶囊本体时做什么。切歌时自动展开的是信息卡，只有主动点开才是带控制按钮的控制台。",
+                    "点胶囊本体时做什么。切歌时自动展开的是信息卡，只有主动点开才是带控制按钮的控制台；控制台里点封面只回主窗口的播放页，点空白处收回。",
                     trailing = {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             ChoicePill("回到主窗口", app.config.islandClickAction != "console") {

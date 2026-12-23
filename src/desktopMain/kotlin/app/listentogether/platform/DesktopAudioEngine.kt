@@ -131,7 +131,6 @@ class DesktopAudioEngine : AudioEngine {
                 val player = PlaybackThread(part, startMs, autoPlay, 0L, source)
                 thread = player
                 streamLine = null
-                source.playbackStarted = true
                 player.start()
 
                 downloader.join()
@@ -377,6 +376,9 @@ class DesktopAudioEngine : AudioEngine {
 
         fun error(): Throwable? = failure
 
+        /** 下载成功收尾（不是中断/失败）。 */
+        fun isComplete(): Boolean = finished && failure == null
+
         fun appended(n: Long) {
             synchronized(lock) {
                 written += n
@@ -539,6 +541,14 @@ class DesktopAudioEngine : AudioEngine {
             lineStarted = true
         }
 
+        /** 播放线程真正开始出声时才通知 onStarted，同时让下载线程停止上报缓冲百分比。 */
+        private fun markStarted() {
+            if (started) return
+            started = true
+            source?.playbackStarted = true
+            listener?.onStarted()
+        }
+
         override fun run() {
             var start = initialStartMs
             var auto = autoPlayInitially
@@ -567,8 +577,10 @@ class DesktopAudioEngine : AudioEngine {
 
         /** @return true 表示正常播放到结尾 */
         private fun playFrom(startMs: Long, autoPlay: Boolean): Boolean {
-            // 边下边播时走「读到底就等」的流；完整缓存时还是普通文件流，跳转更快
-            val growing = source
+            // 边下边播时走「读到底就等」的流；完整缓存（或这次下载已经收尾）时走普通文件路径，
+            // 这样 FLAC 能按 seek table 随机定位、MP3 不用一边等下载一边跳帧。
+            // 一起听的客人中途加入后要追房主进度，这个区别很明显。
+            val growing = source?.takeIf { !it.isComplete() }
             if (isFlacFile(file)) {
                 return if (growing != null) playFlacStreaming(growing, startMs, autoPlay) else playFlacFrom(startMs, autoPlay)
             }
@@ -630,10 +642,7 @@ class DesktopAudioEngine : AudioEngine {
                         }
                         lineOpened = true
                         openProcessors(sample.sampleFrequency, sample.channelCount)
-                        if (!started) {
-                            started = true
-                            listener?.onStarted()
-                        }
+                        markStarted()
                     }
                     if (!paused) {
                         afterWrite(writePcm(toShorts(sample)), autoPlay)
@@ -643,18 +652,12 @@ class DesktopAudioEngine : AudioEngine {
                     val now = System.currentTimeMillis()
                     if (now - lastReport > 200L) {
                         lastReport = now
-                        if (!started && playing) {
-                            started = true
-                            listener?.onStarted()
-                        }
+                        if (!started && playing) markStarted()
                         // 正在跳转时不要上报旧位置，否则界面会先跳到目标又被打回原处
                         if (seekTarget == null) listener?.onProgress(positionMs, durationMs)
                     }
                 }
-                if (!started && playing) {
-                    started = true
-                    listener?.onStarted()
-                }
+                if (!started && playing) markStarted()
                 // 曲子比 preroll 还短：把攒下的缓冲放出来
                 startLineForced()
                 return true
@@ -728,10 +731,7 @@ class DesktopAudioEngine : AudioEngine {
                         }
                         lineOpened = true
                         openProcessors(sampleRate, channels)
-                        if (!started) {
-                            started = true
-                            listener?.onStarted()
-                        }
+                        markStarted()
                     }
                     val samples = toShorts16(pcm.data, offset, len - offset, bytesPerSample)
                     if (line == null) return
@@ -833,10 +833,7 @@ class DesktopAudioEngine : AudioEngine {
                         }
                         lineOpened = true
                         openProcessors(sampleRate, channels)
-                        if (!started) {
-                            started = true
-                            listener?.onStarted()
-                        }
+                        markStarted()
                     }
                     val samples = toShorts16(pcm.data, offset, len - offset, frameSize / channels)
                     if (line == null) return

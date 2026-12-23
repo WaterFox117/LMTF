@@ -2,7 +2,7 @@
 
 > 目的：新会话不必翻聊天记录就能接上进度。这里只记「现状 / 为什么 / 下一步」，
 > 设计层面的硬规则在 [DESIGN.md](DESIGN.md)，分层与协议在 [ARCHITECTURE.md](ARCHITECTURE.md)。
-> 最近更新：2026-12-02，版本 1.5.3。
+> 最近更新：2026-12-23，版本 1.6.0。
 
 ## 一、现在长什么样
 
@@ -231,3 +231,58 @@ Compose Desktop 单窗口播放器：无边框 + 圆角 14dp + DWM 亚克力，�
 5. **音频冒烟测试**（`gradlew audioSmoke [-PaudioUrl=<本地文件>]`）：本地起临时 HTTP 服务把文件喂给
    `DesktopAudioEngine`，校验 started / progress / pause-resume / seek，并统计插件 PCM 处理器的
    open/process/close。实测 FLAC（48kHz/24bit→16bit）与 MP3 两条路径都是 `result ok=true`。
+
+## 八、Android 版（`android` 分支，2026-12-08）
+
+目标：手机竖屏能真正用起来，和桌面共用 `commonMain`；平台差异只落在 `androidMain`。
+
+### 已完成
+
+- **构建**：AGP 8.7.3 + Kotlin 2.1.21，`compileSdk 35 / minSdk 26`，`assembleDebug` 产出约 21MB APK。
+- **共用层下沉**：新增 `jvmSharedMain`，桌面 / Android 共用一份实现——
+  `TcpPartyService`（原 `DesktopPartyService`，纯 `java.net` + JSON）、`ZxingQrRenderer`、
+  `JvmNeteaseCrypto`（EAPI / weapi）、`JvmHttpClient`（Ktor CIO）、`JvmPlatformSupport`
+  （网卡枚举 / 公网 IP / 时间）。各自的 `actual` 只做一行转发。
+- **androidMain**：`AndroidStorage`（`filesDir` / `cacheDir`，日志进 logcat + `app.log`）、
+  `AndroidAudioEngine`（Media3 ExoPlayer，带音频焦点、耳机拔出暂停、400ms 进度回调）、
+  `AndroidImageLoader`（`BitmapFactory` + 内存 LRU）、`MainActivity` / `LmtfApplication`
+  （`AppState` 挂在 Application 上，旋转不丢队列）。
+- **手机界面**：`ui/mobile/MobileApp` 是手机外壳——底部悬浮坞（曲库 / 搜索 / 一起听 / 设置）+
+  迷你播放器（封面、歌名、进度线、播放 / 下一首，点开进舞台）；`MobileStagePage` 是全屏舞台——
+  封面占满宽度、标题歌手居中、控制条在拇指区、歌词在下半屏、所有可点目标 ≥ 48dp。
+  `LocalIsCompact` 让共用页面自适应：首页 2 列、搜索音源切换换行、设置分组可横滑、
+  `TrackRow` 隐藏专辑 / 时长 / 音源徽章、一起听创建 / 加入卡改为竖排、登录浮层按屏宽收窄
+  （顺手修了浅色主题下登录浮层深底深字的问题）。
+
+### 请你在手机上验证
+
+```bash
+adb install -r build/outputs/apk/debug/listentogether-debug.apk
+```
+
+重点看：首页两列是否舒服、迷你播放器点开是否顺、播放 / 暂停 / 拖动进度、搜索并播放、
+网易云扫码登录、局域网建房（两台设备同一 Wi-Fi）、锁屏后是否还在放。
+
+### 已知缺口（下一步）
+
+1. 音频是流式播放，没有落地缓存；断网重播要重新拉流。可接 Media3 `SimpleCache`。
+2. 没有前台服务 / 媒体通知，切后台久了系统可能回收；下一步上 `MediaSessionService`。
+3. 平板 / 横屏还没单独排版（当前按手机竖屏设计）。
+4. 系统深色模式未联动，主题仍以 App 设置为准。
+5. 一起听「房间内」页面还没按窄屏重排（大厅已经竖排）。
+
+## 九、1.6.0（2026-12-23）
+
+1. **服务端配置文件**：`server.conf` 可指定 Java 路径（留空先用系统 PATH、起不来退回 JAVA_HOME）、
+   端口、监听地址和 JVM 参数；服务端也会读同目录 / 当前目录的 `server.conf`。
+2. **一起听入口先探测服务器**：进入页面先隐藏创建 / 加入房间并检测 `/health`；连不上时显示原因
+   和「去设置」按钮（直达 设置 → 一起听 → 房间服务器），可用后才显示房间卡片。
+3. **一起听权限拆分**：房主分别控制「允许成员控制播放」和「允许成员添加歌曲」；成员按权限
+   发起播放 / 加歌请求，服务端只把请求转给房主。Firebase 规则升到 v3（新增 `addControl`）。
+4. **修复客人中途加入一直「缓冲中 0%」**：无损 FLAC 需要顺序解码到房主进度，之前每 4 秒快照
+   都会 seek 打断加载；现在加载/seek 落点前不追快照，下载完成后走完整文件随机定位，并在真正
+   出声前持续刷新缓冲进度。
+5. **灵动岛二级点击**：展开控制台后点封面只回主窗口播放页；点其他空白处收回；控制按钮各自生效。
+6. **长待播放列表滚动优化**：队列只订阅队列 / 当前曲目变化，不再随每 200ms 播放进度重组；
+   房间待播放队列补 item key。
+7. **首页「随便听听」**：只从当前已登录的音乐平台里随机，未登录 QQ 音乐时不会再抽到 QQ 歌单。

@@ -35,6 +35,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,9 +53,15 @@ import app.listentogether.ui.LocalApp
 import app.listentogether.ui.theme.AppColors
 
 @Composable
-fun QueueDrawer() {
+fun QueueDrawer(width: androidx.compose.ui.unit.Dp = 390.dp) {
     val app = LocalApp.current
-    val state by app.player.state.collectAsState()
+    // 队列很长时不要跟着每 200ms 的播放进度重组整个抽屉，只订阅队列和当前曲目。
+    val queue by remember(app.player) {
+        app.player.state.map { it.queue }.distinctUntilChanged()
+    }.collectAsState(initial = app.player.state.value.queue)
+    val currentKey by remember(app.player) {
+        app.player.state.map { it.current?.key }.distinctUntilChanged()
+    }.collectAsState(initial = app.player.state.value.current?.key)
     // 浅色主题下队列面板是 L4 浮层：不透明 surface + 1dp 描边，不能沿用深色玻璃，
     // 否则整块深色会压在浅色内容上，像一块没跟着换主题的补丁。
     val light = AppColors.isLight
@@ -90,7 +99,7 @@ fun QueueDrawer() {
         ) {
             Box(
                 Modifier
-                    .width(390.dp)
+                    .width(width)
                     .fillMaxHeight()
                     // 面板空白处也要吃掉点击，否则会穿透到后面的遮罩上把抽屉关掉。
                     .pointerInput(Unit) { detectTapGestures { } }
@@ -113,12 +122,12 @@ fun QueueDrawer() {
                         Text("播放队列", color = AppColors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "${state.queue.size} 首",
+                            "${queue.size} 首",
                             color = AppColors.textFaint,
                             fontSize = 11.sp,
                             modifier = Modifier.weight(1f),
                         )
-                        if (state.queue.isNotEmpty()) {
+                        if (queue.isNotEmpty()) {
                             Text(
                                 "清空",
                                 color = AppColors.textDim,
@@ -141,7 +150,7 @@ fun QueueDrawer() {
                         }
                     }
                     Spacer(Modifier.height(14.dp))
-                    if (state.queue.isEmpty()) {
+                    if (queue.isEmpty()) {
                         EmptyState(
                             "还没排上歌",
                             "在歌单或搜索结果里点一下「加入队列」，歌就会排到这里，接下来按顺序放。",
@@ -150,11 +159,11 @@ fun QueueDrawer() {
                         )
                     } else {
                         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            itemsIndexed(state.queue, key = { _, t -> t.key }) { index, track ->
+                            itemsIndexed(queue, key = { _, t -> t.key }) { index, track ->
                                 QueueRow(
                                     track = track,
                                     index = index,
-                                    isCurrent = state.current?.key == track.key,
+                                    isCurrent = currentKey == track.key,
                                     onClick = { app.player.playAt(index) },
                                     onRemove = { app.player.removeFromQueue(index) },
                                 )

@@ -106,6 +106,8 @@ fun IslandPill(
     opaque: Boolean,
     opacity: Float,
     onClick: () -> Unit,
+    /** 展开的控制台里点封面：回到主窗口的播放器 / 待播放队列。信息卡不传（点卡片升级控制台）。 */
+    onCoverClick: (() -> Unit)? = null,
     onPrev: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -149,6 +151,7 @@ fun IslandPill(
                     duration = duration,
                     scale = scale,
                     showControls = current == IslandMode.CONSOLE,
+                    onCoverClick = if (current == IslandMode.CONSOLE) onCoverClick else null,
                     onPrev = onPrev,
                     onPlayPause = onPlayPause,
                     onNext = onNext,
@@ -198,6 +201,7 @@ private fun CardContent(
     duration: Long,
     scale: Float,
     showControls: Boolean,
+    onCoverClick: (() -> Unit)?,
     onPrev: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -208,13 +212,22 @@ private fun CardContent(
         playing -> "正在播放"
         else -> "已暂停"
     }
+    val coverInteraction = remember { MutableInteractionSource() }
     Column(
         Modifier
             .fillMaxSize()
             .padding(start = 14.dp * scale, end = 14.dp * scale, top = 11.dp * scale, bottom = 11.dp * scale),
     ) {
         Row(Modifier.fillMaxWidth().height(56.dp * scale), verticalAlignment = Alignment.CenterVertically) {
-            CoverArt(track.coverUrl, Modifier.size(56.dp * scale), corner = 16.dp * scale)
+            val coverModifier = if (showControls && onCoverClick != null) {
+                Modifier
+                    .size(56.dp * scale)
+                    .clip(RoundedCornerShape(16.dp * scale))
+                    .clickable(interactionSource = coverInteraction, indication = null, onClick = onCoverClick)
+            } else {
+                Modifier.size(56.dp * scale)
+            }
+            CoverArt(track.coverUrl, coverModifier, corner = 16.dp * scale)
             Spacer(Modifier.width(13.dp * scale))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

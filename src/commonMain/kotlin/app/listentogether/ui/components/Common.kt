@@ -87,6 +87,7 @@ import app.listentogether.core.PlayerState
 import app.listentogether.core.Track
 import app.listentogether.core.formatDuration
 import app.listentogether.ui.LocalApp
+import app.listentogether.ui.LocalIsCompact
 import app.listentogether.ui.LocalImageLoader
 import app.listentogether.ui.theme.AppColors
 
@@ -314,6 +315,9 @@ fun TrackRow(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    // 手机竖屏只保留「序号 / 封面 / 歌名+歌手 / 加队列」；
+    // 专辑、时长、音源徽章在窄屏上会把歌名挤到只剩省略号。
+    val compact = LocalIsCompact.current
     Row(
         modifier
             .fillMaxWidth()
@@ -355,16 +359,18 @@ fun TrackRow(
             Spacer(Modifier.height(3.dp))
             Text(track.artists, color = AppColors.textDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text(
-            text = track.album,
-            color = AppColors.textFaint,
-            fontSize = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-        )
-        Text(track.durationText, color = AppColors.textDim, fontSize = 12.sp, modifier = Modifier.width(48.dp))
-        SourceBadge(track.source, Modifier.width(64.dp))
+        if (!compact) {
+            Text(
+                text = track.album,
+                color = AppColors.textFaint,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+            )
+            Text(track.durationText, color = AppColors.textDim, fontSize = 12.sp, modifier = Modifier.width(48.dp))
+            SourceBadge(track.source, Modifier.width(64.dp))
+        }
         if (onAddToQueue != null) {
             Spacer(Modifier.width(4.dp))
             Box(

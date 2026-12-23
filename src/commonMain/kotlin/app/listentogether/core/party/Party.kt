@@ -28,7 +28,7 @@ data class PartySnapshot(
     val atEpochMs: Long = 0L,
 )
 
-enum class PartyCommandKind { PLAY_TRACK, TOGGLE, SEEK, NEXT, PREV }
+enum class PartyCommandKind { PLAY_TRACK, ADD_TRACK, TOGGLE, SEEK, NEXT, PREV }
 
 data class PartyCommand(
     val kind: PartyCommandKind,
@@ -38,15 +38,21 @@ data class PartyCommand(
     val playing: Boolean = false,
 )
 
+/**
+ * 一起听的连接方式。
+ *  - SERVER   自建服务器（主方案）：一条 WebSocket，房间在服务端内存里；
+ *  - FIREBASE 备用：没有自己的服务器时，用 Firebase 实时数据库凑一个房间。
+ * 局域网直连已弃用。
+ */
 enum class PartyMode(val label: String) {
-    LOCAL("局域网直连"),
-    FIREBASE("Firebase 云房间"),
+    SERVER("自建服务器"),
+    FIREBASE("Firebase（备用）"),
 }
 
 data class PartyUiState(
     val inRoom: Boolean = false,
     val isHost: Boolean = false,
-    val mode: PartyMode = PartyMode.LOCAL,
+    val mode: PartyMode = PartyMode.SERVER,
     val roomCode: String = "",
     val address: String = "",
     val myName: String = "",
@@ -54,6 +60,7 @@ data class PartyUiState(
     val chats: List<PartyChatMessage> = emptyList(),
     val snapshot: PartySnapshot? = null,
     val allowGuestControl: Boolean = true,
+    val allowGuestAddToQueue: Boolean = true,
     val connecting: Boolean = false,
     val status: String = "",
     val error: String? = null,
@@ -95,6 +102,9 @@ interface PartyService {
 
     fun requestPlayTrack(track: Track, queue: List<Track>)
 
+    /** 客人请求把一首歌加进待播放队列；房主收到后按自己的权限决定是否加入。 */
+    fun requestAddToQueue(track: Track) {}
+
     fun requestToggle(playing: Boolean, positionMs: Long)
 
     fun requestSeek(positionMs: Long)
@@ -107,8 +117,14 @@ interface PartyService {
 
     fun setAllowGuestControl(allow: Boolean)
 
+    /** 房主是否允许成员把歌曲加入待播放队列；和播放控制权限互相独立。 */
+    fun setAllowGuestAddToQueue(allow: Boolean) {}
+
     /** Firebase 模式下由 AppState 注入连接参数；TCP 实现忽略。 */
     fun updateCloudConfig(apiKey: String, databaseUrl: String, relayUrl: String = "") {}
+
+    /** 自建服务器地址（`ws://host:port`）；Firebase 实现忽略。 */
+    fun updateServerConfig(url: String) {}
 
     /** 云房间注入歌曲元信息解析器；局域网实现忽略。 */
     fun setTrackResolver(resolver: PartyTrackResolver) {}

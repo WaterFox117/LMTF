@@ -16,7 +16,7 @@ import com.google.zxing.qrcode.encoder.Encoder
  * 这里刻意不走 ImageIO / Skia 图片编解码：打包后的 jlink 运行时裁剪过模块，
  * 之前那条路径在部分环境会静默失败，界面就只剩下占位图标。
  */
-class DesktopQrRenderer : QrRenderer {
+class ZxingQrRenderer : QrRenderer {
     override fun render(text: String, sizePx: Int): ImageBitmap? = runCatching {
         val hints = mutableMapOf<EncodeHintType, Any>(
             EncodeHintType.CHARACTER_SET to "UTF-8",

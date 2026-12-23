@@ -37,7 +37,7 @@ class AppState(
     val images: ImageLoader,
     val qrRenderer: QrRenderer,
     val audio: AudioEngine,
-    private val localParty: PartyService,
+    private val serverParty: PartyService,
     private val cloudParty: PartyService,
     initialConfig: AppConfig,
     /** 第三方插件；桌面端启动时扫描 plugins 目录后传入。 */
@@ -67,12 +67,12 @@ class AppState(
 
     /** 当前一起听后端：局域网 TCP 或 Firebase 云房间。 */
     var party by mutableStateOf<PartyService>(
-        if (initialConfig.partyMode.equals("FIREBASE", ignoreCase = true)) cloudParty else localParty,
+        if (initialConfig.partyMode.equals("FIREBASE", ignoreCase = true)) cloudParty else serverParty,
     )
         private set
 
     val activePartyMode: PartyMode
-        get() = if (party === cloudParty) PartyMode.FIREBASE else PartyMode.LOCAL
+        get() = if (party === cloudParty) PartyMode.FIREBASE else PartyMode.SERVER
 
     val firebaseConfigured: Boolean
         get() = config.firebaseDatabaseUrl.isNotBlank()
@@ -140,9 +140,10 @@ class AppState(
         }
 
         cloudParty.updateCloudConfig(config.firebaseApiKey, config.firebaseDatabaseUrl, config.firebaseRelayUrl)
+        serverParty.updateServerConfig(config.serverUrl)
         // 云房间只传歌曲身份（source/id/mediaId）：展示信息先查本地缓存，
         // 缓存没有再按 ID 回源平台详情接口，回源结果同样写回缓存。封面 URL 不进数据库。
-        cloudParty.setTrackResolver(object : PartyTrackResolver {
+        val trackResolver = object : PartyTrackResolver {
             override suspend fun resolveOne(source: MusicSource, id: String, mediaId: String): Track? {
                 if (id.isBlank()) return null
                 TrackMetaCache.find(source, id)?.let { return it }
@@ -190,8 +191,10 @@ class AppState(
                     )
                 }
             }
-        })
-        localParty.attach(player)
+        }
+        cloudParty.setTrackResolver(trackResolver)
+        serverParty.setTrackResolver(trackResolver)
+        serverParty.attach(player)
         cloudParty.attach(player)
         party.attach(player)
         player.attachParty(party)
@@ -264,11 +267,61 @@ class AppState(
             return
         }
         if (mode == activePartyMode) return
-        party = if (mode == PartyMode.FIREBASE) cloudParty else localParty
+        party = if (mode == PartyMode.FIREBASE) cloudParty else serverParty
+        if (mode == PartyMode.SERVER) serverParty.updateServerConfig(config.serverUrl)
         player.attachParty(party)
         config = config.copy(partyMode = mode.name)
         saveConfigNow()
         toast("一起听方式：${mode.label}", ToastKind.SUCCESS)
+    }
+
+    /** 自建服务器地址；保存后立即用于下一次连接。 */
+    fun setServerUrl(url: String) {
+        val clean = url.trim()
+        if (clean == config.serverUrl) return
+        config = config.copy(serverUrl = clean)
+        serverParty.updateServerConfig(clean)
+        saveConfigNow()
+        toast("服务器地址已保存", ToastKind.SUCCESS)
+    }
+
+    /** 设置页「测试连接」：自建服务器走 /health，Firebase 走原来的自检。 */
+    /**
+     * 设置页「房间服务器 → 测试连接」：**永远测自建服务器**，和当前房间模式无关。
+     * 以前这里调的是 `party.testCloudConnection()`，模式停在 Firebase 时会误弹「Firebase 连接成功」。
+     */
+    fun testServerConnection(url: String) {
+        val clean = url.trim()
+        if (clean.isBlank()) {
+            toast("先填服务器地址，例如 ws://1.2.3.4:8090", ToastKind.ERROR)
+            return
+        }
+        serverParty.updateServerConfig(clean)
+        scope.launch {
+            toast("正在测试 $clean …", ToastKind.INFO)
+            serverParty.testCloudConnection()
+                .onSuccess { toast(it, ToastKind.SUCCESS) }
+                .onFailure { error ->
+                    toast("服务器连接失败：${error.message ?: "连不上"}", ToastKind.ERROR)
+                }
+        }
+    }
+
+    /**
+     * 进入「一起听」时静默探测服务器，不弹 toast，结果交给页面展示。
+     * 用已保存的 serverUrl；从设置页保存后回到「一起听」会重新探测。
+     */
+    suspend fun probePartyServer(): Result<String> {
+        val clean = config.serverUrl.trim()
+        if (clean.isBlank()) return Result.failure(Exception("还没有填写服务器地址"))
+        serverParty.updateServerConfig(clean)
+        return serverParty.testCloudConnection()
+    }
+
+    /** 从「一起听」跳到 设置 → 一起听（「房间服务器」就在这一组）。 */
+    fun openPartyServerSettings() {
+        setSettingsSection(3)
+        page = Page.Settings
     }
 
     private fun applyFirebaseConfig(apiKey: String, databaseUrl: String, relayUrl: String) {
@@ -476,7 +529,18 @@ class AppState(
     }
 
     fun surpriseMe() {
-        val pool = (home.playlists + home.toplists).filter { it.trackCount != 0 }
+        // 只从已经登录的平台里随机：没登录 QQ 音乐就不要抽到 QQ 歌单，否则点开也播不了。
+        val loggedSources = buildSet {
+            if (neteaseLoggedIn) add(MusicSource.NETEASE)
+            if (qqLoggedIn) add(MusicSource.QQ)
+        }
+        if (loggedSources.isEmpty()) {
+            toast("先在设置里登录一个音乐平台，再随便听听", ToastKind.INFO)
+            return
+        }
+        val pool = (home.playlists + home.toplists).filter {
+            it.trackCount != 0 && it.source in loggedSources
+        }
         val playlist = pool.randomOrNull() ?: run {
             toast("推荐还在路上，稍后再试", ToastKind.INFO)
             return
@@ -662,11 +726,6 @@ class AppState(
                 toast("房间已创建：$address", ToastKind.SUCCESS)
             }.onFailure {
                 toast(it.message ?: "创建房间失败", ToastKind.ERROR)
-            }
-        }
-        if (activePartyMode == PartyMode.LOCAL) {
-            scope.launch {
-                publicIp = runCatching { Platform.publicIpAddress() }.getOrNull()
             }
         }
     }

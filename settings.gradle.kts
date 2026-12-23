@@ -1,5 +1,8 @@
 rootProject.name = "listentogether"
 
+// 自建房间服务端：单独一个 JVM 工程，`./gradlew :server:run`
+include(":server")
+
 pluginManagement {
     repositories {
         google {

@@ -9,7 +9,7 @@ plugins {
 }
 
 group = "app.listentogether"
-version = "1.5.8"
+version = "1.6.0"
 
 kotlin {
     jvm("desktop") {
@@ -37,11 +37,20 @@ kotlin {
                 implementation("com.google.zxing:core:3.5.3")
             }
         }
+        // 桌面端与 Android 共用的 JVM 实现（Android 分支上复用）：TCP 房间、二维码、
+        // 网易云加密、HTTP 工厂这些「和 UI / 系统无关」的代码放这里。
+        val jvmSharedMain by creating {
+            dependsOn(commonMain)
+            dependencies {
+                implementation("io.ktor:ktor-client-cio:3.1.3")
+                implementation("io.ktor:ktor-client-websockets:3.1.3")
+            }
+        }
         val desktopMain by getting {
+            dependsOn(jvmSharedMain)
             dependencies {
                 implementation(compose.desktop.currentOs)
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
-                implementation("io.ktor:ktor-client-cio:3.1.3")
                 implementation("javazoom:jlayer:1.0.1")
                 // FLAC 解码：提供 Java Sound SPI，AudioSystem 能直接读 .flac
                 implementation("org.jflac:jflac-codec:1.5.2")
@@ -60,7 +69,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb)
             packageName = "ListenTogether"
-            packageVersion = "1.5.8"
+            packageVersion = "1.6.0"
             description = "一起听 - 网易云 / QQ 音乐桌面播放器"
             vendor = "ListenTogether"
             modules("java.desktop", "java.net.http", "jdk.unsupported")
@@ -104,19 +113,6 @@ tasks.register<JavaExec>("neteaseProbe") {
     args = listOf(
         (project.findProperty("cookie") as? String) ?: "",
         (project.findProperty("id") as? String) ?: "29999176",
-    )
-}
-
-/** 云房间自检：gradlew partyProbe -Pconfig=<config.json> */
-tasks.register<JavaExec>("partyProbe") {
-    group = "verification"
-    description = "同一进程内起房主+客人，验证 Firebase 云房间的同步与指令链路"
-    val mainCompilation = kotlin.targets.getByName("desktop").compilations.getByName("main")
-    classpath = files(mainCompilation.output.allOutputs, mainCompilation.runtimeDependencyFiles)
-    mainClass.set("app.listentogether.PartyProbeKt")
-    args = listOf(
-        (project.findProperty("config") as? String) ?: "",
-        (project.findProperty("mode") as? String) ?: "relay",
     )
 }
 

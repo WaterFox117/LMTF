@@ -75,7 +75,7 @@
   - 歌曲不同 → 加载新歌并 seek 到目标位置；
   - 歌曲相同 → 播放/暂停状态对齐；位置差超过 1.8 秒才 seek，避免频繁抖动；
 - 房主每 4 秒广播一次按时间外推后的快照，迟到加入的人也能跳到当前进度。
-- 访客的播放控制默认受房主开关限制；命令被拒绝时以系统聊天提示。
+- 访客的播放控制和加歌分别受房主两个开关限制；命令被拒绝时以系统聊天提示。
 
 ### 3.2 Firebase 云房间
 
@@ -84,7 +84,7 @@
 ```
 rooms/{code}/
   host: uid              hostName: string
-  memberControl: bool    createdAt: ms
+  memberControl: bool    addControl: bool    createdAt: ms
   members/{uid}: { name, lastSeen }
   state: { track, pos, playing, queue, at }
   chats/{pushId}: { from, text, at }

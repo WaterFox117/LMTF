@@ -30,6 +30,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.rememberWindowState
 import app.listentogether.core.AppState
+import app.listentogether.core.Page
 import app.listentogether.platform.WindowsGlass
 import app.listentogether.ui.LocalApp
 import app.listentogether.ui.LocalImageLoader
@@ -254,6 +255,14 @@ fun DynamicIslandWindow(
                             } else {
                                 restore(mainWindow)
                             }
+                        },
+                        onCoverClick = {
+                            // 二级点击：展开控制台后点封面，只回主窗口的播放页（不顺手打开队列）；
+                            // 点其他空白处仍由上面的 onClick 收回，控制按钮各自消费点击。
+                            app.page = Page.Stage
+                            app.queueOpen = false
+                            expanded = false
+                            restore(mainWindow)
                         },
                         onPrev = { app.player.previous() },
                         onPlayPause = { app.player.toggle() },
