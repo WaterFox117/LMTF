@@ -350,6 +350,10 @@ class ServerPartyService(private val storage: Storage) : PartyService {
         sendCommand(PartyCommand(PartyCommandKind.PLAY_TRACK, track = track, queue = queue))
     }
 
+    override fun requestAddToQueue(track: Track) {
+        sendCommand(PartyCommand(PartyCommandKind.ADD_TRACK, track = track))
+    }
+
     override fun requestToggle(playing: Boolean, positionMs: Long) {
         sendCommand(PartyCommand(PartyCommandKind.TOGGLE, positionMs = positionMs, playing = playing))
     }

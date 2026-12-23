@@ -352,6 +352,10 @@ class FirebasePartyService(
         sendRequest(PartyCommandKind.PLAY_TRACK, track = track, queue = queue)
     }
 
+    override fun requestAddToQueue(track: Track) {
+        sendRequest(PartyCommandKind.ADD_TRACK, track = track)
+    }
+
     override fun requestToggle(playing: Boolean, positionMs: Long) {
         sendRequest(PartyCommandKind.TOGGLE, positionMs = positionMs, playing = playing)
     }

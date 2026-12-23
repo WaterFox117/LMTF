@@ -52,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -432,10 +433,13 @@ private fun ServerGateCard(
 private fun Room(app: AppState, party: PartyUiState) {
     val clipboard = LocalClipboardManager.current
     val snapshot = party.snapshot
-    val playerState by app.player.state.collectAsState()
-    val upcoming = remember(playerState.queue, playerState.index) {
-        if (playerState.queue.isEmpty()) emptyList()
-        else playerState.queue.drop((playerState.index + 1).coerceIn(0, playerState.queue.size))
+    // 只订阅「队列 / 当前索引」的变化，不跟着每 200ms 的播放进度重组整张待播放队列。
+    val upcoming by remember {
+        derivedStateOf {
+            val st = app.player.state.value
+            if (st.queue.isEmpty()) emptyList()
+            else st.queue.drop((st.index + 1).coerceIn(0, st.queue.size))
+        }
     }
     val port = party.address.substringAfterLast(':', "25888")
     val cloud = party.mode == PartyMode.FIREBASE || app.activePartyMode == PartyMode.FIREBASE
@@ -592,7 +596,7 @@ private fun Room(app: AppState, party: PartyUiState) {
                     }
                     Spacer(Modifier.weight(1f))
                     if (party.isHost) {
-                        Text("允许成员控制播放", color = AppColors.textDim, fontSize = 11.sp)
+                        Text("允许成员控制播放与加歌", color = AppColors.textDim, fontSize = 11.sp)
                         Spacer(Modifier.width(8.dp))
                         Switch(
                             checked = party.allowGuestControl,
@@ -606,7 +610,7 @@ private fun Room(app: AppState, party: PartyUiState) {
                         )
                     } else {
                         Text(
-                            if (party.allowGuestControl) "房主已开放控制" else "仅房主可控制播放",
+                            if (party.allowGuestControl) "房主已开放控制与加歌" else "仅房主可控制播放与加歌",
                             color = if (party.allowGuestControl) AppColors.success else AppColors.warning,
                             fontSize = 11.sp,
                         )
@@ -676,7 +680,7 @@ private fun Room(app: AppState, party: PartyUiState) {
                                 )
                             }
                             else -> LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                itemsIndexed(upcoming) { index, track ->
+                                itemsIndexed(upcoming, key = { _, track -> track.key }) { index, track ->
                                     Row(
                                         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).padding(vertical = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -695,7 +699,7 @@ private fun Room(app: AppState, party: PartyUiState) {
                                         }
                                         Text(track.durationText, color = AppColors.textFaint, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 8.dp))
                                         if (party.isHost) {
-                                            GhostPill("移除", { app.player.removeFromQueue(playerState.index + 1 + index) })
+                                            GhostPill("移除", { app.player.removeFromQueue(app.player.state.value.index + 1 + index) })
                                         }
                                     }
                                 }

@@ -143,13 +143,25 @@ class PlaybackController(
         if (index >= 0) playAt(index) else playTrack(track)
     }
 
-    /** 把歌曲加入待播放队列（只有房主能加，客人只会收到提示）。 */
+    /** 把歌曲加入待播放队列；房主直接加，客人按房主开放的权限发起请求。 */
     fun addToQueue(track: Track) {
         val ps = party?.state?.value
         if (ps != null && ps.inRoom && !ps.isHost) {
-            onNotice("只有房主可以添加待播放歌曲")
+            if (!ps.allowGuestControl) {
+                onNotice("房主还没有开放成员添加歌曲")
+                return
+            }
+            if (_state.value.queue.any { it.key == track.key }) {
+                onNotice("队列里已经有这首歌了")
+                return
+            }
+            party?.requestAddToQueue(track)
             return
         }
+        addToQueueLocal(track)
+    }
+
+    private fun addToQueueLocal(track: Track) {
         val st = _state.value
         if (st.current == null) {
             playInternal(track, listOf(track), 0L, true)
@@ -686,6 +698,12 @@ class PlaybackController(
                     applyingRemote = false
                     playInternal(track, command.queue, 0L, true)
                     publish()
+                    return
+                }
+                PartyCommandKind.ADD_TRACK -> {
+                    val track = command.track ?: return
+                    applyingRemote = false
+                    addToQueueLocal(track)
                     return
                 }
                 PartyCommandKind.TOGGLE -> {

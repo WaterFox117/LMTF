@@ -194,6 +194,7 @@ fun PartyCommand.toCloudRequest(id: String, by: String, byName: String, now: Lon
     val t = track
     val opName = when (kind) {
         PartyCommandKind.PLAY_TRACK -> "PLAY_TRACK"
+        PartyCommandKind.ADD_TRACK -> "ADD_TRACK"
         PartyCommandKind.TOGGLE -> if (playing) "RESUME" else "PAUSE"
         PartyCommandKind.SEEK -> "SEEK"
         PartyCommandKind.NEXT -> "NEXT"
@@ -221,6 +222,7 @@ suspend fun CloudRequest.toCommand(
 ): PartyCommand {
     val kind = when (op) {
         "PLAY_TRACK" -> PartyCommandKind.PLAY_TRACK
+        "ADD_TRACK" -> PartyCommandKind.ADD_TRACK
         "RESUME", "PAUSE", "TOGGLE" -> PartyCommandKind.TOGGLE
         "SEEK" -> PartyCommandKind.SEEK
         "NEXT" -> PartyCommandKind.NEXT

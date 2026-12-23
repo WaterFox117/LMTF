@@ -28,7 +28,7 @@ data class PartySnapshot(
     val atEpochMs: Long = 0L,
 )
 
-enum class PartyCommandKind { PLAY_TRACK, TOGGLE, SEEK, NEXT, PREV }
+enum class PartyCommandKind { PLAY_TRACK, ADD_TRACK, TOGGLE, SEEK, NEXT, PREV }
 
 data class PartyCommand(
     val kind: PartyCommandKind,
@@ -100,6 +100,9 @@ interface PartyService {
     fun publish(snapshot: PartySnapshot)
 
     fun requestPlayTrack(track: Track, queue: List<Track>)
+
+    /** 客人请求把一首歌加进待播放队列；房主收到后按自己的权限决定是否加入。 */
+    fun requestAddToQueue(track: Track) {}
 
     fun requestToggle(playing: Boolean, positionMs: Long)
 
