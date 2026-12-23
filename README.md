@@ -17,9 +17,9 @@
 
 到 [Releases](https://github.com/WaterFox117/LMTF/releases) 下载，第一次用建议装 MSI，装完从开始菜单就能打开：
 
-- `ListenTogether-1.6.0.msi`：Windows 安装包（推荐）；
-- `ListenTogether-windows-x64-1.6.0.zip`：免安装版，解压后双击 `ListenTogether.exe`（Windows x64）；
-- `lmtf-server-1.6.0.zip`：一起听房间服务端（自建服务器用；Windows / Linux / macOS / Docker 都可跑）；
+- `ListenTogether-1.6.1.msi`：Windows 安装包（推荐）；
+- `ListenTogether-windows-x64-1.6.1.zip`：免安装版，解压后双击 `ListenTogether.exe`（Windows x64）；
+- `lmtf-server-1.6.1.zip`：一起听房间服务端（自建服务器用；Windows / Linux / macOS / Docker 都可跑）；
 - `SHA256SUMS.txt`：校验值，介意完整性可以核一下。
 
 > 不用装 Java：两个包都自带运行时。1.5.3 起不再发布 jar。
@@ -83,8 +83,8 @@ gradlew.bat run
 
 仓库里的 `dist/` 已经包含构建好的 Windows x64 便携版：
 
-- `dist/ListenTogether-windows-x64-1.6.0/ListenTogether.exe`（整个文件夹；压缩包是 `dist/ListenTogether-windows-x64-1.6.0.zip`）
-- 安装包：`dist/ListenTogether-1.6.0.msi`；重新打包用 `pwsh tools/package-msi.ps1`（见下文）
+- `dist/ListenTogether-windows-x64-1.6.1/ListenTogether.exe`（整个文件夹；压缩包是 `dist/ListenTogether-windows-x64-1.6.1.zip`）
+- 安装包：`dist/ListenTogether-1.6.1.msi`；重新打包用 `pwsh tools/package-msi.ps1`（见下文）
 
 整个 `ListenTogether-windows-x64` 文件夹可以拷贝到其他 Windows 电脑直接运行，不需要安装 JDK。
 
@@ -317,6 +317,7 @@ adb install -r build/outputs/apk/debug/listentogether-debug.apk
 ## 许可
 
 [GPL-3.0](LICENSE)。音乐内容版权归各平台与版权方所有，本项目不附带任何音频资源。
+
 
 
 
