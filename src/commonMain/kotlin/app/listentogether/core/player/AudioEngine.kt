@@ -44,6 +44,9 @@ interface AudioEngine {
     /** 可选输出设备；空 id 表示系统默认。 */
     fun outputDevices(): List<AudioDevice> = listOf(AudioDevice("", "系统默认", isDefault = true))
 
+    /** 是否支持独占输出（桌面端 ASIO）；Android 端没有这个选项。 */
+    val supportsExclusive: Boolean get() = false
+
     fun setOutputDevice(deviceId: String) {}
 
     /** 插件注册的 PCM 后处理器；不支持后处理的实现可以不覆写。 */

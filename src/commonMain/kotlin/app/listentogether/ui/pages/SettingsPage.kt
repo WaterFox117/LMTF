@@ -326,6 +326,8 @@ fun SettingsPage() {
         SettingsCard("音频输出") {
             var devices by remember { mutableStateOf(app.audio.outputDevices()) }
             var selected by remember { mutableStateOf(app.config.audioDevice) }
+            val exclusive = app.config.audioExclusive
+            val shownDevices = devices.filter { if (exclusive) it.id.startsWith("asio:") else !it.id.startsWith("asio:") }
             Text(
                 "默认跟随 Windows 当前默认输出设备。如果切歌后没有声音，或声音进了虚拟声卡 / 串流设备，可以在这里指定物理声卡；切换后当前歌曲会从当前位置重新打开输出。",
                 color = AppColors.textDim,
@@ -333,7 +335,39 @@ fun SettingsPage() {
                 lineHeight = 19.sp,
             )
             Spacer(Modifier.height(10.dp))
-            devices.forEach { device ->
+            if (app.audio.supportsExclusive) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("独占模式（ASIO）", color = AppColors.text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            if (exclusive) "只列出系统里安装的 ASIO 驱动；ASIO 会独占声卡，能绕过系统混音。"
+                            else "关闭时使用普通 Java Sound 输出；开启后列出 ASIO 驱动（如 Topping / ASIO4ALL）。",
+                            color = AppColors.textFaint,
+                            fontSize = 11.sp,
+                            lineHeight = 17.sp,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    IslandSwitch(exclusive) { on ->
+                        app.setAudioExclusive(on)
+                        selected = app.config.audioDevice
+                        devices = app.audio.outputDevices()
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+            if (shownDevices.isEmpty()) {
+                Text(
+                    if (exclusive) "没有找到 ASIO 驱动。请先安装声卡厂商的 ASIO 驱动或 ASIO4ALL，再点下面刷新设备。"
+                    else "没有找到可用输出设备。",
+                    color = AppColors.textFaint,
+                    fontSize = 11.sp,
+                    lineHeight = 17.sp,
+                )
+                Spacer(Modifier.height(4.dp))
+            }
+            shownDevices.forEach { device ->
                 Row(
                     Modifier
                         .fillMaxWidth()

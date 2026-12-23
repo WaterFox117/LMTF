@@ -18,10 +18,14 @@ data class ToastMessage(
 
 enum class ToastKind { INFO, SUCCESS, ERROR }
 
+enum class SearchKind { SONG, PLAYLIST }
+
 data class SearchUiState(
     val query: String = "",
     val source: MusicSource = MusicSource.NETEASE,
+    val kind: SearchKind = SearchKind.SONG,
     val results: List<Track> = emptyList(),
+    val playlists: List<Playlist> = emptyList(),
     val loading: Boolean = false,
     val error: String? = null,
     val searched: Boolean = false,

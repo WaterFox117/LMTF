@@ -3,6 +3,9 @@ package app.listentogether.ui.pages
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,11 +40,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.listentogether.core.MusicSource
+import app.listentogether.core.Playlist
+import app.listentogether.core.SearchKind
 import app.listentogether.ui.LocalApp
 import app.listentogether.ui.LocalIsCompact
+import app.listentogether.ui.components.CoverArt
 import app.listentogether.ui.components.EmptyState
 import app.listentogether.ui.components.ErrorState
 import app.listentogether.ui.components.LoadingState
@@ -63,7 +71,24 @@ fun SearchPage() {
         Text("想听什么直接搜，网易云和 QQ 音乐一起找", color = AppColors.textDim, fontSize = 13.sp)
         Spacer(Modifier.height(20.dp))
 
-        // 手机竖屏：搜索框占满整行，音源切换放到下一行右侧；桌面保持同一行。
+        // 手机竖屏：搜索框占满整行，内容类型 / 音源切换放到下一行右侧；桌面保持同一行。
+        val kindSwitch: @Composable () -> Unit = {
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(AppColors.hover)
+                    .border(1.dp, AppColors.border, RoundedCornerShape(50))
+                    .padding(4.dp),
+            ) {
+                SourceSegment("歌曲", search.kind == SearchKind.SONG) {
+                    app.switchSearchKind(SearchKind.SONG)
+                }
+                SourceSegment("歌单", search.kind == SearchKind.PLAYLIST) {
+                    app.switchSearchKind(SearchKind.PLAYLIST)
+                }
+            }
+        }
+        val placeholder = if (search.kind == SearchKind.PLAYLIST) "搜索歌单、主题…" else "搜索歌曲、歌手、专辑…"
         val sourceSwitch: @Composable () -> Unit = {
             Row(
                 Modifier
@@ -86,24 +111,34 @@ fun SearchPage() {
             Column {
                 SearchField(
                     value = search.query,
-                    placeholder = "搜索歌曲、歌手、专辑…",
+                    placeholder = placeholder,
                     onValueChange = { app.updateSearchQuery(it) },
                     onClear = { app.updateSearchQuery("") },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(10.dp))
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { sourceSwitch() }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    kindSwitch()
+                    Spacer(Modifier.width(8.dp))
+                    sourceSwitch()
+                }
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SearchField(
                     value = search.query,
-                    placeholder = "搜索歌曲、歌手、专辑…",
+                    placeholder = placeholder,
                     onValueChange = { app.updateSearchQuery(it) },
                     onClear = { app.updateSearchQuery("") },
                     modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(12.dp))
+                kindSwitch()
+                Spacer(Modifier.width(8.dp))
                 sourceSwitch()
             }
         }
@@ -113,6 +148,30 @@ fun SearchPage() {
             search.loading -> LoadingState(text = "正在搜索 ${search.query}…")
             search.error != null -> ErrorState(search.error) { app.performSearch() }
             !search.searched && search.query.isBlank() -> SearchSuggestions()
+            search.kind == SearchKind.PLAYLIST -> {
+                if (search.playlists.isEmpty()) {
+                    EmptyState(
+                        "这个关键词没搜到歌单",
+                        "换个说法试试，或者切到另一个平台——两边的曲库不完全一样。",
+                        Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "找到 ${search.playlists.size} 个歌单",
+                            color = AppColors.textDim,
+                            fontSize = 12.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SourceBadge(search.source)
+                    }
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                        itemsIndexed(search.playlists, key = { _, p -> "${p.source}-${p.id}" }) { _, playlist ->
+                            PlaylistResultRow(playlist)
+                        }
+                    }
+                }
+            }
             search.results.isEmpty() -> EmptyState(
                 "这个关键词没搜到歌",
                 "换个说法试试，或者切到另一个平台——两边的曲库不完全一样。",
@@ -140,6 +199,54 @@ fun SearchPage() {
                             onAddToQueue = { app.player.addToQueue(track) },
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistResultRow(playlist: Playlist) {
+    val app = LocalApp.current
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (hovered) AppColors.hover else Color.Transparent)
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null) { app.openPlaylist(playlist) }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CoverArt(playlist.coverUrl, Modifier.size(54.dp), corner = 12.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                playlist.name,
+                color = AppColors.text,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(3.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SourceBadge(playlist.source)
+                Spacer(Modifier.width(6.dp))
+                val meta = listOfNotNull(
+                    playlist.creator.takeIf { it.isNotBlank() },
+                    if (playlist.trackCount > 0) "${playlist.trackCount} 首" else null,
+                ).joinToString(" · ")
+                if (meta.isNotBlank()) {
+                    Text(
+                        meta,
+                        color = AppColors.textFaint,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

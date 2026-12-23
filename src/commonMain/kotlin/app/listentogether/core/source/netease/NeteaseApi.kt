@@ -431,6 +431,32 @@ class NeteaseApi(private val http: Http) {
         }.orEmpty()
     }
 
+    suspend fun searchPlaylists(keyword: String, limit: Int = 20): List<Playlist> {
+        val q = keyword.trim()
+        if (q.isEmpty()) return emptyList()
+        val text = runCatching {
+            http.getText(
+                "https://music.163.com/api/cloudsearch/pc?s=${q.encodeURLParameter()}&type=1000&offset=0&limit=$limit",
+                headers(),
+            )
+        }.getOrNull() ?: return emptyList()
+        val root = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return emptyList()
+        return root.obj("result")?.arr("playlists")?.objects().orEmpty().mapNotNull { p ->
+            val id = p.long("id")
+            if (id <= 0) return@mapNotNull null
+            val cover = p.str("coverImgUrl")
+            Playlist(
+                source = MusicSource.NETEASE,
+                id = id.toString(),
+                name = p.str("name"),
+                coverUrl = if (cover.startsWith("http://")) "https://" + cover.removePrefix("http://") else cover,
+                trackCount = p.int("trackCount"),
+                creator = p.obj("creator")?.str("nickname").orEmpty(),
+                description = p.str("description"),
+            )
+        }
+    }
+
     suspend fun playlistTracks(playlistId: String): List<Track> {
         val text = http.getText(
             "https://music.163.com/api/v6/playlist/detail?id=$playlistId&n=500&s=0",
