@@ -10,7 +10,7 @@ plugins {
 }
 
 group = "app.listentogether"
-version = "1.5.8"
+version = "1.6.0"
 
 kotlin {
     jvm("desktop") {
@@ -91,8 +91,8 @@ android {
         applicationId = "app.listentogether"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.5.8"
+        versionCode = 2
+        versionName = "1.6.0"
     }
 
     sourceSets["main"].manifest.srcFile("src/androidMain/AndroidManifest.xml")
@@ -127,7 +127,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb)
             packageName = "ListenTogether"
-            packageVersion = "1.5.8"
+            packageVersion = "1.6.0"
             description = "一起听 - 网易云 / QQ 音乐桌面播放器"
             vendor = "ListenTogether"
             modules("java.desktop", "java.net.http", "jdk.unsupported")
