@@ -52,11 +52,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -434,12 +435,13 @@ private fun Room(app: AppState, party: PartyUiState) {
     val clipboard = LocalClipboardManager.current
     val snapshot = party.snapshot
     // 只订阅「队列 / 当前索引」的变化，不跟着每 200ms 的播放进度重组整张待播放队列。
-    val upcoming by remember {
-        derivedStateOf {
-            val st = app.player.state.value
-            if (st.queue.isEmpty()) emptyList()
-            else st.queue.drop((st.index + 1).coerceIn(0, st.queue.size))
-        }
+    val queueAndIndex by remember(app.player) {
+        app.player.state.map { it.queue to it.index }.distinctUntilChanged()
+    }.collectAsState(initial = app.player.state.value.let { it.queue to it.index })
+    val upcoming = remember(queueAndIndex) {
+        val (queue, index) = queueAndIndex
+        if (queue.isEmpty()) emptyList()
+        else queue.drop((index + 1).coerceIn(0, queue.size))
     }
     val port = party.address.substringAfterLast(':', "25888")
     val cloud = party.mode == PartyMode.FIREBASE || app.activePartyMode == PartyMode.FIREBASE

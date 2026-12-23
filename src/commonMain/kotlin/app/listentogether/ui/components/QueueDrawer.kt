@@ -33,9 +33,11 @@ import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,8 +56,12 @@ import app.listentogether.ui.theme.AppColors
 fun QueueDrawer(width: androidx.compose.ui.unit.Dp = 390.dp) {
     val app = LocalApp.current
     // 队列很长时不要跟着每 200ms 的播放进度重组整个抽屉，只订阅队列和当前曲目。
-    val queue by remember { derivedStateOf { app.player.state.value.queue } }
-    val currentKey by remember { derivedStateOf { app.player.state.value.current?.key } }
+    val queue by remember(app.player) {
+        app.player.state.map { it.queue }.distinctUntilChanged()
+    }.collectAsState(initial = app.player.state.value.queue)
+    val currentKey by remember(app.player) {
+        app.player.state.map { it.current?.key }.distinctUntilChanged()
+    }.collectAsState(initial = app.player.state.value.current?.key)
     // 浅色主题下队列面板是 L4 浮层：不透明 surface + 1dp 描边，不能沿用深色玻璃，
     // 否则整块深色会压在浅色内容上，像一块没跟着换主题的补丁。
     val light = AppColors.isLight
