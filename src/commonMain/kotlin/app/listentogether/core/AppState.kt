@@ -529,7 +529,18 @@ class AppState(
     }
 
     fun surpriseMe() {
-        val pool = (home.playlists + home.toplists).filter { it.trackCount != 0 }
+        // 只从已经登录的平台里随机：没登录 QQ 音乐就不要抽到 QQ 歌单，否则点开也播不了。
+        val loggedSources = buildSet {
+            if (neteaseLoggedIn) add(MusicSource.NETEASE)
+            if (qqLoggedIn) add(MusicSource.QQ)
+        }
+        if (loggedSources.isEmpty()) {
+            toast("先在设置里登录一个音乐平台，再随便听听", ToastKind.INFO)
+            return
+        }
+        val pool = (home.playlists + home.toplists).filter {
+            it.trackCount != 0 && it.source in loggedSources
+        }
         val playlist = pool.randomOrNull() ?: run {
             toast("推荐还在路上，稍后再试", ToastKind.INFO)
             return

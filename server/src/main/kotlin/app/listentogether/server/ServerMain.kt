@@ -142,6 +142,7 @@ private class Room(val code: String) {
     var hostId: String = ""
     var hostName: String = ""
     var memberControl: Boolean = true
+    var addControl: Boolean = true
     var stateJson: String? = null
     var queueRev: Int = 0
     var queue: String = ""
@@ -203,8 +204,12 @@ private suspend fun io.ktor.server.websocket.DefaultWebSocketServerSession.handl
                 "req" -> {
                     val member = room.members[uid] ?: return@consumeEach
                     if (member.isHost) return@consumeEach
-                    if (!room.memberControl) return@consumeEach
-                    broadcast(room, text, except = uid)
+                    val op = obj["req"]?.jsonObject?.get("op")?.jsonPrimitive?.content
+                    val allowed = if (op == "ADD_TRACK") room.addControl else room.memberControl
+                    if (!allowed) return@consumeEach
+                    // 请求只转给房主；其他成员不需要看到 / 处理别人的控制请求。
+                    val host = synchronized(room) { room.members[room.hostId] }
+                    if (host != null) runCatching { host.session.send(text) }
                 }
                 "chat" -> {
                     val message = buildJsonObject {
@@ -219,6 +224,11 @@ private suspend fun io.ktor.server.websocket.DefaultWebSocketServerSession.handl
                 "allow" -> {
                     if (!room.members[uid]?.isHost.orFalse()) return@consumeEach
                     room.memberControl = obj["value"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
+                    broadcastMembers(room)
+                }
+                "allowAdd" -> {
+                    if (!room.members[uid]?.isHost.orFalse()) return@consumeEach
+                    room.addControl = obj["value"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
                     broadcastMembers(room)
                 }
                 "ping" -> send("""{"type":"pong","t":${obj["t"]?.jsonPrimitive?.content ?: "0"}}""")
@@ -245,6 +255,7 @@ private fun welcomeMessage(room: Room, uid: String, isHost: Boolean): String = b
     put("uid", uid)
     put("host", isHost)
     put("memberControl", room.memberControl)
+    put("addControl", room.addControl)
     put("members", memberArray(room))
     room.stateJson?.let { raw -> Json.parseToJsonElement(raw).jsonObject["state"]?.let { el -> put("state", el) } }
     put("queueRev", room.queueRev)
@@ -267,6 +278,7 @@ private suspend fun broadcastMembers(room: Room) {
     val payload = buildJsonObject {
         put("type", "members")
         put("memberControl", room.memberControl)
+        put("addControl", room.addControl)
         put("hostId", room.hostId)
         put("members", memberArray(room))
     }.toString()

@@ -227,7 +227,13 @@ class ServerPartyService(private val storage: Storage) : PartyService {
             "req" -> {
                 obj["req"]?.let { element ->
                     runCatching { json.decodeFromJsonElement(CloudRequest.serializer(), element) }.getOrNull()
-                        ?.takeIf { it.by != uid && _state.value.allowGuestControl }
+                        ?.takeIf {
+                            it.by != uid && isHost && if (it.op == "ADD_TRACK") {
+                                _state.value.allowGuestAddToQueue
+                            } else {
+                                _state.value.allowGuestControl
+                            }
+                        }
                         ?.let { request ->
                             val command = request.toCommand(
                                 resolveOne = { source, id, mediaId -> resolveTrack(source, id, mediaId) },
@@ -261,6 +267,7 @@ class ServerPartyService(private val storage: Storage) : PartyService {
 
     private fun updateMembers(obj: JsonObject) {
         val allow = obj["memberControl"]?.jsonPrimitive?.content?.toBoolean() ?: true
+        val allowAdd = obj["addControl"]?.jsonPrimitive?.content?.toBoolean() ?: true
         val hostId = obj["hostId"]?.jsonPrimitive?.content.orEmpty()
         val members = runCatching {
             json.parseToJsonElement(obj["members"].toString()).let { element ->
@@ -276,7 +283,7 @@ class ServerPartyService(private val storage: Storage) : PartyService {
             }
         }.getOrDefault(emptyList())
         if (hostId.isNotBlank()) isHost = hostId == uid
-        _state.update { it.copy(members = members, allowGuestControl = allow, isHost = isHost) }
+        _state.update { it.copy(members = members, allowGuestControl = allow, allowGuestAddToQueue = allowAdd, isHost = isHost) }
     }
 
     private suspend fun applyState(state: CloudState) {
@@ -369,7 +376,12 @@ class ServerPartyService(private val storage: Storage) : PartyService {
     private fun sendCommand(command: PartyCommand) {
         val socket = socket ?: return
         if (isHost) return
-        if (!_state.value.allowGuestControl) return
+        val allowed = if (command.kind == PartyCommandKind.ADD_TRACK) {
+            _state.value.allowGuestAddToQueue
+        } else {
+            _state.value.allowGuestControl
+        }
+        if (!allowed) return
         scope.launch {
             runCatching {
                 val request = command.toCloudRequest(
@@ -405,6 +417,17 @@ class ServerPartyService(private val storage: Storage) : PartyService {
         scope.launch {
             runCatching {
                 socket.send(Frame.Text(buildJsonObject { put("type", "allow"); put("value", allow) }.toString()))
+            }
+        }
+    }
+
+    override fun setAllowGuestAddToQueue(allow: Boolean) {
+        val socket = socket ?: return
+        if (!isHost) return
+        _state.update { it.copy(allowGuestAddToQueue = allow) }
+        scope.launch {
+            runCatching {
+                socket.send(Frame.Text(buildJsonObject { put("type", "allowAdd"); put("value", allow) }.toString()))
             }
         }
     }

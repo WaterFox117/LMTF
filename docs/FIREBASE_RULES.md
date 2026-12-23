@@ -1,12 +1,12 @@
-# Firebase 数据库规则（规则版本 2）
+# Firebase 数据库规则（规则版本 3）
 
 > 可直接粘贴的完整规则：[firebase-rules.json](firebase-rules.json)。
-> 应用 1.5.0 里「设置 → Firebase 云房间 → 复制规则」给的是同一份内容
+> 应用 1.5.8 里「设置 → Firebase 云房间 → 复制规则」给的是同一份内容
 > （源码里用 `@@` 占位符代替 `$`，复制时会替换，避免 Kotlin 字符串插值）。
 
 ## 这版规则
 
-- 对应应用版本 **1.5.0**（2026-12-01），规则版本 **2**。
+- 对应应用版本 **1.5.8**（2026-12-23），规则版本 **3**。
 - `rooms/$code` 的接管超时是 **400000ms**（约 6 分 40 秒）：房主每 5 秒写一次心跳，正常不会触发；
   房主进程崩溃且不再心跳时，其他成员可以接管房间。
 - `queue` / `req.tracks` 上限 **400000 字符**。1.5.0 起队列只存
@@ -19,11 +19,11 @@
 
 | 路径 | 读 | 写 | 内容 |
 |---|---|---|---|
-| `rooms/$code` | 已登录 | 建房 / 房主 / 房主失联接管 | `host`、`hostName`、`protocol`、`memberControl`、`createdAt` |
+| `rooms/$code` | 已登录 | 建房 / 房主 / 房主失联接管 | `host`、`hostName`、`protocol`、`memberControl`、`addControl`、`createdAt` |
 | `rooms/$code/members/$uid` | 已登录 | 本人（房主可清理） | `name`、`lastSeen`、预留 `failedTrack` |
 | `rooms/$code/state` | 已登录 | 仅房主 | 当前曲身份（`source/nativeId/mediaId`）、`duration`、`pos`、`playing`、`at`、`queueRev` |
 | `rooms/$code/queue` | 已登录 | 仅房主 | 队列身份行（`source|id|mediaId`，≤400k 字符） |
-| `rooms/$code/req` | 已登录 | 成员 + `memberControl=true` | 一次控制请求；`by` 必须等于写入者；`tracks` 是队列身份行 |
+| `rooms/$code/req` | 已登录 | 成员 + `memberControl` 或 `addControl`（房主可删） | 一次控制 / 加歌请求；`by` 必须等于写入者；`tracks` 是队列身份行 |
 | `clock/$uid` | 仅本人 | 仅本人 | 服务器时间戳，用于对时 |
 
 规则语义补充：
@@ -42,7 +42,7 @@
 ## 安全与限制
 
 - `rooms/$code` 对所有已登录用户可读，房间口令是唯一门槛。口令是 4–8 位数字，
-  知道口令的人可以把自己写进 `members`，并在 `memberControl=true` 时控制播放；不要公开到不可信的地方。
+  知道口令的人可以把自己写进 `members`，并在 `memberControl=true` 时控制播放、在 `addControl=true` 时申请加歌；不要公开到不可信的地方。
 - 房主 400 秒无心跳后可被接管；离开房间会删除整个 `rooms/$code`。
 - 规则里没有 `chats` 节点：应用尝试写聊天会被拒，聊天只在本机显示。
 - 1.5.0 与旧版本混用：旧客户端收到新消息时歌名/封面为空（只按 ID 播放），
@@ -52,6 +52,8 @@
 
 ## 变更记录
 
+- **v3 · 2026-12-23（应用 1.5.8）**：新增 `addControl`，把「允许成员添加歌曲」从
+  `memberControl` 里拆成独立开关；`req` 写入只要任一权限为真，具体操作由房主端校验。
 - **v2 · 2026-12-01（应用 1.5.0）**：接管 400000ms；`queue` / `tracks` 上限 400000；
   兼容只传歌曲身份的新同步协议。
 - **v1 · 2026-11-30**：在 DangoMusic 规则基础上加入 `queue` 节点与 `state.queueRev`。

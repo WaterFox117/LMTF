@@ -596,24 +596,28 @@ private fun Room(app: AppState, party: PartyUiState) {
                     }
                     Spacer(Modifier.weight(1f))
                     if (party.isHost) {
-                        Text("允许成员控制播放与加歌", color = AppColors.textDim, fontSize = 11.sp)
-                        Spacer(Modifier.width(8.dp))
-                        Switch(
-                            checked = party.allowGuestControl,
-                            onCheckedChange = { app.party.setAllowGuestControl(it) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color(0xFF1A0710),
-                                checkedTrackColor = AppColors.accent,
-                                uncheckedThumbColor = AppColors.textDim,
-                                uncheckedTrackColor = Color.White.copy(alpha = 0.12f),
-                            ),
-                        )
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            PermissionSwitch("允许成员控制播放", party.allowGuestControl) {
+                                app.party.setAllowGuestControl(it)
+                            }
+                            PermissionSwitch("允许成员添加歌曲", party.allowGuestAddToQueue) {
+                                app.party.setAllowGuestAddToQueue(it)
+                            }
+                        }
                     } else {
-                        Text(
-                            if (party.allowGuestControl) "房主已开放控制与加歌" else "仅房主可控制播放与加歌",
-                            color = if (party.allowGuestControl) AppColors.success else AppColors.warning,
-                            fontSize = 11.sp,
-                        )
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                "播放控制：${if (party.allowGuestControl) "已开放" else "仅房主"}",
+                                color = if (party.allowGuestControl) AppColors.success else AppColors.warning,
+                                fontSize = 11.sp,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                "添加歌曲：${if (party.allowGuestAddToQueue) "已开放" else "仅房主"}",
+                                color = if (party.allowGuestAddToQueue) AppColors.success else AppColors.warning,
+                                fontSize = 11.sp,
+                            )
+                        }
                     }
                 }
             }
@@ -734,6 +738,24 @@ private fun Room(app: AppState, party: PartyUiState) {
 }
 
 
+
+@Composable
+private fun PermissionSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = AppColors.textDim, fontSize = 11.sp)
+        Spacer(Modifier.width(8.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color(0xFF1A0710),
+                checkedTrackColor = AppColors.accent,
+                uncheckedThumbColor = AppColors.textDim,
+                uncheckedTrackColor = Color.White.copy(alpha = 0.12f),
+            ),
+        )
+    }
+}
 
 @Composable
 private fun InfoLine(text: String) {

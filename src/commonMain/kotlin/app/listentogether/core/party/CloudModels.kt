@@ -24,6 +24,7 @@ data class CloudRoom(
     val hostName: String = "",
     val protocol: Int = 1,
     val memberControl: Boolean = true,
+    val addControl: Boolean = true,
     val createdAt: Long = 0L,
     val members: Map<String, CloudMember> = emptyMap(),
     val state: CloudState? = null,

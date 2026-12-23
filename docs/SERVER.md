@@ -123,8 +123,8 @@ ws(s)://host:port/ws?room=<6位口令>&uid=<客户端唯一id>&name=<昵称>&rol
 
 | type | 说明 |
 |---|---|
-| `welcome` | 握手回包：`room`、`uid`、`host`、`memberControl`、`members[]`、可选的 `state` / `queue` / `queueRev` |
-| `members` | 成员、谁在主持、是否允许成员控制播放 |
+| `welcome` | 握手回包：`room`、`uid`、`host`、`memberControl`、`addControl`、`members[]`、可选的 `state` / `queue` / `queueRev` |
+| `members` | 成员、谁在主持、是否允许成员控制播放（`memberControl`）、是否允许成员添加歌曲（`addControl`） |
 | `state` | 房主的播放状态（原样转发，`state.at` 由服务端盖时间戳） |
 | `queue` | 队列（`tracks` 是 `NETEASE\|id\|mediaId` 行格式，只在变化时发） |
 | `req` | 成员发出的播放指令（转给房主） |
@@ -141,6 +141,7 @@ ws(s)://host:port/ws?room=<6位口令>&uid=<客户端唯一id>&name=<昵称>&rol
 | `req` | 成员 | 播放指令（`CloudRequest` 结构，见 `core/party/CloudModels.kt`） |
 | `chat` | 所有人 | `text`，最长 500 字 |
 | `allow` | 房主 | 是否允许成员控制播放 |
+| `allowAdd` | 房主 | 是否允许成员添加待播放歌曲（与播放控制互相独立） |
 | `ping` | 所有人 | 心跳 |
 
 ### 省带宽的三条规则

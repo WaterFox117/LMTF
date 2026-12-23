@@ -147,7 +147,7 @@ class PlaybackController(
     fun addToQueue(track: Track) {
         val ps = party?.state?.value
         if (ps != null && ps.inRoom && !ps.isHost) {
-            if (!ps.allowGuestControl) {
+            if (!ps.allowGuestAddToQueue) {
                 onNotice("房主还没有开放成员添加歌曲")
                 return
             }

@@ -60,6 +60,7 @@ data class PartyUiState(
     val chats: List<PartyChatMessage> = emptyList(),
     val snapshot: PartySnapshot? = null,
     val allowGuestControl: Boolean = true,
+    val allowGuestAddToQueue: Boolean = true,
     val connecting: Boolean = false,
     val status: String = "",
     val error: String? = null,
@@ -115,6 +116,9 @@ interface PartyService {
     fun sendChat(text: String)
 
     fun setAllowGuestControl(allow: Boolean)
+
+    /** 房主是否允许成员把歌曲加入待播放队列；和播放控制权限互相独立。 */
+    fun setAllowGuestAddToQueue(allow: Boolean) {}
 
     /** Firebase 模式下由 AppState 注入连接参数；TCP 实现忽略。 */
     fun updateCloudConfig(apiKey: String, databaseUrl: String, relayUrl: String = "") {}

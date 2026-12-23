@@ -189,6 +189,7 @@ class FirebasePartyService(
             myName = myName,
             members = listOf(PartyMember(auth.uid, myName, isHost = true)),
             allowGuestControl = true,
+            allowGuestAddToQueue = true,
             status = "云端房间已创建",
         )
         startHostLoop()
@@ -223,6 +224,7 @@ class FirebasePartyService(
             members = membersOf(cloud),
             chats = emptyList(),
             allowGuestControl = cloud.memberControl,
+            allowGuestAddToQueue = cloud.addControl,
             status = "已连接 · 云端",
         )
         cloud.state?.let { applyCloudState(it, auth) }
@@ -315,6 +317,21 @@ class FirebasePartyService(
         }
     }
 
+    override fun setAllowGuestAddToQueue(allow: Boolean) {
+        if (!isHost || !_state.value.inRoom) return
+        _state.update { it.copy(allowGuestAddToQueue = allow) }
+        scope.launch {
+            runCatching {
+                val auth = ensureAuth()
+                http.patchJson(roomUrl("rooms/$roomCode", auth), """{"addControl":$allow}""")
+            }.onFailure {
+                // 旧规则没有 addControl 字段会被 401；退回本地显示，并提醒房主更新规则。
+                _state.update { it.copy(allowGuestAddToQueue = !allow) }
+                appendSystemChat("当前 Firebase 规则不支持独立的加歌权限，请更新设置里的数据库规则")
+            }
+        }
+    }
+
     override fun sendChat(text: String) {
         val content = text.trim()
         if (content.isEmpty() || !_state.value.inRoom) return
@@ -380,8 +397,10 @@ class FirebasePartyService(
         playing: Boolean = false,
     ) {
         if (isHost || !_state.value.inRoom) return
-        if (!_state.value.allowGuestControl) {
-            appendSystemChat("房主还没有开放播放控制")
+        val isAdd = kind == PartyCommandKind.ADD_TRACK
+        val allowed = if (isAdd) _state.value.allowGuestAddToQueue else _state.value.allowGuestControl
+        if (!allowed) {
+            appendSystemChat(if (isAdd) "房主还没有开放成员添加歌曲" else "房主还没有开放播放控制")
             return
         }
         scope.launch {
@@ -422,6 +441,9 @@ class FirebasePartyService(
                             if (cloud.memberControl != _state.value.allowGuestControl) {
                                 _state.update { it.copy(allowGuestControl = cloud.memberControl) }
                             }
+                            if (cloud.addControl != _state.value.allowGuestAddToQueue) {
+                                _state.update { it.copy(allowGuestAddToQueue = cloud.addControl) }
+                            }
                             val now = Platform.nowEpochMs()
                             val stale = cloud.members.filter {
                                 it.key != auth.uid && now - it.value.lastSeen > 45_000
@@ -439,7 +461,12 @@ class FirebasePartyService(
                     if (!sseActive) {
                         val request = getRequest(auth)
                         if (request != null && request.by.isNotBlank() && request.by != auth.uid) {
-                            if (_state.value.allowGuestControl) {
+                            val allowed = if (request.op == "ADD_TRACK") {
+                                _state.value.allowGuestAddToQueue
+                            } else {
+                                _state.value.allowGuestControl
+                            }
+                            if (allowed) {
                                 playback?.handleRemoteCommand(
                                     request.toCommand(
                                         { source, id, mediaId -> resolveOne(source, id, mediaId) },
@@ -486,6 +513,9 @@ class FirebasePartyService(
                         updateMembers(cloud)
                         if (cloud.memberControl != _state.value.allowGuestControl) {
                             _state.update { it.copy(allowGuestControl = cloud.memberControl) }
+                        }
+                        if (cloud.addControl != _state.value.allowGuestAddToQueue) {
+                            _state.update { it.copy(allowGuestAddToQueue = cloud.addControl) }
                         }
                         heartbeat(auth)
                         refreshServerOffset(auth)
@@ -575,7 +605,12 @@ class FirebasePartyService(
         val node = extractDataNode(data) ?: return
         val request = runCatching { json.decodeFromJsonElement(CloudRequest.serializer(), node) }.getOrNull() ?: return
         if (request.by.isBlank() || request.by == auth.uid) return
-        if (_state.value.allowGuestControl) {
+        val allowed = if (request.op == "ADD_TRACK") {
+            _state.value.allowGuestAddToQueue
+        } else {
+            _state.value.allowGuestControl
+        }
+        if (allowed) {
             playback?.handleRemoteCommand(
                 request.toCommand(
                     { source, id, mediaId -> resolveOne(source, id, mediaId) },
@@ -753,6 +788,12 @@ class FirebasePartyService(
         return text.toBooleanStrictOrNull()
     }
 
+    private suspend fun getAddControl(auth: Auth): Boolean? {
+        val text = http.getText(roomUrl("rooms/$roomCode/addControl", auth)).trim()
+        if (text.isBlank() || text == "null") return null
+        return text.toBooleanStrictOrNull()
+    }
+
     /**
      * 5 秒心跳只读“房间元信息”：房主、成员、控制开关。
      * 不读 state / queue / req —— 否则“播放全部”的大歌单（哪怕压缩后几十 KB）会被每 5 秒下载一遍。
@@ -762,7 +803,8 @@ class FirebasePartyService(
         val host = getHost(auth) ?: return null
         val members = getMembers(auth) ?: emptyMap()
         val control = getMemberControl(auth) ?: true
-        return CloudRoom(host = host, memberControl = control, members = members)
+        val addControl = getAddControl(auth) ?: true
+        return CloudRoom(host = host, memberControl = control, addControl = addControl, members = members)
     }
 
     /** 仅诊断用：用当前账号向任意路径写一段 JSON。 */

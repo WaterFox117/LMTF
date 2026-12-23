@@ -84,6 +84,7 @@ private val FIREBASE_RULES_JSON = """
         "hostName": { ".validate": "newData.isString() && newData.val().length <= 64" },
         "protocol": { ".validate": "newData.isNumber()" },
         "memberControl": { ".validate": "newData.isBoolean()" },
+        "addControl": { ".validate": "newData.isBoolean()" },
         "createdAt": { ".validate": "newData.isNumber()" },
         "members": {
           "@@uid": {
@@ -116,7 +117,7 @@ private val FIREBASE_RULES_JSON = """
           ".validate": "newData.isString() && newData.val().length <= 400000"
         },
         "req": {
-          ".write": "auth != null && root.child('rooms').child(@@code).child('members').child(auth.uid).exists() && root.child('rooms').child(@@code).child('memberControl').val() === true",
+          ".write": "auth != null && (root.child('rooms').child(@@code).child('host').val() === auth.uid || (root.child('rooms').child(@@code).child('members').child(auth.uid).exists() && (root.child('rooms').child(@@code).child('memberControl').val() === true || root.child('rooms').child(@@code).child('addControl').val() === true)))",
           "id": { ".validate": "newData.isString() && newData.val().length <= 64" },
           "by": { ".validate": "newData.isString() && newData.val() === auth.uid" },
           "byName": { ".validate": "newData.isString() && newData.val().length <= 64" },
@@ -539,7 +540,7 @@ fun SettingsPage() {
             if (rulesOpen) {
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "Firebase 控制台 → Realtime Database → 规则，把下面这段整个替换进去并发布（规则版本 2 · 2026-12-01）。" +
+                    "Firebase 控制台 → Realtime Database → 规则，把下面这段整个替换进去并发布（规则版本 3 · 2026-12-23）。" +
                         "在 DangoMusic 的校验基础上补了 queue 节点（房主可写）和 state.queueRev。" +
                         "1.5.0 起 state/req 只传歌曲身份（source/id/mediaId），歌名、封面等由本地缓存或按 ID 回查，不再进数据库。" +
                         "注意：填了 relayUrl 时请求走中转站的库，这段规则只对你自己的数据库生效。",
