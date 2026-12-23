@@ -23,6 +23,10 @@
    `build.gradle.kts`、`core/BuildInfo.kt`、`README.md`、`docs/PROGRESS.md` 四处。
 6. **分支纪律**。`main` 只保证桌面版干净、可构建、可发布；Android 相关代码只在 `android` 分支。
    两个分支共享 `commonMain`，差异只允许出现在各自平台层（`desktopMain` / `androidMain`）。
+   **改之前先判断改动属于哪边**：桌面端（`desktopMain`、灵动岛、打包、发布脚本）、`commonMain`、
+   `jvmSharedMain`、`server/` 的改动都归 `main`；只有 `androidMain`（以及 Android 构建配置 / 资源）
+   的改动才归 `android`。共享代码先落 `main`，再同步到 `android`。
+   发版、打 tag、推 Release 前先确认发布的是 `main` 上的桌面版，不要从 `android` 分支发 Windows 版本。
 
 ## 二、工程约束（实现时必须遵守）
 
