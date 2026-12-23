@@ -257,10 +257,10 @@ fun DynamicIslandWindow(
                             }
                         },
                         onCoverClick = {
-                            // 二级点击：展开控制台后点封面，回主窗口的播放页并打开待播放队列；
+                            // 二级点击：展开控制台后点封面，只回主窗口的播放页（不顺手打开队列）；
                             // 点其他空白处仍由上面的 onClick 收回，控制按钮各自消费点击。
                             app.page = Page.Stage
-                            app.queueOpen = true
+                            app.queueOpen = false
                             expanded = false
                             restore(mainWindow)
                         },

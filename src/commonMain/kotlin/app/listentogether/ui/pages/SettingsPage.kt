@@ -661,7 +661,7 @@ fun SettingsPage() {
                 )
                 SettingLine(
                     "点击胶囊",
-                    "点胶囊本体时做什么。切歌时自动展开的是信息卡，只有主动点开才是带控制按钮的控制台；控制台里点封面可回主窗口的播放页与待播放队列，点空白处收回。",
+                    "点胶囊本体时做什么。切歌时自动展开的是信息卡，只有主动点开才是带控制按钮的控制台；控制台里点封面只回主窗口的播放页，点空白处收回。",
                     trailing = {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             ChoicePill("回到主窗口", app.config.islandClickAction != "console") {
