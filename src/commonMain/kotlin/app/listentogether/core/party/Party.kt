@@ -38,21 +38,31 @@ data class PartyCommand(
     val playing: Boolean = false,
 )
 
-/**
- * 一起听的连接方式。
- *  - SERVER   自建服务器（主方案）：一条 WebSocket，房间在服务端内存里；
- *  - FIREBASE 备用：没有自己的服务器时，用 Firebase 实时数据库凑一个房间。
- * 局域网直连已弃用。
- */
-enum class PartyMode(val label: String) {
-    SERVER("自建服务器"),
-    FIREBASE("Firebase（备用）"),
-}
+/** 一起听大厅的两类房间：服务端启动时自带的公共房间，以及需要口令的私人房间。 */
+enum class PartyTab { PUBLIC, PRIVATE }
+
+/** 服务端下发的公告图片。hash 是图片内容的 SHA-256，path 是本地缓存路径（空 = 还没下载）。 */
+data class PartyNoticeImage(
+    val hash: String,
+    val path: String = "",
+    val name: String = "",
+    val url: String = "",
+)
+
+enum class PartyNoticeMode { TEXT, IMAGES }
+
+/** 房间右侧公告：默认文字，只有服主切到图片模式并上传图片后才会下载图片。 */
+data class PartyNotice(
+    val mode: PartyNoticeMode = PartyNoticeMode.TEXT,
+    val text: String = "",
+    val images: List<PartyNoticeImage> = emptyList(),
+)
 
 data class PartyUiState(
     val inRoom: Boolean = false,
     val isHost: Boolean = false,
-    val mode: PartyMode = PartyMode.SERVER,
+    /** 当前是否在公共房间（服务端启动时创建的常驻房间，不需要口令）。 */
+    val isPublic: Boolean = false,
     val roomCode: String = "",
     val address: String = "",
     val myName: String = "",
@@ -64,6 +74,8 @@ data class PartyUiState(
     val connecting: Boolean = false,
     val status: String = "",
     val error: String? = null,
+    /** 服务器公告（文字或服主上传的图片），默认文字、不下载图片。 */
+    val notice: PartyNotice = PartyNotice(),
 )
 
 /** 播放器实现这个接口，供“一起听”把远端状态应用到本地播放。 */
@@ -84,16 +96,19 @@ interface PartyTrackResolver {
     suspend fun resolveMany(refs: List<TrackRef>): List<Track>
 }
 
-/** 桌面端用 TCP 实现；Android 端以后可换成 WebSocket 或 Nearby 实现。 */
+/** 桌面端和 Android 共用 `jvmSharedMain` 里的 WebSocket 实现（ServerPartyService）。 */
 interface PartyService {
     val state: StateFlow<PartyUiState>
 
     fun attach(playback: PartyPlayback)
 
-    /** 创建房间，返回可分享的地址（IP:端口）。 */
+    /** 创建需要口令的私人房间，返回可分享的地址。 */
     suspend fun host(port: Int, nickname: String, code: String): Result<String>
 
-    suspend fun join(address: String, nickname: String, code: String): Result<Unit>
+    suspend fun join(address: String, nickname: String, code: String, totp: String = ""): Result<Unit>
+
+    /** 进入服务端启动时创建的公共房间；只需要昵称，不需要口令。 */
+    suspend fun joinPublic(nickname: String): Result<Unit>
 
     fun leave()
 
@@ -120,16 +135,18 @@ interface PartyService {
     /** 房主是否允许成员把歌曲加入待播放队列；和播放控制权限互相独立。 */
     fun setAllowGuestAddToQueue(allow: Boolean) {}
 
-    /** Firebase 模式下由 AppState 注入连接参数；TCP 实现忽略。 */
-    fun updateCloudConfig(apiKey: String, databaseUrl: String, relayUrl: String = "") {}
-
-    /** 自建服务器地址（`ws://host:port`）；Firebase 实现忽略。 */
+    /** 房间服务器地址（`ws://host:port` 或 `wss://`）。 */
     fun updateServerConfig(url: String) {}
 
-    /** 云房间注入歌曲元信息解析器；局域网实现忽略。 */
+    /** 注入歌曲元信息解析器：房间消息只带歌曲身份，展示信息由这里补。 */
     fun setTrackResolver(resolver: PartyTrackResolver) {}
 
-    /** 设置页的“测试连接”；TCP 模式返回不支持。 */
-    suspend fun testCloudConnection(): Result<String> =
-        Result.failure(Exception("当前不是 Firebase 云房间模式"))
+    /** 设置页的「测试连接」：请求服务器的 `/health`。 */
+    suspend fun testConnection(): Result<String>
+
+    /** 清除上一次断线留下的错误提示（服务器恢复可用时调用）。 */
+    fun clearError() {}
+
+    /** 公告图片懒加载：客户端真正要显示某张图时才按哈希下载。 */
+    fun ensureNoticeImage(hash: String) {}
 }

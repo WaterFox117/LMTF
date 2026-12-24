@@ -7,6 +7,7 @@ import app.listentogether.core.platform.ImageLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Image
+import java.io.File
 
 /** 封面加载：内存 LRU，失败返回 null（界面显示渐变占位）。 */
 class DesktopImageLoader(private val http: Http) : ImageLoader {
@@ -25,20 +26,32 @@ class DesktopImageLoader(private val http: Http) : ImageLoader {
                     ),
                 )
             }.getOrNull() ?: return@withContext null
-            val bitmap = runCatching { Image.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()
-            if (bitmap != null) {
-                synchronized(cache) {
-                    cache[url] = bitmap
-                    while (cache.size > 160) {
-                        val iterator = cache.entries.iterator()
-                        if (iterator.hasNext()) {
-                            iterator.next()
-                            iterator.remove()
-                        }
-                    }
+            decodeAndCache(url, bytes)
+        }
+    }
+
+    override suspend fun loadFile(path: String): ImageBitmap? {
+        if (path.isBlank()) return null
+        val key = "file:$path"
+        synchronized(cache) { cache[key] }?.let { return it }
+        return withContext(Dispatchers.IO) {
+            val bytes = runCatching { File(path).readBytes() }.getOrNull() ?: return@withContext null
+            decodeAndCache(key, bytes)
+        }
+    }
+
+    private fun decodeAndCache(key: String, bytes: ByteArray): ImageBitmap? {
+        val bitmap = runCatching { Image.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull() ?: return null
+        synchronized(cache) {
+            cache[key] = bitmap
+            while (cache.size > 160) {
+                val iterator = cache.entries.iterator()
+                if (iterator.hasNext()) {
+                    iterator.next()
+                    iterator.remove()
                 }
             }
-            bitmap
         }
+        return bitmap
     }
 }

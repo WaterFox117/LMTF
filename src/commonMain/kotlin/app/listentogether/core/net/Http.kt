@@ -2,23 +2,18 @@ package app.listentogether.core.net
 
 import app.listentogether.core.MusicException
 import io.ktor.client.HttpClient
-import io.ktor.client.plugins.HttpTimeout
-import io.ktor.client.plugins.HttpTimeoutConfig
-import io.ktor.client.plugins.timeout
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsBytes
-import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
-import io.ktor.utils.io.readUTF8Line
 
 const val MUSIC_USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
@@ -75,56 +70,6 @@ class Http(private val client: HttpClient) {
         }
         type
     }.getOrNull()
-
-    /**
-     * 订阅 Server-Sent Events（Firebase Realtime Database 的 REST 流式接口）。
-     * 服务端每有变化就推一条 `event: put` + `data: {...}`；连接断开时正常返回。
-     * 如果对方返回的不是 text/event-stream（例如中转把它当普通 JSON 缓存），会抛异常，调用方回退轮询。
-     */
-    suspend fun streamSse(
-        url: String,
-        headers: Map<String, String> = emptyMap(),
-        onEvent: suspend (event: String, data: String?) -> Unit,
-    ) {
-        client.prepareGet(url) {
-            header(HttpHeaders.Accept, ContentType.Text.EventStream.toString())
-            header(HttpHeaders.CacheControl, "no-cache")
-            header(HttpHeaders.UserAgent, MUSIC_USER_AGENT)
-            headers.forEach { (k, v) -> header(k, v) }
-            // 长连接不能被请求/读超时掐断
-            timeout {
-                requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
-                socketTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
-            }
-        }.execute { response ->
-            if (!response.status.isSuccess()) {
-                throw MusicException("SSE 连接失败（HTTP ${response.status.value}）")
-            }
-            val type = response.contentType()?.toString().orEmpty()
-            if (!type.contains("event-stream", ignoreCase = true)) {
-                throw MusicException("服务端不支持 SSE（$type）")
-            }
-            val channel = response.bodyAsChannel()
-            var event = "message"
-            val data = StringBuilder()
-            while (true) {
-                val line = channel.readUTF8Line() ?: break
-                when {
-                    line.isEmpty() -> {
-                        if (data.isNotEmpty()) onEvent(event, data.toString())
-                        event = "message"
-                        data.clear()
-                    }
-                    line.startsWith("event:") -> event = line.substringAfter("event:").trim()
-                    line.startsWith("data:") -> {
-                        if (data.isNotEmpty()) data.append('\n')
-                        data.append(line.substringAfter("data:").trim())
-                    }
-                    line.startsWith(":") -> Unit // 注释 / keep-alive
-                }
-            }
-        }
-    }
 
     private suspend fun execute(
         url: String,

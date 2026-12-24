@@ -66,7 +66,7 @@ if not defined JAVA_EXE set "JAVA_EXE=java"
 
 if not defined CFG_JVM_ARGS set "CFG_JVM_ARGS=-Xms64m -Xmx256m"
 
-set "PORT_SHOWN=8090"
+set "PORT_SHOWN=8848"
 if defined CFG_PORT set "PORT_SHOWN=!CFG_PORT!"
 if defined LMTF_PORT set "PORT_SHOWN=!LMTF_PORT!"
 

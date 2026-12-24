@@ -646,7 +646,7 @@ class PlaybackController(
             val st = _state.value
             val targetQueue = snapshot.queue.ifEmpty { listOf(track) }
             if (st.current?.key != track.key) {
-                // 位置已经是「收到这一刻」的位置（两个后端都在 applyCloudState / normalize 里做了时间补偿），
+                // 位置已经是「收到这一刻」的位置（服务端盖时间戳 / 客户端 normalize 都做了时间补偿），
                 // 这里只需要记住它，等真正出声后再补上解析 + 缓冲花掉的时间。
                 playInternal(track, targetQueue, snapshot.positionMs, snapshot.playing)
                 if (snapshot.playing) {

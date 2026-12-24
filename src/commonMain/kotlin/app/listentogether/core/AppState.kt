@@ -5,8 +5,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.listentogether.core.net.Http
-import app.listentogether.core.party.PartyMode
 import app.listentogether.core.party.PartyService
+import app.listentogether.core.party.PartyTab
 import app.listentogether.core.party.PartyTrackResolver
 import app.listentogether.core.party.TrackRef
 import app.listentogether.core.platform.ImageLoader
@@ -26,7 +26,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
-import kotlin.random.Random
 
 /**
  * 应用状态。UI 只读这里的 Compose 状态，操作通过方法发起。
@@ -38,7 +37,6 @@ class AppState(
     val qrRenderer: QrRenderer,
     val audio: AudioEngine,
     private val serverParty: PartyService,
-    private val cloudParty: PartyService,
     initialConfig: AppConfig,
     /** 第三方插件；桌面端启动时扫描 plugins 目录后传入。 */
     val plugins: app.listentogether.core.plugin.PluginManager = app.listentogether.core.plugin.PluginManager(),
@@ -65,19 +63,31 @@ class AppState(
 
     val login: NeteaseQrLogin
 
-    /** 当前一起听后端：局域网 TCP 或 Firebase 云房间。 */
-    var party by mutableStateOf<PartyService>(
-        if (initialConfig.partyMode.equals("FIREBASE", ignoreCase = true)) cloudParty else serverParty,
-    )
+    /** 一起听唯一的房间服务端连接。 */
+    val party: PartyService = serverParty
+
+    /** 大厅右上角的 公共房间 / 私人房间 切换；每次启动默认停在公共房间。 */
+    var partyTab by mutableStateOf(PartyTab.PUBLIC)
+
+    private var _page by mutableStateOf<Page>(Page.Stage)
+
+    /** 从哪一页进入舞台；舞台页右上角的返回按钮据此回到歌单 / 搜索等原页面。 */
+    var stageBackPage by mutableStateOf<Page?>(null)
         private set
 
-    val activePartyMode: PartyMode
-        get() = if (party === cloudParty) PartyMode.FIREBASE else PartyMode.SERVER
+    var page: Page
+        get() = _page
+        set(value) {
+            if (value is Page.Stage && _page !is Page.Stage) stageBackPage = _page
+            _page = value
+        }
 
-    val firebaseConfigured: Boolean
-        get() = config.firebaseDatabaseUrl.isNotBlank()
+    fun backFromStage() {
+        val target = stageBackPage ?: Page.Home
+        stageBackPage = null
+        _page = target
+    }
 
-    var page by mutableStateOf<Page>(Page.Stage)
     var home by mutableStateOf(HomeUiState())
     var search by mutableStateOf(SearchUiState(source = initialConfig.sourceOrDefault()))
     var playlistUi by mutableStateOf(PlaylistUiState())
@@ -103,11 +113,11 @@ class AppState(
     private var toastSeq = 0L
     private var searchJob: Job? = null
     private var saveJob: Job? = null
+    private var homeJob: Job? = null
 
     init {
         TrackMetaCache.attach(storage)
         audio.setOutputDevice(initialConfig.audioDevice)
-        loadFirebaseProperties()
         // 兼容单独的 Cookie 文件：config.json 写入失败或被清理时仍能保持登录。
         val savedNeteaseCookie = config.neteaseCookie.ifBlank { storage.readText("netease_cookie.txt").orEmpty() }
         if (savedNeteaseCookie.isNotBlank() && config.neteaseCookie.isBlank()) {
@@ -118,10 +128,6 @@ class AppState(
         neteaseLoggedIn = netease.loggedIn
         qqLoggedIn = qq.loggedIn
         Log.i("init appDir=${storage.appDir()} cookieLen=${savedNeteaseCookie.length} loggedIn=${netease.loggedIn} nickname=${config.nickname}")
-        if (config.nickname.isBlank()) {
-            config = config.copy(nickname = "听友" + Random.nextInt(1000, 9999))
-            saveConfigNow()
-        }
 
         login = NeteaseQrLogin(netease, qrRenderer, scope) { cookie, name ->
             runCatching { storage.writeText("netease_cookie.txt", cookie) }
@@ -139,10 +145,9 @@ class AppState(
             loginOpen = false
         }
 
-        cloudParty.updateCloudConfig(config.firebaseApiKey, config.firebaseDatabaseUrl, config.firebaseRelayUrl)
         serverParty.updateServerConfig(config.serverUrl)
-        // 云房间只传歌曲身份（source/id/mediaId）：展示信息先查本地缓存，
-        // 缓存没有再按 ID 回源平台详情接口，回源结果同样写回缓存。封面 URL 不进数据库。
+        // 房间消息只传歌曲身份（source/id/mediaId）：展示信息先查本地缓存，
+        // 缓存没有再按 ID 回源平台详情接口，回源结果同样写回缓存。封面 URL 不进消息。
         val trackResolver = object : PartyTrackResolver {
             override suspend fun resolveOne(source: MusicSource, id: String, mediaId: String): Track? {
                 if (id.isBlank()) return null
@@ -192,10 +197,8 @@ class AppState(
                 }
             }
         }
-        cloudParty.setTrackResolver(trackResolver)
         serverParty.setTrackResolver(trackResolver)
         serverParty.attach(player)
-        cloudParty.attach(player)
         party.attach(player)
         player.attachParty(party)
 
@@ -217,26 +220,6 @@ class AppState(
 
     private fun saveConfigNow() {
         configManager.save(config)
-    }
-
-    /** 兼容 DangoMusic 的 firebase.properties：放到数据目录即可导入 apiKey / databaseUrl / relayUrl。 */
-    private fun loadFirebaseProperties() {
-        val raw = storage.readText("firebase.properties") ?: return
-        val values = raw.lineSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() && !it.startsWith("#") && it.contains('=') }
-            .associate { line ->
-                line.substringBefore('=').trim() to line.substringAfter('=').trim()
-            }
-        val next = config.copy(
-            firebaseApiKey = config.firebaseApiKey.ifBlank { values["apiKey"].orEmpty() },
-            firebaseDatabaseUrl = config.firebaseDatabaseUrl.ifBlank { values["databaseUrl"].orEmpty() },
-            firebaseRelayUrl = config.firebaseRelayUrl.ifBlank { values["relayUrl"].orEmpty() },
-        )
-        if (next != config) {
-            config = next
-            saveConfigNow()
-        }
     }
 
     fun setVolume(volume: Float) {
@@ -261,21 +244,7 @@ class AppState(
         toast("端口已保存：$port", ToastKind.SUCCESS)
     }
 
-    fun usePartyMode(mode: PartyMode) {
-        if (party.state.value.inRoom) {
-            toast("请先离开当前房间，再切换连接方式", ToastKind.INFO)
-            return
-        }
-        if (mode == activePartyMode) return
-        party = if (mode == PartyMode.FIREBASE) cloudParty else serverParty
-        if (mode == PartyMode.SERVER) serverParty.updateServerConfig(config.serverUrl)
-        player.attachParty(party)
-        config = config.copy(partyMode = mode.name)
-        saveConfigNow()
-        toast("一起听方式：${mode.label}", ToastKind.SUCCESS)
-    }
-
-    /** 自建服务器地址；保存后立即用于下一次连接。 */
+    /** 房间服务器地址；保存后立即用于下一次连接。 */
     fun setServerUrl(url: String) {
         val clean = url.trim()
         if (clean == config.serverUrl) return
@@ -285,21 +254,17 @@ class AppState(
         toast("服务器地址已保存", ToastKind.SUCCESS)
     }
 
-    /** 设置页「测试连接」：自建服务器走 /health，Firebase 走原来的自检。 */
-    /**
-     * 设置页「房间服务器 → 测试连接」：**永远测自建服务器**，和当前房间模式无关。
-     * 以前这里调的是 `party.testCloudConnection()`，模式停在 Firebase 时会误弹「Firebase 连接成功」。
-     */
+    /** 设置页「房间服务器 → 测试连接」：请求服务器的 `/health`。 */
     fun testServerConnection(url: String) {
         val clean = url.trim()
         if (clean.isBlank()) {
-            toast("先填服务器地址，例如 ws://1.2.3.4:8090", ToastKind.ERROR)
+            toast("先填服务器地址，例如 ws://1.2.3.4:8848", ToastKind.ERROR)
             return
         }
         serverParty.updateServerConfig(clean)
         scope.launch {
             toast("正在测试 $clean …", ToastKind.INFO)
-            serverParty.testCloudConnection()
+            serverParty.testConnection()
                 .onSuccess { toast(it, ToastKind.SUCCESS) }
                 .onFailure { error ->
                     toast("服务器连接失败：${error.message ?: "连不上"}", ToastKind.ERROR)
@@ -315,45 +280,23 @@ class AppState(
         val clean = config.serverUrl.trim()
         if (clean.isBlank()) return Result.failure(Exception("还没有填写服务器地址"))
         serverParty.updateServerConfig(clean)
-        return serverParty.testCloudConnection()
+        return serverParty.testConnection()
+    }
+
+    /** 服务器重新可用后，把上一次断线留下的错误卡片清掉。 */
+    fun clearPartyError() {
+        party.clearError()
+    }
+
+    /** 轮播图真正要显示时再下载对应图片，避免进入房间就把所有图拉下来。 */
+    fun ensureNoticeImage(hash: String) {
+        party.ensureNoticeImage(hash)
     }
 
     /** 从「一起听」跳到 设置 → 一起听（「房间服务器」就在这一组）。 */
     fun openPartyServerSettings() {
         setSettingsSection(3)
         page = Page.Settings
-    }
-
-    private fun applyFirebaseConfig(apiKey: String, databaseUrl: String, relayUrl: String) {
-        config = config.copy(
-            firebaseApiKey = apiKey.trim(),
-            firebaseDatabaseUrl = databaseUrl.trim(),
-            firebaseRelayUrl = relayUrl.trim(),
-        )
-        cloudParty.updateCloudConfig(config.firebaseApiKey, config.firebaseDatabaseUrl, config.firebaseRelayUrl)
-        saveConfigNow()
-    }
-
-    fun saveFirebaseConfig(apiKey: String, databaseUrl: String, relayUrl: String) {
-        applyFirebaseConfig(apiKey, databaseUrl, relayUrl)
-        toast(
-            if (firebaseConfigured) "Firebase 配置已保存" else "Firebase 配置不完整",
-            if (firebaseConfigured) ToastKind.SUCCESS else ToastKind.ERROR,
-        )
-    }
-
-    fun testFirebaseConfig(apiKey: String, databaseUrl: String, relayUrl: String) {
-        applyFirebaseConfig(apiKey, databaseUrl, relayUrl)
-        if (!firebaseConfigured) {
-            toast("请先填写 Firebase Database URL", ToastKind.ERROR)
-            return
-        }
-        toast("正在测试 Firebase 连接…", ToastKind.INFO)
-        scope.launch {
-            cloudParty.testCloudConnection()
-                .onSuccess { toast(it, ToastKind.SUCCESS) }
-                .onFailure { toast(it.message ?: "Firebase 连接失败", ToastKind.ERROR) }
-        }
     }
 
     fun setAudioDevice(deviceId: String) {
@@ -422,9 +365,10 @@ class AppState(
     // ---------------------------------------------------------------- 首页
 
     fun loadHome() {
-        if (home.loading) return
+        // 刷新时取消上一次请求：即使它卡在网络里，按钮也不会被 loading 永久锁死。
+        homeJob?.cancel()
         home = home.copy(loading = true, error = null)
-        scope.launch {
+        homeJob = scope.launch {
             val result = runCatching {
                 val recommended = netease.recommendPlaylists(12)
                 val neteaseTops = netease.toplists().take(6)
@@ -768,7 +712,6 @@ class AppState(
     fun generateRoomCode(): String = (100000..999999).random().toString()
 
     fun hostRoom(port: Int, nickname: String, code: String) {
-        cloudParty.updateCloudConfig(config.firebaseApiKey, config.firebaseDatabaseUrl, config.firebaseRelayUrl)
         scope.launch {
             val result = party.host(port, nickname.ifBlank { config.nickname }, code)
             result.onSuccess { address ->
@@ -779,14 +722,34 @@ class AppState(
         }
     }
 
-    fun joinRoom(address: String, nickname: String, code: String) {
-        cloudParty.updateCloudConfig(config.firebaseApiKey, config.firebaseDatabaseUrl, config.firebaseRelayUrl)
+    /**
+     * 加入私人房间。totp 留空 = 普通成员；填写 6 位房主验证码 = 验证通过后以房主身份进入。
+     * 房主权限只在进房这一关决定，房间内不提供中途提权。
+     */
+    fun joinRoom(address: String, nickname: String, code: String, totp: String = "") {
+        val cleanTotp = totp.trim()
+        if (cleanTotp.isNotEmpty() && cleanTotp.length != 6) {
+            toast("请输入 6 位房主验证码，或留空以普通成员加入", ToastKind.INFO)
+            return
+        }
         scope.launch {
-            val result = party.join(address, nickname.ifBlank { config.nickname }, code)
+            val result = party.join(address, nickname.ifBlank { config.nickname }, code, cleanTotp)
             result.onSuccess {
                 toast("已加入房间", ToastKind.SUCCESS)
             }.onFailure {
                 toast(it.message ?: "加入房间失败", ToastKind.ERROR)
+            }
+        }
+    }
+
+    /** 进入公共房间：只需要昵称。 */
+    fun joinPublicRoom(nickname: String) {
+        scope.launch {
+            val result = party.joinPublic(nickname.ifBlank { config.nickname })
+            result.onSuccess {
+                toast("已进入公共房间", ToastKind.SUCCESS)
+            }.onFailure {
+                toast(it.message ?: "进入公共房间失败", ToastKind.ERROR)
             }
         }
     }

@@ -10,4 +10,7 @@ interface QrRenderer {
 /** 图片加载（带内存缓存由实现方负责）。 */
 interface ImageLoader {
     suspend fun load(url: String): ImageBitmap?
+
+    /** 加载已经下载到本地的图片；默认不支持时返回 null，界面回退占位。 */
+    suspend fun loadFile(path: String): ImageBitmap? = null
 }

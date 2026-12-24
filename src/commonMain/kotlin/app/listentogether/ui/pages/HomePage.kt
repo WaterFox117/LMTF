@@ -1,6 +1,12 @@
 package app.listentogether.ui.pages
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
@@ -72,6 +79,13 @@ import app.listentogether.ui.theme.AppColors
 fun HomePage() {
     val app = LocalApp.current
     val home = app.home
+    val refreshTransition = rememberInfiniteTransition(label = "home-refresh")
+    val refreshAngle by refreshTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(760, easing = LinearEasing), RepeatMode.Restart),
+        label = "home-refresh-angle",
+    )
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // 手机竖屏 2 列（3 列会把封面压到 80dp 以下），桌面窗口保持原样。
     val compact = LocalIsCompact.current
@@ -108,7 +122,14 @@ fun HomePage() {
                         .clickable { app.loadHome() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.Refresh, "刷新", tint = AppColors.textDim, modifier = Modifier.size(16.dp))
+                    Icon(
+                        Icons.Rounded.Refresh,
+                        "刷新",
+                        tint = AppColors.textDim,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .rotate(if (home.loading) refreshAngle else 0f),
+                    )
                 }
             }
         }

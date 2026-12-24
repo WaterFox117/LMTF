@@ -9,11 +9,14 @@ import app.listentogether.core.party.CloudState
 import app.listentogether.core.party.PartyChatMessage
 import app.listentogether.core.party.PartyCommand
 import app.listentogether.core.party.PartyCommandKind
+import app.listentogether.core.party.PartyDefaults
 import app.listentogether.core.party.PartyMember
-import app.listentogether.core.party.PartyMode
+import app.listentogether.core.party.PartyNotice
+import app.listentogether.core.party.PartyNoticeMode
 import app.listentogether.core.party.PartyPlayback
 import app.listentogether.core.party.PartyService
 import app.listentogether.core.party.PartySnapshot
+import app.listentogether.core.party.PartyNoticeImage
 import app.listentogether.core.party.PartyTrackResolver
 import app.listentogether.core.party.PartyUiState
 import app.listentogether.core.party.TrackRef
@@ -27,7 +30,9 @@ import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.isSuccess
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CoroutineScope
@@ -41,6 +46,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -48,18 +54,18 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.intOrNull
+import java.io.File
 import kotlin.random.Random
 
 /**
- * 自建服务器房间（主方案）。
+ * 自建服务器房间。
  *
- * 和 Firebase 方案共用同一套「省带宽」协议（[CloudState] / [CloudRequest]）：
- * 只传歌曲身份 + 播放位置，歌名封面由客户端自己查缓存或回源。
+ * 走一条 WebSocket，只传歌曲身份 + 播放位置，歌名封面由客户端自己查缓存或回源
+ * （[CloudState] / [CloudRequest]）。
  *
- * 与 Firebase 的差别：
- *  - 走一条 WebSocket，省掉轮询和鉴权往返；
- *  - `state.at` 由**服务端**盖时间戳，两端时钟不同步也不会漂（Firebase 要自己算 serverOffset）；
- *  - 房间在服务端内存里，房主一走房间就关。
+ *  - `state.at` 由**服务端**盖时间戳，两端时钟不同步也不会漂；
+ *  - 普通房间在服务端内存里，房主一走房间就关；
+ *  - 服务端启动时创建的公共房间是常驻房间，第一个进入的成员成为房主，不需要口令。
  */
 class ServerPartyService(private val storage: Storage) : PartyService {
 
@@ -69,7 +75,7 @@ class ServerPartyService(private val storage: Storage) : PartyService {
         explicitNulls = false
     }
 
-    private val _state = MutableStateFlow(PartyUiState(mode = PartyMode.SERVER))
+    private val _state = MutableStateFlow(PartyUiState())
     override val state: StateFlow<PartyUiState> = _state.asStateFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -89,6 +95,9 @@ class ServerPartyService(private val storage: Storage) : PartyService {
     private var sentQueueRev = -1
     private var remoteQueue: List<Track> = emptyList()
     private var lastPingAt = 0L
+    private val noticeDownloads = mutableSetOf<String>()
+    private val totpVault = TotpVault(storage)
+    private var usedCachedSecret = false
 
     override fun attach(playback: PartyPlayback) {
         this.playback = playback
@@ -111,20 +120,28 @@ class ServerPartyService(private val storage: Storage) : PartyService {
         code = code,
     ).map { "$baseUrl/room/$code" }
 
-    override suspend fun join(address: String, nickname: String, code: String): Result<Unit> =
-        connect(role = "guest", nickname = nickname, code = code).map { }
+    override suspend fun join(address: String, nickname: String, code: String, totp: String): Result<Unit> =
+        connect(role = "guest", nickname = nickname, code = code, totp = totp).map { }
 
-    private suspend fun connect(role: String, nickname: String, code: String): Result<String> {
+    override suspend fun joinPublic(nickname: String): Result<Unit> =
+        connect(role = "guest", nickname = nickname, code = PartyDefaults.PUBLIC_ROOM_CODE).map { }
+
+    private suspend fun connect(role: String, nickname: String, code: String, totp: String = ""): Result<String> {
         if (code.isBlank()) return Result.failure(Exception("房间口令不能为空"))
         leave()
         this.nickname = nickname.ifBlank { "听友" }
         roomCode = code.trim()
         uid = localUid()
+        val cachedSecret = totpVault.get(totpScope())
+        usedCachedSecret = totp.isBlank() && !cachedSecret.isNullOrBlank()
+        val codeToSend = totp.trim().ifBlank {
+            cachedSecret?.takeIf { it.isNotBlank() }?.let { totpCode(it) }.orEmpty()
+        }
         _state.update {
             it.copy(
                 inRoom = false,
                 isHost = role == "host",
-                mode = PartyMode.SERVER,
+                isPublic = roomCode == PartyDefaults.PUBLIC_ROOM_CODE,
                 roomCode = roomCode,
                 address = baseUrl,
                 myName = this.nickname,
@@ -134,9 +151,11 @@ class ServerPartyService(private val storage: Storage) : PartyService {
                 members = emptyList(),
                 chats = emptyList(),
                 snapshot = null,
+                notice = PartyNotice(),
             )
         }
-        val url = wsBase() + "/ws?room=" + enc(roomCode) + "&uid=" + enc(uid) + "&name=" + enc(this.nickname) + "&role=" + role
+        val totpQuery = if (codeToSend.isBlank()) "" else "&totp=" + enc(codeToSend)
+        val url = wsBase() + "/ws?room=" + enc(roomCode) + "&uid=" + enc(uid) + "&name=" + enc(this.nickname) + "&role=" + role + totpQuery
         val latch = kotlinx.coroutines.CompletableDeferred<Result<String>>()
         connectJob = scope.launch {
             try {
@@ -145,10 +164,14 @@ class ServerPartyService(private val storage: Storage) : PartyService {
                 }.also { client = it }
                 http.webSocket(urlString = url) {
                     socket = this
-                    _state.update { it.copy(inRoom = true, connecting = false, error = null, status = "已连接") }
-                    if (!latch.isCompleted) latch.complete(Result.success(roomCode))
                     for (frame in incoming) {
-                        if (frame is Frame.Text) handle(frame.readText())
+                        if (frame is Frame.Text) {
+                            handle(frame.readText())
+                            // 只有收到 welcome 才算真正进房。
+                            if (!latch.isCompleted && _state.value.inRoom) {
+                                latch.complete(Result.success(roomCode))
+                            }
+                        }
                     }
                 }
                 // 正常关闭（比如服务端踢掉）
@@ -176,9 +199,14 @@ class ServerPartyService(private val storage: Storage) : PartyService {
         queueRev = 0
         sentQueueRev = -1
         remoteQueue = emptyList()
+        usedCachedSecret = false
         _state.update {
-            PartyUiState(mode = PartyMode.SERVER, myName = nickname, address = baseUrl)
+            PartyUiState(myName = nickname, address = baseUrl)
         }
+    }
+
+    override fun clearError() {
+        if (_state.value.error != null) _state.update { it.copy(error = null) }
     }
 
     private fun handleDisconnected(reason: String) {
@@ -194,15 +222,154 @@ class ServerPartyService(private val storage: Storage) : PartyService {
         }
     }
 
+    private fun ensureHttpClient(): HttpClient =
+        client ?: HttpClient(CIO) {
+            install(WebSockets) { pingIntervalMillis = 20_000 }
+        }.also { client = it }
+
+    /**
+     * 拉取服务器公告。只拿清单，不主动下载图片：
+     * 文字模式不产生图片流量；图片模式也只把已经缓存过的图填进 path，没缓存的留给 UI 真正要显示时再拉。
+     */
+    private suspend fun refreshNotice(expectedRoom: String) {
+        runCatching {
+            val http = ensureHttpClient()
+            val response = http.get(httpBase() + "/api/notice")
+            if (!response.status.isSuccess()) return
+            val root = json.parseToJsonElement(response.bodyAsText()).jsonObject
+            val mode = if (root["mode"]?.jsonPrimitive?.content == "images") {
+                PartyNoticeMode.IMAGES
+            } else {
+                PartyNoticeMode.TEXT
+            }
+            val text = root["text"]?.jsonPrimitive?.content.orEmpty()
+            val images = mutableListOf<PartyNoticeImage>()
+            if (mode == PartyNoticeMode.IMAGES) {
+                val dir = noticeCacheDir()
+                val array = root["images"] as? JsonArray
+                if (array != null) {
+                    for (element in array) {
+                        val item = element.jsonObject
+                        val name = item["name"]?.jsonPrimitive?.content.orEmpty()
+                        val hash = item["hash"]?.jsonPrimitive?.content.orEmpty()
+                        val url = item["url"]?.jsonPrimitive?.content.orEmpty()
+                        if (hash.isBlank() || url.isBlank()) continue
+                        val cached = File(dir, "$hash.img")
+                        val path = if (cached.isFile && cached.length() > 0L) cached.absolutePath else ""
+                        images += PartyNoticeImage(hash = hash, path = path, name = name, url = url)
+                    }
+                }
+                if (images.isNotEmpty()) {
+                    val keep = images.map { "${it.hash}.img" }.toSet()
+                    dir.listFiles()?.forEach { file ->
+                        if (file.isFile && file.extension == "img" && file.name !in keep) file.delete()
+                    }
+                }
+            }
+            if (roomCode == expectedRoom) {
+                _state.update {
+                    it.copy(notice = PartyNotice(mode = mode, text = text, images = images))
+                }
+            }
+        }.onFailure { Log.e("notice 刷新失败", it) }
+    }
+
+    private fun noticeCacheDir(): File =
+        File(storage.cachePath("notice_images/${serverCacheKey()}/.keep")).parentFile
+
+    /** 轮播图懒加载：只有当前这一张真正要显示时，才按哈希下载并写回对应图片的本地路径。 */
+    override fun ensureNoticeImage(hash: String) {
+        if (hash.isBlank()) return
+        val current = _state.value.notice
+        if (current.mode != PartyNoticeMode.IMAGES) return
+        val image = current.images.firstOrNull { it.hash == hash } ?: return
+        if (image.path.isNotBlank()) return
+        val target = File(noticeCacheDir(), "$hash.img")
+        if (target.isFile && target.length() > 0L) {
+            updateNoticeImagePath(hash, target.absolutePath)
+            return
+        }
+        if (image.url.isBlank()) return
+        val url = image.url
+        val expectedRoom = roomCode
+        val started = synchronized(noticeDownloads) { noticeDownloads.add(hash) }
+        if (!started) return
+        scope.launch {
+            try {
+                val http = ensureHttpClient()
+                val response = http.get(httpBase() + url)
+                if (!response.status.isSuccess()) return@launch
+                val bytes = response.bodyAsBytes()
+                if (bytes.isEmpty()) return@launch
+                runCatching { target.writeBytes(bytes) }.onFailure {
+                    Log.e("notice image 写入失败 name=${image.name}", it)
+                    return@launch
+                }
+                if (roomCode == expectedRoom) updateNoticeImagePath(hash, target.absolutePath)
+            } catch (e: Exception) {
+                Log.e("notice image 下载失败 name=${image.name}", e)
+            } finally {
+                synchronized(noticeDownloads) { noticeDownloads.remove(hash) }
+            }
+        }
+    }
+
+    private fun updateNoticeImagePath(hash: String, path: String) {
+        _state.update { state ->
+            state.copy(
+                notice = state.notice.copy(
+                    images = state.notice.images.map { image ->
+                        if (image.hash == hash) image.copy(path = path) else image
+                    },
+                ),
+            )
+        }
+    }
+
+    private fun totpScope(): String = "${serverCacheKey()}:$roomCode"
+
+    private fun serverCacheKey(): String {
+        val authority = httpBase().substringAfter("://").trimEnd('/')
+        return buildString {
+            authority.forEach { ch ->
+                append(if (ch.isLetterOrDigit() || ch == '.' || ch == '-' || ch == '_') ch else '_')
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- 收消息
 
     private suspend fun handle(text: String) {
         val obj = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
         when (obj["type"]?.jsonPrimitive?.content) {
+            "error" -> {
+                val errorCode = obj["code"]?.jsonPrimitive?.content.orEmpty()
+                val message = obj["message"]?.jsonPrimitive?.content.orEmpty()
+                if (errorCode == "TOTP_INVALID") totpVault.remove(totpScope())
+                _state.update { it.copy(error = message.ifBlank { "服务器拒绝了连接" }) }
+            }
             "welcome" -> {
                 isHost = obj["host"]?.jsonPrimitive?.content?.toBoolean() ?: false
-                _state.update { it.copy(inRoom = true, isHost = isHost, connecting = false, status = "已连接") }
+                if (!isHost && usedCachedSecret) {
+                    // 本地缓存的密钥已经对不上了：清掉，下次加入需要重新填验证码。
+                    totpVault.remove(totpScope())
+                }
+                usedCachedSecret = false
+                _state.update {
+                    it.copy(
+                        inRoom = true,
+                        isHost = isHost,
+                        connecting = false,
+                        status = "已连接",
+                        error = null,
+                    )
+                }
+                obj["hostSecret"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }?.let { secret ->
+                    totpVault.put(totpScope(), secret)
+                }
                 updateMembers(obj)
+                val expectedRoom = roomCode
+                scope.launch { refreshNotice(expectedRoom) }
                 obj["queue"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }?.let { raw ->
                     remoteQueue = resolveQueue(decodeTrackRefs(raw).refs)
                 }
@@ -282,8 +449,16 @@ class ServerPartyService(private val storage: Storage) : PartyService {
                 }
             }
         }.getOrDefault(emptyList())
-        if (hostId.isNotBlank()) isHost = hostId == uid
-        _state.update { it.copy(members = members, allowGuestControl = allow, allowGuestAddToQueue = allowAdd, isHost = isHost) }
+        // TOTP 房间允许多个房主：自己的权限看成员列表里自己的 host 标记，不再只看单一 hostId。
+        members.firstOrNull { it.id == uid }?.let { isHost = it.isHost }
+        _state.update {
+            it.copy(
+                members = members,
+                allowGuestControl = allow,
+                allowGuestAddToQueue = allowAdd,
+                isHost = isHost,
+            )
+        }
     }
 
     private suspend fun applyState(state: CloudState) {
@@ -432,8 +607,8 @@ class ServerPartyService(private val storage: Storage) : PartyService {
         }
     }
 
-    /** 只测自建服务器（`/health`），和当前房间模式无关。 */
-    override suspend fun testCloudConnection(): Result<String> {
+    /** 只测房间服务器（`/health`）。 */
+    override suspend fun testConnection(): Result<String> {
         val url = baseUrl
         if (url.isBlank()) return Result.failure(Exception("还没有填服务器地址"))
         val attempt = kotlinx.coroutines.withTimeoutOrNull(6_000L) {

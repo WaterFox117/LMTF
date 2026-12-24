@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "app.listentogether"
-version = "1.6.1"
+version = "1.7.0"
 
 repositories {
     mavenCentral()
@@ -19,6 +19,7 @@ dependencies {
     implementation("io.ktor:ktor-server-content-negotiation-jvm:3.1.3")
     implementation("io.ktor:ktor-serialization-kotlinx-json-jvm:3.1.3")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
+    implementation("com.google.zxing:core:3.5.3")
     implementation("ch.qos.logback:logback-classic:1.5.12")
 }
 

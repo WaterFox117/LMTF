@@ -90,7 +90,7 @@ fun MobileApp(app: AppState) {
                 Backdrop(cover, transparent = false, acrylic = false)
 
                 if (onStage) {
-                    MobileStagePage(onClose = { app.page = Page.Home })
+                    MobileStagePage(onClose = { app.backFromStage() })
                 } else {
                     Column(
                         Modifier
@@ -100,7 +100,7 @@ fun MobileApp(app: AppState) {
                         Box(Modifier.weight(1f)) {
                             Crossfade(app.page, label = "mobile-page") { page ->
                                 when (page) {
-                                    is Page.Stage -> MobileStagePage(onClose = { app.page = Page.Home })
+                                    is Page.Stage -> MobileStagePage(onClose = { app.backFromStage() })
                                     is Page.Home -> HomePage()
                                     is Page.Search -> SearchPage()
                                     is Page.Party -> PartyPage()

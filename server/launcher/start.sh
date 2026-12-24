@@ -81,7 +81,7 @@ if [ -z "$CFG_JVM_ARGS" ]; then
   CFG_JVM_ARGS="-Xms64m -Xmx256m"
 fi
 
-PORT_SHOWN=${LMTF_PORT:-${CFG_PORT:-8090}}
+PORT_SHOWN=${LMTF_PORT:-${CFG_PORT:-8848}}
 echo "============================================"
 echo "  一起听 · 房间服务端"
 echo "============================================"

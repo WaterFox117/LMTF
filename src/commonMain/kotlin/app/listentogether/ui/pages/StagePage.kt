@@ -60,6 +60,7 @@ import app.listentogether.core.Page
 import app.listentogether.core.RepeatMode
 import app.listentogether.core.formatDuration
 import app.listentogether.ui.LocalApp
+import app.listentogether.ui.components.CircleBackLink
 import app.listentogether.ui.components.CoverArt
 import app.listentogether.ui.components.QualitySelector
 import app.listentogether.ui.components.SeekBar
@@ -86,16 +87,20 @@ fun StagePage() {
         val stageWidth = maxWidth
         val stageHeight = maxHeight
         val wide = stageWidth > 860.dp
-        // 封面同时受宽度和高度约束：4K 下不会无限放大，1366×768 下也不会把控制挤到屏幕外
+        // 超宽窗口不再把两栏无限拉长：整体内容居中，避免右侧歌词区留下大片空白。
+        val contentWidth = minOf(stageWidth, 1240.dp)
+        // 封面同时受宽度和高度约束：4K 下不会无限放大，1366×768 下也不会把控制挤到屏幕外。
+        // 左栏略大于右栏，让封面成为一屏的焦点，同时右侧正文不再被拉成过宽的空白带。
         val coverSize = minOf(
-            stageWidth * (if (wide) 0.42f else 0.5f),
+            contentWidth * (if (wide) 0.46f else 0.5f),
             stageHeight - 190.dp,
         ).coerceAtLeast(180.dp)
         if (track == null) {
             EmptyStage()
             return@BoxWithConstraints
         }
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Row(Modifier.width(contentWidth).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
             // 左：封面 + 进度 + 控制
             Column(Modifier.width(coverSize)) {
                 Box(
@@ -190,7 +195,13 @@ fun StagePage() {
             // 右：标题 + 歌词
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 Spacer(Modifier.height(6.dp))
-                Text("正在播放", color = AppColors.textFaint, fontSize = 10.sp, letterSpacing = 2.sp)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("正在播放", color = AppColors.textFaint, fontSize = 10.sp, letterSpacing = 2.sp)
+                    app.stageBackPage?.let {
+                        Spacer(Modifier.weight(1f))
+                        CircleBackLink(onClick = { app.backFromStage() })
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 Text(
                     track.name,
@@ -210,32 +221,30 @@ fun StagePage() {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(30.dp))
-                // 歌词和「接下来」作为一个正文块整体右移 16dp：标题仍是左对齐的“封面”，
-                // 正文压在它右边一点，避免整列共用一条左边线、层级糊在一起。
-                val lyricsIndent = 16.dp
-                Column(Modifier.weight(1f).fillMaxWidth().padding(start = lyricsIndent)) {
+                Spacer(Modifier.height(28.dp))
+                // 歌词正文比标题块再右移一点，但高亮框从标题左边线开始，文字在框内留 16dp 呼吸。
+                Column(Modifier.weight(1f).fillMaxWidth()) {
                     if (lyrics == null || lyrics.lines.isEmpty()) {
                         Text(
                             if (state.lyricsLoading) "歌词加载中…" else "这首歌还没有歌词",
                             color = AppColors.textFaint,
-                            fontSize = 13.sp,
+                            fontSize = 14.sp,
                         )
                     } else {
-                        LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             itemsIndexed(lyrics.lines) { index, line ->
                                 val isActive = index == active
                                 Text(
                                     line.text.ifBlank { "…" },
                                     color = if (isActive) AppColors.text else AppColors.textFaint,
-                                    fontSize = if (isActive) 20.sp else 16.sp,
+                                    fontSize = if (isActive) 22.sp else 18.sp,
                                     fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
-                                    lineHeight = if (isActive) 28.sp else 24.sp,
+                                    lineHeight = if (isActive) 34.sp else 30.sp,
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (isActive) AppColors.hover else Color.Transparent)
                                         .clickable { app.player.seekTo(line.timeMs) }
-                                        .padding(vertical = 2.dp),
+                                        .padding(horizontal = 16.dp, vertical = 6.dp),
                                 )
                             }
                             item { Spacer(Modifier.height(40.dp)) }
@@ -244,7 +253,7 @@ fun StagePage() {
                     val next = state.queue.getOrNull(state.index + 1)
                     if (next != null) {
                         Spacer(Modifier.height(10.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("接下来", color = AppColors.textFaint, fontSize = 10.sp, letterSpacing = 1.sp)
                             Spacer(Modifier.width(10.dp))
                             Text(next.name, color = AppColors.textDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -254,6 +263,7 @@ fun StagePage() {
                     }
                 }
             }
+        }
         }
     }
 }
@@ -320,6 +330,9 @@ private fun EmptyStage() {
         Text("从曲库里挑一首，或者直接搜索", color = AppColors.textFaint, fontSize = 12.sp)
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            app.stageBackPage?.let {
+                CircleBackLink(onClick = { app.backFromStage() })
+            }
             GhostAction("去曲库") { app.page = Page.Home }
             GhostAction("搜索") { app.page = Page.Search }
         }

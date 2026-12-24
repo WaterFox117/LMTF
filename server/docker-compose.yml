@@ -2,14 +2,14 @@
 #
 #   docker compose -f server/docker-compose.yml up -d --build
 #
-# 客户端填 ws://<这台机器的 IP>:8090。
+# 客户端填 ws://<这台机器的 IP>:8848。
 services:
   lmtf-server:
     build: .
     container_name: lmtf-server
     ports:
-      - "8090:8090"
+      - "8848:8848"
     environment:
-      LMTF_PORT: "8090"
+      LMTF_PORT: "8848"
       LMTF_HOST: "0.0.0.0"
     restart: unless-stopped

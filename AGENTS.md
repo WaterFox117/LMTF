@@ -11,7 +11,7 @@
    能编译通过就够了。需要人工确认的（外观、触摸手感、真机行为）写清「请你在手机上验证 X」，
    由用户自己测。只有编译失败、必须拿到错误信息时才跑构建。
 3. **不重复造轮子**。优先用成熟开源方案：音频 Media3 ExoPlayer、二维码 ZXing、
-   HTTP Ktor、序列化 kotlinx。项目里已有实现的（TCP 房间协议、Firebase REST、主题系统）
+   HTTP Ktor、序列化 kotlinx。项目里已有实现的（房间同步协议、主题系统）
    直接复用/下沉，不要为平台再写一份。图片加载在 common 侧只是一个 `suspend load(url)`，
    Android 直接用系统 `BitmapFactory` + 内存 LRU（和桌面用 Skia 解码对称），不为这一个函数
    引入整套图片库。新增依赖要记进 `THIRD_PARTY_NOTICES.md`。

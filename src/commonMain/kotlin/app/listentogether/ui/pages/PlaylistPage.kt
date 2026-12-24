@@ -1,9 +1,6 @@
 package app.listentogether.ui.pages
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,13 +13,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import app.listentogether.core.Page
 import app.listentogether.core.Playlist
 import app.listentogether.ui.LocalApp
+import app.listentogether.ui.components.CircleBackLink
 import app.listentogether.ui.components.CoverArt
 import app.listentogether.ui.components.ErrorState
 import app.listentogether.ui.components.GhostPill
@@ -56,20 +51,7 @@ fun PlaylistPage(playlist: Playlist) {
     val player by app.player.state.collectAsState()
 
     Column(Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 20.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(AppColors.hover)
-                    .clickable { app.page = Page.Home },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.ArrowBack, "返回", tint = AppColors.textDim, modifier = Modifier.size(18.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Text("歌单", color = AppColors.textDim, fontSize = 12.sp)
-        }
+        CircleBackLink("歌单", { app.page = Page.Home })
         Spacer(Modifier.height(18.dp))
 
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {

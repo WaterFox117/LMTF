@@ -12,5 +12,11 @@ package app.listentogether.core.party
  */
 object PartyDefaults {
     /** `ws://` / `wss://` 都行；公网部署建议上 TLS 用 `wss://`。 */
-    const val SERVER_URL: String = "ws://127.0.0.1:8090"
+    const val SERVER_URL: String = "ws://127.0.0.1:8848"
+
+    /**
+     * 服务端启动时创建的公共房间口令。客户端不展示也不让用户输入，
+     * 仅作为 WebSocket 的 room 参数使用；必须和服务端 `ServerMain.kt` 里的常量一致。
+     */
+    const val PUBLIC_ROOM_CODE: String = "public"
 }

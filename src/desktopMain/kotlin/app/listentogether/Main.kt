@@ -18,7 +18,6 @@ import app.listentogether.core.ConfigManager
 import app.listentogether.core.Log
 import app.listentogether.core.Startup
 import app.listentogether.core.net.Http
-import app.listentogether.core.party.FirebasePartyService
 import app.listentogether.core.platform.createHttpClient
 import app.listentogether.island.DynamicIslandWindow
 import app.listentogether.party.ServerPartyService
@@ -60,7 +59,6 @@ fun main() {
     val images = DesktopImageLoader(http)
     val audio = DesktopAudioEngine()
     val serverParty = ServerPartyService(storage)
-    val cloudParty = FirebasePartyService(http, storage)
     val config = ConfigManager(storage).load()
     // 诊断：jar 方式跑时 java.exe 的 manifest 决定进程 DPI 感知，应用内无法覆盖；
     // 打包版 exe 由 jpackage 启动器带 Per-Monitor V2 manifest，所以两者的高 DPI 表现可能不同。
@@ -89,7 +87,6 @@ fun main() {
         qrRenderer = ZxingQrRenderer(),
         audio = audio,
         serverParty = serverParty,
-        cloudParty = cloudParty,
         initialConfig = config,
         plugins = plugins,
     )

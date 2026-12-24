@@ -9,37 +9,11 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 /**
- * Firebase Realtime Database 的房间结构。
- *
- * 字段与 DangoMusic 的数据库规则严格对齐（规则里 `$other: { ".validate": false }`），
- * 所以不要往 state / req 里塞规则没有的自定义字段，否则会被拒绝（HTTP 401 Permission denied）。
+ * 房间同步协议（服务端只做转发，字段对服务端不透明）。
  *
  * 同步原则：**只传身份，不传展示信息**。source / id / mediaId 是播放必需且无法由 id 推导的；
- * 歌名、歌手、封面、专辑等能按 id 查到的字段一律不进数据库，由接收端查 [TrackMetaCache]，
+ * 歌名、歌手、封面、专辑等能按 id 查到的字段一律不进消息，由接收端查 [TrackMetaCache]，
  * 缓存没有时再回源一次详情接口。
- */
-@Serializable
-data class CloudRoom(
-    val host: String = "",
-    val hostName: String = "",
-    val protocol: Int = 1,
-    val memberControl: Boolean = true,
-    val addControl: Boolean = true,
-    val createdAt: Long = 0L,
-    val members: Map<String, CloudMember> = emptyMap(),
-    val state: CloudState? = null,
-    val req: CloudRequest? = null,
-)
-
-@Serializable
-data class CloudMember(
-    val name: String = "",
-    val lastSeen: Long = 0L,
-)
-
-/**
- * 云房间里传输的最小歌曲身份。
- * mediaId 是 QQ 取流必需的 media_mid；网易云只用 id。
  */
 @Serializable
 data class TrackRef(
@@ -120,13 +94,6 @@ data class CloudRequest(
     @EncodeDefault(EncodeDefault.Mode.NEVER) val tracks: String = "",
 )
 
-@Serializable
-data class CloudChat(
-    val from: String = "",
-    val text: String = "",
-    val at: Long = 0L,
-)
-
 private fun Track.numericId(): Long = id.toLongOrNull() ?: 0L
 
 private fun sourceOf(raw: String): MusicSource =
@@ -157,25 +124,6 @@ private fun embeddedTrack(
     )
 }
 
-suspend fun CloudState.toSnapshot(resolve: suspend (MusicSource, String, String) -> Track?): PartySnapshot {
-    val musicSource = sourceOf(source)
-    val id = nativeId.ifBlank { trackId.takeIf { it > 0 }?.toString().orEmpty() }
-    val embedded = embeddedTrack(musicSource, id, name, artists, cover, duration, mediaId)
-        ?.also { TrackMetaCache.remember(it) }
-    val track = when {
-        embedded != null -> embedded
-        id.isBlank() -> null
-        else -> resolve(musicSource, id, mediaId) ?: stubTrack(musicSource, id, mediaId, duration)
-    }
-    return PartySnapshot(
-        track = track,
-        positionMs = pos,
-        playing = playing,
-        queue = listOfNotNull(track),
-        atEpochMs = at,
-    )
-}
-
 fun PartySnapshot.toCloudState(): CloudState {
     val t = track
     return CloudState(
@@ -190,7 +138,7 @@ fun PartySnapshot.toCloudState(): CloudState {
     )
 }
 
-/** 把玩家命令编码成规则允许的 op 字符串（没有 playing 字段可用）。 */
+/** 把玩家命令编码成房间消息里的 op 字符串。 */
 fun PartyCommand.toCloudRequest(id: String, by: String, byName: String, now: Long): CloudRequest {
     val t = track
     val opName = when (kind) {

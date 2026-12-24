@@ -28,10 +28,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.OpenInNew
@@ -53,7 +50,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -71,84 +67,6 @@ import app.listentogether.ui.components.SeekBar
 import app.listentogether.ui.theme.AppColors
 import app.listentogether.ui.theme.AppTheme
 import kotlin.math.roundToInt
-
-private val FIREBASE_RULES_JSON = """
-{
-  "rules": {
-    "rooms": {
-      "@@code": {
-        ".read": "auth != null",
-        ".write": "auth != null && (!data.exists() || data.child('host').val() === auth.uid || data.child('members').child(data.child('host').val()).child('lastSeen').val() < now - 400000)",
-        ".validate": "@@code.length <= 16 && newData.hasChildren(['host']) && (newData.child('host').val() === auth.uid || newData.child('host').val() === data.child('host').val())",
-        "host": { ".validate": "newData.isString() && newData.val().length <= 128" },
-        "hostName": { ".validate": "newData.isString() && newData.val().length <= 64" },
-        "protocol": { ".validate": "newData.isNumber()" },
-        "memberControl": { ".validate": "newData.isBoolean()" },
-        "addControl": { ".validate": "newData.isBoolean()" },
-        "createdAt": { ".validate": "newData.isNumber()" },
-        "members": {
-          "@@uid": {
-            ".write": "auth != null && auth.uid === @@uid && root.child('rooms').child(@@code).exists()",
-            ".validate": "@@uid.length <= 128 && newData.hasChildren(['lastSeen'])",
-            "name": { ".validate": "newData.isString() && newData.val().length <= 64" },
-            "failedTrack": { ".validate": "newData.isString() && newData.val().length <= 256" },
-            "lastSeen": { ".validate": "newData.isNumber()" },
-            "@@other": { ".validate": false }
-          }
-        },
-        "state": {
-          "trackId": { ".validate": "newData.isNumber()" },
-          "source": { ".validate": "newData.isString() && newData.val().length <= 16" },
-          "nativeId": { ".validate": "newData.isString() && newData.val().length <= 64" },
-          "mediaId": { ".validate": "newData.isString() && newData.val().length <= 64" },
-          "albumId": { ".validate": "newData.isString() && newData.val().length <= 64" },
-          "name": { ".validate": "newData.isString() && newData.val().length <= 1024" },
-          "artists": { ".validate": "newData.isString() && newData.val().length <= 2048" },
-          "cover": { ".validate": "newData.isString() && newData.val().length <= 4096" },
-          "duration": { ".validate": "newData.isNumber()" },
-          "pos": { ".validate": "newData.isNumber()" },
-          "playing": { ".validate": "newData.isBoolean()" },
-          "at": { ".validate": "newData.isNumber()" },
-          "queueRev": { ".validate": "newData.isNumber()" },
-          "@@other": { ".validate": false }
-        },
-        "queue": {
-          ".write": "auth != null && root.child('rooms').child(@@code).child('host').val() === auth.uid",
-          ".validate": "newData.isString() && newData.val().length <= 400000"
-        },
-        "req": {
-          ".write": "auth != null && (root.child('rooms').child(@@code).child('host').val() === auth.uid || (root.child('rooms').child(@@code).child('members').child(auth.uid).exists() && (root.child('rooms').child(@@code).child('memberControl').val() === true || root.child('rooms').child(@@code).child('addControl').val() === true)))",
-          "id": { ".validate": "newData.isString() && newData.val().length <= 64" },
-          "by": { ".validate": "newData.isString() && newData.val() === auth.uid" },
-          "byName": { ".validate": "newData.isString() && newData.val().length <= 64" },
-          "op": { ".validate": "newData.isString() && newData.val().length <= 16" },
-          "trackId": { ".validate": "newData.isNumber()" },
-          "source": { ".validate": "newData.isString() && newData.val().length <= 16" },
-          "nativeId": { ".validate": "newData.isString() && newData.val().length <= 64" },
-          "mediaId": { ".validate": "newData.isString() && newData.val().length <= 64" },
-          "albumId": { ".validate": "newData.isString() && newData.val().length <= 64" },
-          "name": { ".validate": "newData.isString() && newData.val().length <= 1024" },
-          "artists": { ".validate": "newData.isString() && newData.val().length <= 2048" },
-          "cover": { ".validate": "newData.isString() && newData.val().length <= 4096" },
-          "duration": { ".validate": "newData.isNumber()" },
-          "pos": { ".validate": "newData.isNumber()" },
-          "at": { ".validate": "newData.isNumber()" },
-          "tracks": { ".validate": "newData.isString() && newData.val().length <= 400000" },
-          "@@other": { ".validate": false }
-        },
-        "@@other": { ".validate": false }
-      }
-    },
-    "clock": {
-      "@@uid": {
-        ".read": "auth != null && auth.uid == @@uid",
-        ".write": "auth != null && auth.uid == @@uid",
-        ".validate": "newData.isNumber()"
-      }
-    }
-  }
-}
-""".replace("@@", "\$")
 
 @Composable
 fun SettingsPage() {
@@ -215,7 +133,7 @@ fun SettingsPage() {
 
         SettingsCard("多设备登录") {
             Text(
-                "同一个网易云 / QQ 账号可以在多台设备同时登录。把这里的登录状态复制到另一台电脑，就不用重复扫码或找 Cookie；两台设备再加入同一个 Firebase 云房间，就能同步播放进度。",
+                "同一个网易云 / QQ 账号可以在多台设备同时登录。把这里的登录状态复制到另一台电脑，就不用重复扫码或找 Cookie；两台设备再加入同一个一起听房间，就能同步播放进度。",
                 color = AppColors.textDim,
                 fontSize = 12.sp,
                 lineHeight = 19.sp,
@@ -441,7 +359,7 @@ fun SettingsPage() {
                 decorationBox = { inner ->
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
                         if (serverUrl.isEmpty()) {
-                            Text("ws://1.2.3.4:8090", color = AppColors.textFaint, fontSize = 11.sp)
+                            Text("ws://1.2.3.4:8848", color = AppColors.textFaint, fontSize = 11.sp)
                         }
                         inner()
                     }
@@ -454,7 +372,7 @@ fun SettingsPage() {
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                "启动服务端：在仓库根目录运行 gradlew :server:run（默认监听 0.0.0.0:8090，可用 LMTF_PORT 改端口）。",
+                "启动服务端：在仓库根目录运行 gradlew :server:run（默认监听 0.0.0.0:8848，可用 LMTF_PORT 改端口）。",
                 color = AppColors.textFaint,
                 fontSize = 11.sp,
                 lineHeight = 17.sp,
@@ -477,138 +395,6 @@ fun SettingsPage() {
             )
             Spacer(Modifier.height(10.dp))
             GhostPill("保存昵称", { app.setNickname(nickname) })
-        }
-
-        SettingsCard("Firebase 云房间（备用）") {
-            Text(
-                "没有自己的服务器时，可以临时用 Firebase 实时数据库当房间。它需要你自己建一个 Firebase 项目，配置比自建服务器麻烦，只建议在应急时用。",
-                color = AppColors.textDim,
-                fontSize = 12.sp,
-                lineHeight = 19.sp,
-            )
-            Spacer(Modifier.height(12.dp))
-            var apiKey by remember { mutableStateOf(app.config.firebaseApiKey) }
-            var dbUrl by remember { mutableStateOf(app.config.firebaseDatabaseUrl) }
-            var relayUrl by remember { mutableStateOf(app.config.firebaseRelayUrl) }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(if (app.firebaseConfigured) AppColors.success else AppColors.textFaint),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    if (app.firebaseConfigured) "已配置，可使用 Firebase 云房间" else "未配置，仍可使用局域网一起听",
-                    color = if (app.firebaseConfigured) AppColors.success else AppColors.textDim,
-                    fontSize = 12.sp,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "填你自己的 Firebase 项目：Realtime Database 的 URL，以及可选的 Web API Key。API Key 留空时按公开规则访问，适合国内网络；填了 Key 会走 Google 匿名登录，需要能访问 Google，或填写中转地址。",
-                color = AppColors.textFaint,
-                fontSize = 11.sp,
-                lineHeight = 18.sp,
-            )
-            Spacer(Modifier.height(12.dp))
-            SettingsInput(
-                value = apiKey,
-                placeholder = "Web API Key（可留空，公开规则时不需要）",
-                onValueChange = { apiKey = it.trim() },
-            )
-            Spacer(Modifier.height(8.dp))
-            SettingsInput(
-                value = dbUrl,
-                placeholder = "Database URL（https://xxx-default-rtdb.firebaseio.com）",
-                onValueChange = { dbUrl = it.trim() },
-            )
-            Spacer(Modifier.height(8.dp))
-            SettingsInput(
-                value = relayUrl,
-                placeholder = "中转 relayUrl（可选，例如 https://party.example.com）",
-                onValueChange = { relayUrl = it.trim() },
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                GhostPill("保存", {
-                    app.saveFirebaseConfig(apiKey, dbUrl, relayUrl)
-                })
-                GhostPill("保存并测试连接", {
-                    app.testFirebaseConfig(apiKey, dbUrl, relayUrl)
-                })
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "也可以在应用数据目录放 firebase.properties（apiKey / databaseUrl / relayUrl），启动时自动读取。",
-                color = AppColors.textFaint,
-                fontSize = 10.sp,
-                lineHeight = 16.sp,
-            )
-            Spacer(Modifier.height(14.dp))
-            // 规则是一大段 JSON，平时不该占版面：默认折叠，点标题那行才展开
-            var rulesOpen by remember { mutableStateOf(false) }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "数据库规则（房间里不同步 / 点了没反应时先看这里）",
-                        color = AppColors.text,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        if (rulesOpen) "展开中：整段替换进 Firebase 控制台的规则页并发布。" else "默认折叠，需要时再展开。",
-                        color = AppColors.textFaint,
-                        fontSize = 11.sp,
-                    )
-                }
-                Spacer(Modifier.width(16.dp))
-                GhostPill(
-                    if (rulesOpen) "收起" else "展开",
-                    { rulesOpen = !rulesOpen },
-                    icon = if (rulesOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                )
-            }
-            if (rulesOpen) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "Firebase 控制台 → Realtime Database → 规则，把下面这段整个替换进去并发布（规则版本 3 · 2026-12-23）。" +
-                        "在 DangoMusic 的校验基础上补了 queue 节点（房主可写）和 state.queueRev。" +
-                        "1.5.0 起 state/req 只传歌曲身份（source/id/mediaId），歌名、封面等由本地缓存或按 ID 回查，不再进数据库。" +
-                        "注意：填了 relayUrl 时请求走中转站的库，这段规则只对你自己的数据库生效。",
-                    color = AppColors.textDim,
-                    fontSize = 11.sp,
-                    lineHeight = 18.sp,
-                )
-                Spacer(Modifier.height(8.dp))
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(AppColors.surface)
-                        .padding(12.dp),
-                ) {
-                    Text(
-                        FIREBASE_RULES_JSON,
-                        color = AppColors.textDim,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        lineHeight = 15.sp,
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GhostPill("复制规则", {
-                        clipboard.setText(AnnotatedString(FIREBASE_RULES_JSON))
-                        app.toast("数据库规则已复制", ToastKind.SUCCESS)
-                    }, icon = Icons.Rounded.ContentCopy)
-                    GhostPill("打开 Firebase 控制台", {
-                        app.openUrl("https://console.firebase.google.com/project/_/database")
-                    }, icon = Icons.Rounded.OpenInNew)
-                }
-            }
         }
 
             }

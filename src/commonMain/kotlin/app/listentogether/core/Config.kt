@@ -55,13 +55,8 @@ data class AppConfig(
     val audioDevice: String = "",
     /** 独占模式：只列出 ASIO 输出设备（ASIO 本身会独占声卡） */
     val audioExclusive: Boolean = false,
-    /** 一起听方式：SERVER（自建服务器，默认）/ FIREBASE（备用） */
-    val partyMode: String = "SERVER",
-    /** 自建房间服务器地址，例如 ws://1.2.3.4:8090 */
+    /** 房间服务器地址，例如 ws://1.2.3.4:8848 */
     val serverUrl: String = PartyDefaults.SERVER_URL,
-    val firebaseApiKey: String = "",
-    val firebaseDatabaseUrl: String = "",
-    val firebaseRelayUrl: String = "",
 ) {
     fun sourceOrDefault(): MusicSource =
         runCatching { MusicSource.valueOf(lastSource) }.getOrDefault(MusicSource.NETEASE)
