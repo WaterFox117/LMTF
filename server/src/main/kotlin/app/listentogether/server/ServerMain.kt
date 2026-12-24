@@ -168,19 +168,23 @@ private fun roomSummary(room: Room): JsonObject {
             Json.parseToJsonElement(raw).jsonObject["state"]?.jsonObject?.get("playing")?.jsonPrimitive?.content?.toBooleanStrictOrNull()
         }.getOrNull()
     } ?: false
+    val (hostOnline, members) = synchronized(room) {
+        val online = room.hostId.isNotBlank() && room.members.containsKey(room.hostId)
+        online to room.members.values.map { it.name to it.isHost }
+    }
     return buildJsonObject {
         put("code", room.code)
         put("name", room.name)
         put("persistent", room.persistent)
         put("createdAt", room.createdAt)
         put("host", room.hostName)
-        put("hostOnline", room.hostId.isNotBlank() && room.members.containsKey(room.hostId))
-        put("memberCount", room.members.size)
+        put("hostOnline", hostOnline)
+        put("memberCount", members.size)
         put("members", buildJsonArray {
-            room.members.values.forEach { member ->
+            members.forEach { (name, isHost) ->
                 add(buildJsonObject {
-                    put("name", member.name)
-                    put("host", member.isHost)
+                    put("name", name)
+                    put("host", isHost)
                 })
             }
         })
@@ -285,7 +289,7 @@ private fun Application.installServer() {
                     put("exists", true)
                     put("persistent", room.persistent)
                     put("name", room.name)
-                    put("members", room.members.size)
+                    put("members", synchronized(room) { room.members.size })
                     put("host", room.hostName)
                 }
             }
