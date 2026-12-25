@@ -84,6 +84,7 @@ import app.listentogether.core.AppState
 import app.listentogether.core.MusicSource
 import app.listentogether.core.ToastKind
 import app.listentogether.core.PlayerState
+import app.listentogether.core.QualityInfo
 import app.listentogether.core.Track
 import app.listentogether.core.formatDuration
 import app.listentogether.ui.LocalApp
@@ -114,10 +115,13 @@ fun CoverArt(
     modifier: Modifier = Modifier,
     corner: Dp = 14.dp,
     showIcon: Boolean = true,
+    /** 列表 / 播放栏里的小封面：请求小图，避免整页 800×800 解码拖慢滚动。 */
+    thumbnail: Boolean = false,
 ) {
     val loader = LocalImageLoader.current
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, url) {
-        value = if (url.isBlank()) null else runCatching { loader.load(url) }.getOrNull()
+    val imageUrl = if (thumbnail) thumbnailUrl(url) else url
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, imageUrl) {
+        value = if (imageUrl.isBlank()) null else runCatching { loader.load(imageUrl) }.getOrNull()
     }
     Box(
         modifier
@@ -146,6 +150,23 @@ fun CoverArt(
             )
         }
     }
+}
+
+private val neteaseCoverParam = Regex("param=\\d{2,4}y\\d{2,4}")
+
+/** 小封面请求缩小版；大封面继续用原图。 */
+private fun thumbnailUrl(url: String): String {
+    if (url.contains("gtimg.cn") && url.contains("T002R800x800M000")) {
+        return url.replace("R800x800", "R300x300")
+    }
+    if (url.contains(".126.net") || url.contains(".163.com")) {
+        return when {
+            '?' !in url -> "$url?param=300y300"
+            neteaseCoverParam.containsMatchIn(url) -> url.replace(neteaseCoverParam, "param=300y300")
+            else -> "$url&param=300y300"
+        }
+    }
+    return url
 }
 
 @Composable
@@ -345,7 +366,7 @@ fun TrackRow(
                 )
             }
         }
-        CoverArt(track.coverUrl, Modifier.size(44.dp), corner = 10.dp)
+        CoverArt(track.coverUrl, Modifier.size(44.dp), corner = 10.dp, thumbnail = true)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1.4f)) {
             Text(
@@ -659,7 +680,11 @@ fun QualitySelector(app: AppState, state: PlayerState) {
                     onClick = { open = false },
                 )
             }
-            state.qualityOptions.sortedByDescending { it.br }.forEach { option ->
+            state.qualityOptions.sortedWith(
+                compareByDescending<QualityInfo> { it.format == "flac" }
+                    .thenByDescending { it.sampleRate }
+                    .thenByDescending { it.br },
+            ).forEach { option ->
                 DropdownMenuItem(
                     text = {
                         Text(

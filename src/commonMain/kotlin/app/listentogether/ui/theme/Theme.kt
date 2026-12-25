@@ -15,7 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import app.listentogether.core.platform.Platform
 
-/** 三套主题：深色、浅色、液态玻璃（默认）。 */
+/** 三套主题：浅色（默认）、深色、液态玻璃。 */
 enum class AppTheme(val label: String, val key: String) {
     GLASS("液态玻璃", "GLASS"),
     DARK("深色", "DARK"),
@@ -84,6 +84,9 @@ object AppColors {
         private set
     var selected by mutableStateOf(Color(0x1FFFFFFF))
         private set
+    /** 开关打开时的轨道底色。 */
+    var switchTrack by mutableStateOf(Color(0xFFFAE4ED))
+        private set
 
     /** 全局界面字体；用户从系统字体里选择，空 / 找不到时退回 Sans Serif。 */
     var fontFamily by mutableStateOf<FontFamily>(FontFamily.SansSerif)
@@ -100,7 +103,6 @@ object AppColors {
     }
 
     fun apply(theme: AppTheme) {
-        if (this.theme == theme) return
         this.theme = theme
         when (theme) {
             AppTheme.GLASS -> applyGlass()
@@ -130,6 +132,7 @@ object AppColors {
         panelShadow = Color(0x55000000)
         hover = Color(0x14FFFFFF)
         selected = Color(0x22FFFFFF)
+        switchTrack = Color(0xFFFAE4ED)
     }
 
     private fun applyDark() {
@@ -153,6 +156,7 @@ object AppColors {
         panelShadow = Color(0x66000000)
         hover = Color(0x14FFFFFF)
         selected = Color(0x20FFFFFF)
+        switchTrack = Color(0xFFFAE4ED)
     }
 
     private fun applyLight() {
@@ -176,6 +180,7 @@ object AppColors {
         panelShadow = Color(0x1F1B1725)
         hover = Color(0x0F1B1725)
         selected = Color(0x171B1725)
+        switchTrack = Color(0xFFFAE4ED)
     }
 }
 

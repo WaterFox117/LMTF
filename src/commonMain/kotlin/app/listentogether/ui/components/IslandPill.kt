@@ -168,7 +168,7 @@ private fun CompactContent(track: Track, playing: Boolean, scale: Float) {
         Modifier.fillMaxSize().padding(start = 9.dp * scale, end = 13.dp * scale),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverArt(track.coverUrl, Modifier.size(28.dp * scale), corner = 10.dp * scale, showIcon = false)
+        CoverArt(track.coverUrl, Modifier.size(28.dp * scale), corner = 10.dp * scale, showIcon = false, thumbnail = true)
         Spacer(Modifier.width(10.dp * scale))
         Text(
             track.name.ifBlank { "正在播放" },

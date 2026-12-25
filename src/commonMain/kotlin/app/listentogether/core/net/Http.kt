@@ -2,6 +2,10 @@ package app.listentogether.core.net
 
 import app.listentogether.core.MusicException
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeoutConfig
+import io.ktor.client.plugins.timeout
+import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
+import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
 import io.ktor.client.request.request
@@ -20,6 +24,31 @@ const val MUSIC_USER_AGENT =
 
 /** 轻量 HTTP 封装：每个平台自行带 Cookie 头，避免依赖 Ktor 的 Cookie 存储。 */
 class Http(private val client: HttpClient) {
+
+    /** 打开一个 WebSocket；QQ 音乐 App 扫码的状态推送走这条连接。 */
+    suspend fun webSocket(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        block: suspend DefaultClientWebSocketSession.() -> Unit,
+    ) {
+        try {
+            client.webSocket(url, request = {
+                timeout {
+                    requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                    socketTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                }
+                headers.forEach { (name, value) -> header(name, value) }
+            }) {
+                block()
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: MusicException) {
+            throw e
+        } catch (e: Exception) {
+            throw MusicException("网络连接失败：${e.message ?: e::class.simpleName}", e)
+        }
+    }
 
     suspend fun getText(url: String, headers: Map<String, String> = emptyMap()): String =
         execute(url, HttpMethod.Get, null, ContentType.Text.Plain, headers).bodyAsText()

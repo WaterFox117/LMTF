@@ -220,7 +220,7 @@ private fun PlaylistResultRow(playlist: Playlist) {
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverArt(playlist.coverUrl, Modifier.size(54.dp), corner = 12.dp)
+        CoverArt(playlist.coverUrl, Modifier.size(54.dp), corner = 12.dp, thumbnail = true)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -339,7 +339,7 @@ private fun SearchSuggestions() {
         }
         Spacer(Modifier.height(28.dp))
         Text(
-            "网易云需要登录才能播放；QQ 音乐需要粘贴登录 Cookie。\n搜索和歌词不需要登录。",
+            "网易云和 QQ 音乐在设置里扫码登录后才能播放。\n搜索和歌词不需要登录。",
             color = AppColors.textFaint,
             fontSize = 12.sp,
             lineHeight = 20.sp,

@@ -18,6 +18,12 @@ import java.nio.file.StandardOpenOption
 class DesktopStorage : Storage {
 
     private val probeNotes = mutableListOf<String>()
+    private val exeDir: Path? = appBaseDir()
+    /** 便携版 zip 根目录放一个 portable.flag，数据固定写到同目录的 userdata。 */
+    private val portableMode: Boolean = exeDir?.resolve("portable.flag")?.let { Files.isRegularFile(it) } ?: false
+    private val dataDirPointer: Path? = exeDir?.resolve("data_dir.txt")
+    /** 读配置时是否还允许回退到旧目录；便携版和自定义目录明确指定后就不再跨目录找登录态。 */
+    private var explicitRoot: Boolean = false
     private val root: Path = pickRoot()
 
     init {
@@ -33,7 +39,8 @@ class DesktopStorage : Storage {
     override fun readText(name: String): String? {
         val file = root.resolve(name)
         if (!Files.isRegularFile(file)) {
-            // 回退目录里可能有上一份数据（例如原来写在临时目录），尝试读一下
+            // 旧版本把数据写在临时目录 / 其他候选目录时再回退；便携版或自定义目录不跨目录找。
+            if (explicitRoot) return null
             val alt = fallbackRoots().map { it.resolve(name) }.firstOrNull { Files.isRegularFile(it) }
             if (alt == null) return null
             return runCatching { Files.readString(alt, StandardCharsets.UTF_8) }.getOrNull()
@@ -95,6 +102,31 @@ class DesktopStorage : Storage {
     }
 
     private fun pickRoot(): Path {
+        if (portableMode) {
+            explicitRoot = true
+            val portable = exeDir!!.resolve("userdata")
+            val error = probeError(portable)
+            if (error == null) return portable
+            probeNotes.add("便携数据目录不可写 $portable（$error）")
+        } else {
+            // 安装器写入的 data_dir.txt（用户安装时选的路径）；缺省时继续用 APPDATA。
+            val pointer = dataDirPointer
+            if (pointer != null && Files.isRegularFile(pointer)) {
+                val raw = runCatching { Files.readString(pointer, StandardCharsets.UTF_8).trim() }.getOrNull().orEmpty()
+                val expanded = expandEnv(raw)
+                if (expanded.isNotBlank()) {
+                    val custom = runCatching { Path.of(expanded) }.getOrNull()
+                    if (custom != null) {
+                        val error = probeError(custom)
+                        if (error == null) {
+                            explicitRoot = true
+                            return custom
+                        }
+                        probeNotes.add("自定义数据目录不可写 $custom（$error）")
+                    }
+                }
+            }
+        }
         val candidates = candidateRoots()
         for (candidate in candidates) {
             val error = probeError(candidate)
@@ -105,6 +137,15 @@ class DesktopStorage : Storage {
             probeNotes.add("跳过 $candidate（$error）")
         }
         return candidates.first()
+    }
+
+    private fun expandEnv(raw: String): String {
+        if (raw.isBlank()) return raw
+        var value = raw.trim().trim('"')
+        if (value.startsWith("~")) value = System.getProperty("user.home") + value.removePrefix("~")
+        return Regex("%([^%]+)%").replace(value) { match ->
+            System.getenv(match.groupValues[1]) ?: match.value
+        }
     }
 
     /** 返回 null 表示可写，否则返回失败原因。 */

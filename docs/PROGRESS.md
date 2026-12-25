@@ -2,7 +2,7 @@
 
 > 目的：新会话不必翻聊天记录就能接上进度。这里只记「现状 / 为什么 / 下一步」，
 > 设计层面的硬规则在 [DESIGN.md](DESIGN.md)，分层与协议在 [ARCHITECTURE.md](ARCHITECTURE.md)。
-> 最近更新：2026-12-24，版本 1.7.0。
+> 最近更新：2026-12-26，版本 1.7.1。
 
 ## 一、现在长什么样
 
@@ -382,3 +382,18 @@ adb install -r build/outputs/apk/debug/listentogether-debug.apk
 
 1. `AppState.playlistBackPage` 记录进入歌单详情前的页面；从搜索进入就回搜索，从曲库进入就回曲库。
 2. 歌单页的返回按钮改为 `backFromPlaylist()`，不再写死 `Page.Home`。
+
+## 十八、2026-12-26 1.7.1
+
+- **QQ 音乐 App 扫码登录**：`CreateQRCode` 申请二维码，MQTT 5 over WebSocket 等手机确认，确认后
+  `LoginServer.Login` 换票并用 `GetLoginUserInfo` 校验；保留 `refresh_key` 在后台续期，扫码图用本地
+  ZXing 重新渲染清晰版。网易云/QQ 都只保留扫码入口，旧的网页 Cookie 粘贴入口已移除。
+- **QQ 音乐播放修复**：搜索从已失效的 `c.y.qq.com/soso` 迁到桌面端原生 `DoSearchForQQMusicDesktop`；
+  支持 `F000` FLAC / `M800` / `M500` 三档音质探测；修复 FLAC 解码到末尾 jflac 卡死导致不自动切歌，
+  以及单曲循环不能重播；封面改用最大 800×800，列表小图用缩略图。
+- **数据目录与安装**：安装版默认 `%APPDATA%\ListenTogether`，安装页可选其他目录；zip 便携版用
+  `portable.flag` 固定写到解压目录 `userdata/`；QQ 登录态也会额外写 `qq_cookie.txt`。MSI 改为
+  系统级安装修复非系统盘 per-user 卸载的 1926/Error 5；安装/卸载会弹 UAC。
+- **界面与性能**：默认主题固定浅色并写进 AGENTS 第 7 条；登录切换按钮统一主题粉；删除舞台页返回键；
+  一起听不可用状态与可用状态共用状态行和居中的“去设置”按钮；歌单页不再跟播放进度重组，列表/队列
+  封面用缩略图；修复浅色主题颜色未应用的发白问题。

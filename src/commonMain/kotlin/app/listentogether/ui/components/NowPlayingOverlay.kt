@@ -35,6 +35,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,10 +69,15 @@ fun NowPlayingOverlay() {
     val progress = if (duration > 0) (state.positionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val currentIndex = lyrics?.indexAt(state.positionMs) ?: -1
     val listState = rememberLazyListState()
+    var lyricScrollInitialized by remember(track?.key) { mutableStateOf(false) }
 
-    LaunchedEffect(currentIndex) {
+    LaunchedEffect(currentIndex, track?.key) {
         if (currentIndex >= 0) {
-            runCatching { listState.animateScrollToItem((currentIndex - 3).coerceAtLeast(0)) }
+            val target = (currentIndex - 3).coerceAtLeast(0)
+            runCatching {
+                if (lyricScrollInitialized) listState.animateScrollToItem(target) else listState.scrollToItem(target)
+            }
+            lyricScrollInitialized = true
         }
     }
 

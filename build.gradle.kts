@@ -9,7 +9,7 @@ plugins {
 }
 
 group = "app.listentogether"
-version = "1.7.0"
+version = "1.7.1"
 
 kotlin {
     jvm("desktop") {
@@ -34,6 +34,7 @@ kotlin {
                 implementation("io.ktor:ktor-client-core:3.1.3")
                 implementation("io.ktor:ktor-client-content-negotiation:3.1.3")
                 implementation("io.ktor:ktor-serialization-kotlinx-json:3.1.3")
+                implementation("io.ktor:ktor-client-websockets:3.1.3")
                 implementation("com.google.zxing:core:3.5.3")
             }
         }
@@ -43,7 +44,6 @@ kotlin {
             dependsOn(commonMain)
             dependencies {
                 implementation("io.ktor:ktor-client-cio:3.1.3")
-                implementation("io.ktor:ktor-client-websockets:3.1.3")
             }
         }
         val desktopMain by getting {
@@ -73,7 +73,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb)
             packageName = "ListenTogether"
-            packageVersion = "1.7.0"
+            packageVersion = "1.7.1"
             description = "一起听 - 网易云 / QQ 音乐桌面播放器"
             vendor = "ListenTogether"
             modules("java.desktop", "java.net.http", "jdk.unsupported")
@@ -83,7 +83,6 @@ compose.desktop {
                 menuGroup = "一起听"
                 shortcut = true
                 dirChooser = true
-                perUserInstall = true
             }
             linux {
                 packageName = "listentogether"

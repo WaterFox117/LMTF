@@ -28,8 +28,8 @@
 
 | 接口 | 桌面实现 | Android 规划 |
 |---|---|---|
-| `AudioEngine` | JLayer + `SourceDataLine` | Media3 ExoPlayer |
-| `Storage` | `%APPDATA%` / XDG 目录 + `java.nio` | `Context.filesDir` / DataStore |
+| `AudioEngine` | JLayer + jFLAC + `SourceDataLine` | Media3 ExoPlayer |
+| `Storage` | 安装版默认 `%APPDATA%\ListenTogether`（安装时可改 `data_dir.txt`）/ 便携版 `userdata/` + `java.nio` | `Context.filesDir` / DataStore |
 | `ImageLoader` | Ktor + Skia `Image.makeFromEncoded` | Coil |
 | `QrRenderer` | ZXing + Compose Canvas（不依赖 ImageIO） | ZXing Android Embedded |
 | `Platform` | `System.currentTimeMillis` / `Desktop.browse` / 网卡枚举 | Android 对应 API |
@@ -41,12 +41,12 @@
 2. `PlaybackController` 更新 `PlayerState`（当前歌、队列、缓冲状态），并立即通知一起听房主端。
 3. 并发请求歌词（`NeteaseApi.lyrics` / `QqApi.lyrics`），解析为 `Lyrics` 后更新状态。
 4. 解析播放地址：
-   - 网易云：登录 Cookie + `/api/song/enhance/player/url/v1`，按 `exhigh → higher → standard` 降级，只接受 MP3；
-   - QQ：`music.vkey.GetVkey / UrlGetVkey`，请求 `M800` / `M500` MP3，解析 `purl` 后拼 CDN。
-5. `DesktopAudioEngine` 把音频下载到缓存文件（带进度），用 JLayer 解码，写入 `SourceDataLine`。
+   - 网易云：登录 Cookie + `/api/song/enhance/player/url/v1`，按音质降级，MP3 / FLAC 都支持；
+   - QQ：`music.vkey.GetVkey / UrlGetVkey`，请求 `F000` FLAC / `M800` 320k MP3 / `M500` 128k MP3，解析 `purl` 后拼 CDN；App 登录通过 MQTT 扫码并保存续期凭证。
+5. `DesktopAudioEngine` 把音频下载到缓存文件（带进度），MP3 用 JLayer、FLAC 用 jFLAC 解码，写入 `SourceDataLine`。
 6. 音频线程每 200ms 回调进度；结束回调触发下一首。
 
-缓存文件位于 `<数据目录>/cache/audio/`，以 `源-ID.mp3` 命名；再次播放同一首歌不需要重新下载。
+缓存文件位于 `<数据目录>/cache/audio/`，以 `源-ID-音质.mp3/flac` 命名；再次播放同一首歌不需要重新下载。
 
 ## 3. “一起听”协议
 

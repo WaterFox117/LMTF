@@ -56,6 +56,14 @@ $appDir = Join-Path $root 'build\compose\binaries\main\app\ListenTogether\app'
 $mainJar = Get-ChildItem $appDir -Filter "listentogether-desktop-$version-*.jar" | Select-Object -First 1
 if (-not $mainJar) { throw "找不到主 jar：$appDir" }
 
+# 自定义 WiX：安装时选择用户数据目录，默认 %APPDATA%\ListenTogether。
+$customWix = Join-Path $root 'packaging\wix'
+$resourceDir = Join-Path $root 'build\compose\tmp\resources'
+if (Test-Path $customWix) {
+    New-Item -ItemType Directory -Force $resourceDir | Out-Null
+    Copy-Item (Join-Path $customWix '*') $resourceDir -Force
+}
+
 # jpackage 的 --input 里不能再有它自己生成的 ListenTogether.cfg，否则会撞文件名
 if (Test-Path $input) { Remove-Item $input -Recurse -Force }
 New-Item -ItemType Directory -Force $input | Out-Null
@@ -83,7 +91,7 @@ $argsFile = Join-Path $work 'jpackage.args.txt'
     '--icon', (Q (Join-Path $root 'src\desktopMain\resources\icon.ico')),
     '--java-options', '"''-Dcompose.application.configure.swing.globals=true''"',
     '--java-options', '"''-Dskiko.library.path=$APPDIR''"',
-    '--win-dir-chooser', '--win-per-user-install', '--win-shortcut', '--win-menu',
+    '--win-dir-chooser', '--win-shortcut', '--win-menu',
     '--win-menu-group', '"一起听"',
     '--type', '"msi"',
     '--dest', (Q $outDir),

@@ -17,14 +17,16 @@
 
 到 [Releases](https://github.com/WaterFox117/LMTF/releases) 下载，第一次用建议装 MSI，装完从开始菜单就能打开：
 
-- `ListenTogether-1.7.0.msi`：Windows 安装包（推荐）；
-- `ListenTogether-windows-x64-1.7.0.zip`：免安装版，解压后双击 `ListenTogether.exe`（Windows x64）；
-- `lmtf-server-1.7.0.zip`：一起听房间服务端（自建服务器用；Windows / Linux / macOS / Docker 都可跑）；
+- `ListenTogether-1.7.1.msi`：Windows 安装包（推荐）；
+- `ListenTogether-windows-x64-1.7.1.zip`：免安装版，解压后双击 `ListenTogether.exe`（Windows x64）；
+- `lmtf-server-1.7.1.zip`：一起听房间服务端（自建服务器用；Windows / Linux / macOS / Docker 都可跑）；
 - `SHA256SUMS.txt`：校验值，介意完整性可以核一下。
 
 > 不用装 Java：两个包都自带运行时。1.5.3 起不再发布 jar。
+>
+> MSI 是系统级安装，安装和卸载都会弹一次 UAC 管理员确认；免安装 zip 不需要。
 
-> **代码签名**：Windows 构建通过 [SignPath Foundation](https://signpath.org/) 的免费开源代码签名服务签名，证书由 SignPath Foundation 签发。
+> **代码签名**：Windows 构建目前未签名，SmartScreen 可能提示「未知发布者」；签名申请状态见 [docs/SIGNING.md](docs/SIGNING.md)。
 
 你听的歌、登录的账号、房间里的播放进度都在本机处理，隐私说明见 [PRIVACY.md](PRIVACY.md)。
 
@@ -38,7 +40,7 @@
 |:---:|:---:|
 | ![](docs/screenshots/party.png) | ![](docs/screenshots/settings.png) |
 
-> 截图是 1.5.1 的浅色主题（默认主题）；另有「液态玻璃」「深色」两套，按房间光线挑就行。
+> 截图来自较早版本；当前默认仍是浅色主题，另有「液态玻璃」「深色」两套，按房间光线挑就行。
 
 ## 功能
 
@@ -53,7 +55,7 @@
   - **公共房间**：服务端启动时自带一个公共房间，客户端保存服务器地址后，进「一起听」填个昵称就能加入，不需要口令；第一个进入的人自动成为房主，房主离开时下一位成员接管；
   - **私人房间**：在一台常开的电脑 / 云主机上跑 `gradlew :server:run`（或直接用发布包里的 `lmtf-server.jar` / Docker），创建 / 加入 6 位口令房间；服务端自带 Web 控制台（`http://<服务器>:8848/`），可以在服务端创建常驻房间，不依赖客户端建房；
   - **每个人用自己的账号取流**，服务器只转发“第几首、第几秒”。不共享 Cookie，音频也不经过服务器。
-- **账号可以带在身上**：网易云扫码登录，QQ 音乐粘 Cookie；设置里一键复制 / 导入登录状态，换台电脑不用重新扫码。
+- **账号可以带在身上**：网易云和 QQ 音乐都支持扫码登录；设置里一键复制 / 导入登录状态，换台电脑不用重新扫码。
 - **不挡路的界面**：无边框圆角窗口、左侧竖坞、底部悬浮播放胶囊，正在播放页是大封面 + 逐行歌词。三套主题（液态玻璃 / 深色 / 浅色），默认浅色；界面字体可在「设置 → 外观 → 字体」里从系统已安装字体中选择，立即生效并记住。
 - **最小化也能看**：播放时最小化窗口，屏幕顶部会出现一颗“灵动岛”——封面、歌名、音浪，切歌时展开显示歌手和进度；点一下就能回主窗口，或者展开成能切歌 / 暂停的小控制台。不占任务栏、不抢焦点，背景、透明度、大小、点击行为都能调。
 - **Windows / Linux 同一套体验**：代码共用，界面一致，后续 Android 版从同一份业务代码里长出来。
@@ -81,12 +83,16 @@ gradlew.bat run
 
 ## 使用已构建的 Windows 版本
 
-仓库里的 `dist/` 已经包含构建好的 Windows x64 便携版：
+Release 里的 Windows x64 便携版是一个 zip，解压后得到 `ListenTogether-windows-x64/`：
 
-- `dist/ListenTogether-windows-x64-1.7.0/ListenTogether.exe`（整个文件夹；压缩包是 `dist/ListenTogether-windows-x64-1.7.0.zip`）
-- 安装包：`dist/ListenTogether-1.7.0.msi`；重新打包用 `pwsh tools/package-msi.ps1`（见下文）
+- `ListenTogether-windows-x64-1.7.1.zip`：免安装版，解压后双击 `ListenTogether.exe`；
+- `ListenTogether-1.7.1.msi`：系统级安装包，安装/卸载会弹 UAC 管理员确认；
+- 需要自己打包时，便携版用 `pwsh tools/package-portable.ps1`，安装包用 `pwsh tools/package-msi.ps1`。
 
 整个 `ListenTogether-windows-x64` 文件夹可以拷贝到其他 Windows 电脑直接运行，不需要安装 JDK。
+
+> **数据目录**：安装版默认把账号、缓存和日志放在 `%APPDATA%\ListenTogether`，安装时可以选择其他目录；zip 便携版固定在解压目录的 `userdata/`。登录状态不会被打进安装包，卸载或删除便携版 `userdata` 后需要重新登录。
+
 
 ### 构建 Windows 便携版
 
@@ -109,12 +115,14 @@ sudo apt install -y fakeroot dpkg-dev   # Debian / Ubuntu
 ### 构建安装包
 
 ```bash
-pwsh tools/package-msi.ps1   # Windows：便携版 + MSI，输出到 dist/
-./gradlew packageDeb         # Linux
+pwsh tools/package-portable.ps1   # Windows：便携版 zip，带 portable.flag
+pwsh tools/package-msi.ps1        # Windows：系统级 MSI，安装时可选用户数据目录
+./gradlew packageDeb              # Linux
 ```
 
-脚本会自己准备 WiX 3.14（缺了就从 GitHub 下载到 `tools/wix314`），先出便携版，再用 jpackage 生成
-镜像和 wixobj，最后手工 `light -sval` 链出 MSI。
+`package-msi.ps1` 会自己准备 WiX 3.14（缺了就从 GitHub 下载到 `tools/wix314`），先出便携镜像，
+再用 jpackage 生成镜像和 wixobj，最后手工 `light -sval` 链出 MSI。自定义安装页和
+`data_dir.txt` 的写入逻辑在 `packaging/wix/`。
 
 > 为什么不直接 `gradlew packageMsi`：jpackage 调 light 时会跑 ICE 校验（ICE05/06/07/09），
 > 这些校验要通过 Windows Installer 服务建临时数据库，在部分机器或非交互会话里会被拒
@@ -143,12 +151,11 @@ pwsh tools/package-msi.ps1   # Windows：便携版 + MSI，输出到 dist/
 
 ### QQ 音乐
 
-QQ 音乐没有可直接扫码的网页登录接口，本项目采用 Cookie 导入：
+1. 点击左下角头像或设置里的“扫码登录”，切到 **QQ 扫码**。
+2. 打开 QQ 音乐 App 扫描二维码，并在手机上确认。
+3. 登录成功后即可播放账号有权限的歌曲；搜索和歌词不需要登录。
 
-1. 浏览器打开 <https://y.qq.com/> 并登录。
-2. 按 `F12` → **网络（Network）** → 点任意请求 → 复制请求头里的 `Cookie`。
-3. 在播放器“设置 → QQ 音乐 Cookie”里粘贴并保存。至少需要 `uin` 和 `qqmusic_key` 两个字段。
-4. 搜索、歌词不需要登录；播放、会员音质需要 Cookie 有效。
+> 扫码换到的登录凭证约三天有效，程序会保存续期凭证并在到期前自动续期。
 
 Cookie 只保存在本机配置目录，不会上传，也不会在“一起听”中共享。
 
@@ -213,7 +220,7 @@ src/
 │  ├─ core/
 │  │  ├─ model / config / net         数据模型、配置、HTTP、Cookie
 │  │  ├─ source/netease              网易云搜索、取流、歌词、歌单、扫码登录
-│  │  ├─ source/qq                  QQ 搜索、vkey 取流、歌词、榜单
+│  │  ├─ source/qq                  QQ 搜索、vkey 取流、歌词、榜单、扫码登录
 │  │  ├─ lyrics                      LRC / YRC 解析
 │  │  ├─ player                      队列、播放控制、一起听桥接
 │  │  ├─ party                       一起听接口、省带宽协议、服务器房间实现
@@ -285,8 +292,7 @@ adb install -r build/outputs/apk/debug/listentogether-debug.apk
 - 使用各平台**非官方接口**，接口随时可能变更；仅供个人学习与自用，请支持正版。
 - 音频解码支持 MP3 与 FLAC；音质菜单里 MP3 按码率（320k）、FLAC 按采样率（44.1kHz / 48kHz / 96kHz）显示，账号拿不到无损会依次降级。
 - 登录后仍无法播放时：先确认歌曲本身在你的账号下可听（会员 / 版权），再到“设置 → 音频输出”确认没有选到 Steam Streaming / VB-Audio 等虚拟设备；网易云取流走的是 EAPI 加密接口。
-- 网易云播放必须登录；QQ 播放必须有效 Cookie，会员歌曲需要对应会员。
-- QQ 音乐扫码登录尚未实现（网页登录协议较复杂），当前使用 Cookie 导入。
+- 网易云播放必须登录；QQ 播放必须登录（扫码登录），会员歌曲需要对应会员。
 - “一起听”的公共房间和私人房间都依赖自己跑的房间服务器（`gradlew :server:run`）；客户端只填一个服务器地址。
 - 界面按桌面键鼠设计，暂未适配触摸 / 小屏。
 

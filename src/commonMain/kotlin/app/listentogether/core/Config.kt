@@ -25,6 +25,9 @@ data class AppConfig(
     val neteaseAvatar: String = "",
     val qqCookie: String = "",
     val qqNickname: String = "",
+    val qqAvatar: String = "",
+    /** QQ 扫码登录的续期凭证（JSON）；旧版手动 Cookie 登录时为空。 */
+    val qqRenewal: String = "",
     val lastSource: String = "NETEASE",
     val roomPort: Int = 25888,
     val nickname: String = "",
@@ -71,6 +74,8 @@ data class AccountBundle(
     val neteaseAvatar: String = "",
     val qqCookie: String = "",
     val qqNickname: String = "",
+    val qqAvatar: String = "",
+    val qqRenewal: String = "",
 )
 
 class ConfigManager(private val storage: Storage) {

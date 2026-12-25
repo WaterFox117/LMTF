@@ -3,6 +3,7 @@ package app.listentogether.platform
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.websocket.WebSockets
 
 /**
  * Ktor CIO 客户端：桌面和 Android 共用。
@@ -18,6 +19,7 @@ object JvmHttpClient {
             connectTimeoutMillis = 15_000
             socketTimeoutMillis = 35_000
         }
+        install(WebSockets)
         engine {
             requestTimeout = 0
         }

@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -118,7 +119,6 @@ private fun Lobby(app: AppState, party: PartyUiState) {
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
             .padding(horizontal = if (compact) 20.dp else 30.dp, vertical = 24.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -128,7 +128,8 @@ private fun Lobby(app: AppState, party: PartyUiState) {
                 Text(
                     when {
                         gateChecking -> "正在确认房间服务器是否可用…"
-                        !serverReady -> "服务器暂时连不上，先去设置填写可用地址。"
+                        !serverReady && app.config.serverUrl.isBlank() -> "还没有填写服务器地址"
+                        !serverReady -> "服务器暂时连不上，请检查地址"
                         publicTab -> "填个昵称，直接进入服务器上的公共房间。"
                         else -> "开个房间，把地址和口令发给朋友，大家就同步到同一首歌。"
                     },
@@ -143,6 +144,25 @@ private fun Lobby(app: AppState, party: PartyUiState) {
         }
         Spacer(Modifier.height(18.dp))
 
+        ServerStatusLine(
+            ready = serverReady,
+            checking = gateChecking,
+        )
+        Spacer(Modifier.height(12.dp))
+
+        if (!serverReady) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                if (gateChecking) {
+                    Text("正在确认房间服务器是否可用…", color = AppColors.textDim, fontSize = 12.sp)
+                } else {
+                    ServerUnavailableState(
+                        serverUrlBlank = app.config.serverUrl.isBlank(),
+                        onOpenSettings = { app.openPartyServerSettings() },
+                    )
+                }
+            }
+        } else {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
         if (party.error != null) {
             GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -153,13 +173,6 @@ private fun Lobby(app: AppState, party: PartyUiState) {
             }
             Spacer(Modifier.height(14.dp))
         }
-
-        ServerStatusLine(
-            ready = serverReady,
-            checking = gateChecking,
-            onOpenSettings = { app.openPartyServerSettings() },
-        )
-        Spacer(Modifier.height(12.dp))
 
         // 只有探测通过才露出房间入口，避免连不上时让人白填昵称 / 口令。
         AnimatedVisibility(
@@ -309,8 +322,10 @@ private fun Lobby(app: AppState, party: PartyUiState) {
                     }
                 }
             }
+            }
         }
     }
+}
 }
 
 @Composable
@@ -368,7 +383,45 @@ private fun PublicRoomCard(app: AppState, nickname: String, onNickname: (String)
 }
 
 @Composable
-private fun ServerStatusLine(ready: Boolean, checking: Boolean, onOpenSettings: () -> Unit) {
+private fun ServerUnavailableState(
+    serverUrlBlank: Boolean,
+    onOpenSettings: () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        GlassSurface(Modifier.size(92.dp), shape = RoundedCornerShape(26.dp)) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Wifi, null, tint = AppColors.textDim, modifier = Modifier.size(38.dp))
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+        Text(
+            if (serverUrlBlank) "还没有填写服务器地址" else "房间服务器暂时不可用",
+            color = AppColors.text,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            if (serverUrlBlank) {
+                "请前往设置页面输入服务器地址，测试并保存。"
+            } else {
+                "服务器地址可能写错了，或者服务端还没启动。请检查地址和端口后重试。"
+            },
+            color = AppColors.textDim,
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(20.dp))
+        PrimaryPill("去设置", onOpenSettings)
+    }
+}
+
+@Composable
+private fun ServerStatusLine(ready: Boolean, checking: Boolean) {
     Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier
@@ -386,10 +439,6 @@ private fun ServerStatusLine(ready: Boolean, checking: Boolean, onOpenSettings: 
             color = if (ready) AppColors.textDim else AppColors.textFaint,
             fontSize = 11.sp,
         )
-        if (!checking && !ready) {
-            Spacer(Modifier.width(10.dp))
-            GhostPill("去设置", onOpenSettings)
-        }
     }
 }
 
@@ -612,7 +661,7 @@ private fun Room(app: AppState, party: PartyUiState) {
                                             fontSize = 11.sp,
                                             modifier = Modifier.width(26.dp),
                                         )
-                                        CoverArt(track.coverUrl, Modifier.size(34.dp), corner = 8.dp)
+                                        CoverArt(track.coverUrl, Modifier.size(34.dp), corner = 8.dp, thumbnail = true)
                                         Spacer(Modifier.width(10.dp))
                                         Column(Modifier.weight(1f)) {
                                             Text(track.name, color = AppColors.text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -674,7 +723,7 @@ private fun PermissionSwitch(label: String, checked: Boolean, onChange: (Boolean
             onCheckedChange = onChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color(0xFF1A0710),
-                checkedTrackColor = AppColors.accent,
+                checkedTrackColor = AppColors.switchTrack,
                 uncheckedThumbColor = AppColors.textDim,
                 uncheckedTrackColor = Color.White.copy(alpha = 0.12f),
             ),

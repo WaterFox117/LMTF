@@ -162,7 +162,7 @@ private fun MiniPlayer(app: AppState, onOpen: () -> Unit) {
             .padding(horizontal = 9.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverArt(track.coverUrl, Modifier.size(46.dp), corner = 13.dp)
+        CoverArt(track.coverUrl, Modifier.size(46.dp), corner = 13.dp, thumbnail = true)
         Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
             Text(

@@ -23,6 +23,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.concurrent.atomic.AtomicLong
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.FloatControl
@@ -696,9 +697,11 @@ class DesktopAudioEngine : AudioEngine {
             val channels = info.channels.coerceAtLeast(1)
             val bytesPerSample = ((info.bitsPerSample + 7) / 8).coerceAtLeast(2)
             val frameSize = bytesPerSample * channels
+            val totalSamples = info.totalSamples
             var skipFrames = startMs * sampleRate / 1000
             val baseMs = startMs
-            var framesWritten = 0L
+            var totalFrames = 0L
+            val framesWritten = AtomicLong(0)
             var lineOpened = false
             var lastReport = 0L
 
@@ -719,13 +722,17 @@ class DesktopAudioEngine : AudioEngine {
                     }
                     var offset = 0
                     val len = pcm.len
+                    val incomingFrames = (len / frameSize).toLong()
+                    totalFrames += incomingFrames
                     if (skipFrames > 0L) {
-                        val frames = (len / frameSize).toLong()
-                        val drop = minOf(skipFrames, frames).toInt()
+                        val drop = minOf(skipFrames, incomingFrames).toInt()
                         skipFrames -= drop
                         offset = drop * frameSize
                     }
-                    if (offset >= len) return
+                    if (offset >= len) {
+                        if (totalSamples > 0 && totalFrames >= totalSamples) throw FlacStop()
+                        return
+                    }
                     if (!lineOpened) {
                         val outFormat = AudioFormat(sampleRate.toFloat(), 16, channels, true, false)
                         val newLine = try {
@@ -750,8 +757,9 @@ class DesktopAudioEngine : AudioEngine {
                     val samples = toShorts16(pcm.data, offset, len - offset, bytesPerSample)
                     if (line == null) return
                     afterWrite(writePcm(samples), autoPlay)
-                    framesWritten += samples.size / channels
-                    positionMs = baseMs + framesWritten * 1000L / sampleRate
+                    val written = framesWritten.addAndGet((samples.size / channels).toLong())
+                    positionMs = baseMs + written * 1000L / sampleRate
+                    if (totalSamples > 0 && totalFrames >= totalSamples) throw FlacStop()
                     val now = System.currentTimeMillis()
                     if (now - lastReport > 200L) {
                         lastReport = now
@@ -762,7 +770,7 @@ class DesktopAudioEngine : AudioEngine {
             })
 
             return try {
-                decoder.decodeFrames()
+                decodeFlacFrames(decoder)
                 startLineForced()
                 true
             } catch (_: FlacSeek) {
@@ -792,6 +800,7 @@ class DesktopAudioEngine : AudioEngine {
             val channels = info.channels.coerceAtLeast(1)
             val bytesPerSample = ((info.bitsPerSample + 7) / 8).coerceAtLeast(2)
             val frameSize = bytesPerSample * channels
+            val totalSamples = info.totalSamples
             val targetSample = startMs * sampleRate / 1000
             val baseSample = if (targetSample > 0) {
                 runCatching { decoder.seek(targetSample) }.getOrDefault(0L)
@@ -801,7 +810,7 @@ class DesktopAudioEngine : AudioEngine {
             // seek 落到 seek point 之前就少跳一点；seek 完全不可用时退回丢弃前段采样
             var skipped = (targetSample - baseSample).coerceAtLeast(0L) * frameSize
             val baseMs = baseSample * 1000L / sampleRate
-            var framesWritten = 0L
+            val framesWritten = AtomicLong(0)
             var lineOpened = false
             var lastReport = 0L
 
@@ -852,8 +861,10 @@ class DesktopAudioEngine : AudioEngine {
                     val samples = toShorts16(pcm.data, offset, len - offset, frameSize / channels)
                     if (line == null) return
                     afterWrite(writePcm(samples), autoPlay)
-                    framesWritten += samples.size / channels
-                    positionMs = baseMs + framesWritten * 1000L / sampleRate
+                    val written = framesWritten.addAndGet((samples.size / channels).toLong())
+                    positionMs = baseMs + written * 1000L / sampleRate
+                    // QQ 的 FLAC 末尾偶尔会被 jflac 当成损坏帧一直循环，按 STREAMINFO 的总采样数主动收尾。
+                    if (totalSamples > 0 && baseSample + written >= totalSamples) throw FlacStop()
                     val now = System.currentTimeMillis()
                     if (now - lastReport > 200L) {
                         lastReport = now
@@ -865,7 +876,7 @@ class DesktopAudioEngine : AudioEngine {
 
             return try {
                 // readStreamInfo + seek 之后流已经定位到帧边界，直接解帧
-                decoder.decodeFrames()
+                decodeFlacFrames(decoder)
                 startLineForced()
                 true
             } catch (_: FlacSeek) {
@@ -877,6 +888,60 @@ class DesktopAudioEngine : AudioEngine {
                 if (seekTarget != null || stopRequested) runCatching { line?.flush() } else runCatching { line?.drain() }
                 closeLine()
                 runCatching { input.close() }
+            }
+        }
+
+        private val flacFrameField = org.jflac.FLACDecoder::class.java
+            .getDeclaredField("frame").apply { isAccessible = true }
+        private val flacFindSyncMethod = org.jflac.FLACDecoder::class.java
+            .getDeclaredMethod("findFrameSync").apply { isAccessible = true }
+        private val flacPcmMethod = org.jflac.FLACDecoder::class.java
+            .getDeclaredMethod("callPCMProcessors", org.jflac.frame.Frame::class.java).apply { isAccessible = true }
+
+        /**
+         * jflac 的 decodeFrames() 遇到文件末尾的坏帧会无限重试，永远不返回（QQ 的 FLAC 就会触发）。
+         * 这里自己驱动逐帧解码：读到的字节数长时间不前进，或连续读不到帧，就当作播放结束。
+         */
+        private fun decodeFlacFrames(decoder: org.jflac.FLACDecoder) {
+            var lastRead = decoder.totalBytesRead
+            var stalled = 0
+            while (!stopRequested && seekTarget == null) {
+                try {
+                    // jflac 每解一帧前都会重新找同步头；流式播放时首帧尤其依赖这一步。
+                    invokeFlac(decoder, flacFindSyncMethod, null)
+                    decoder.readFrame()
+                } catch (_: java.io.EOFException) {
+                    return
+                } catch (_: org.jflac.FrameDecodeException) {
+                    val read = decoder.totalBytesRead
+                    if (read <= lastRead) {
+                        stalled++
+                        if (stalled >= 4) return
+                    } else {
+                        lastRead = read
+                        stalled = 0
+                    }
+                    continue
+                }
+                val read = decoder.totalBytesRead
+                if (read > lastRead) {
+                    lastRead = read
+                    stalled = 0
+                }
+                val frame = flacFrameField.get(decoder) as? org.jflac.frame.Frame ?: return
+                invokeFlac(decoder, flacPcmMethod, frame)
+            }
+        }
+
+        private fun invokeFlac(decoder: org.jflac.FLACDecoder, method: java.lang.reflect.Method, frame: Any?) {
+            try {
+                if (frame == null) method.invoke(decoder) else method.invoke(decoder, frame)
+            } catch (e: java.lang.reflect.InvocationTargetException) {
+                val cause = e.targetException
+                if (cause is java.io.EOFException) throw cause
+                if (cause is org.jflac.FrameDecodeException) throw cause
+                if (cause is RuntimeException) throw cause
+                throw java.io.IOException(cause)
             }
         }
 
@@ -987,7 +1052,8 @@ class DesktopAudioEngine : AudioEngine {
             runCatching { line?.stop() }
             runCatching { line?.flush() }
             interrupt()
-            runCatching { join(1200) }
+            // 自动切歌是在播放线程的 onEnded 里触发的，不能 join 自己。
+            if (Thread.currentThread() !== this) runCatching { join(1200) }
             closeLine()
         }
 

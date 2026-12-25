@@ -43,7 +43,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * 网易云音乐 Web 接口。
  *
  * 说明：搜索、歌词、歌单可以匿名访问；真正取播放地址需要登录（MUSIC_U Cookie）。
- * 登录方式支持扫码，也支持从浏览器粘贴 Cookie。
+ * 登录方式：网易云音乐 App 扫码。
  */
 class NeteaseApi(private val http: Http) {
 

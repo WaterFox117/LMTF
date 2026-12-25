@@ -189,7 +189,7 @@ private fun PlaylistMini(name: String, coverUrl: String, count: Int, onClick: ()
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverArt(coverUrl, Modifier.size(32.dp), corner = 8.dp, showIcon = false)
+        CoverArt(coverUrl, Modifier.size(32.dp), corner = 8.dp, showIcon = false, thumbnail = true)
         Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f)) {
             Text(name, color = AppColors.textDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -213,7 +213,7 @@ private fun AccountCard() {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (app.config.neteaseAvatar.isNotBlank()) {
-            CoverArt(app.config.neteaseAvatar, Modifier.size(36.dp), corner = 18.dp, showIcon = false)
+            CoverArt(app.config.neteaseAvatar, Modifier.size(36.dp), corner = 18.dp, showIcon = false, thumbnail = true)
         } else {
             Box(
                 Modifier

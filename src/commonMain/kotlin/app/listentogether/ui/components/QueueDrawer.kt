@@ -199,7 +199,7 @@ private fun QueueRow(
             fontSize = 10.sp,
             modifier = Modifier.width(20.dp),
         )
-        CoverArt(track.coverUrl, Modifier.size(38.dp), corner = 8.dp)
+        CoverArt(track.coverUrl, Modifier.size(38.dp), corner = 8.dp, thumbnail = true)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(

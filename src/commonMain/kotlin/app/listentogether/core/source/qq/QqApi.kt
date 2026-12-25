@@ -4,6 +4,7 @@ import app.listentogether.core.Lyrics
 import app.listentogether.core.MusicException
 import app.listentogether.core.MusicSource
 import app.listentogether.core.Playlist
+import app.listentogether.core.QualityInfo
 import app.listentogether.core.Track
 import app.listentogether.core.TrackMetaCache
 import app.listentogether.core.lyrics.LyricsParser
@@ -16,6 +17,8 @@ import app.listentogether.core.net.obj
 import app.listentogether.core.net.objects
 import app.listentogether.core.net.str
 import io.ktor.http.encodeURLParameter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -25,12 +28,14 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 
 /**
  * QQ 音乐 Web / 桌面端混合接口。
  *
  * 搜索、歌词、榜单可匿名；取播放地址需要登录 Cookie（uin + qqmusic_key）。
- * 登录方式：在设置里粘贴浏览器登录 y.qq.com 后的 Cookie。
+ * 登录方式：QQ 音乐 App 扫码。
  */
 class QqApi(private val http: Http) {
 
@@ -41,12 +46,14 @@ class QqApi(private val http: Http) {
         private set
     var avatarUrl: String = ""
         private set
+    private var renewal: JsonObject? = null
 
     val loggedIn: Boolean get() = uin().isNotBlank() && key().isNotBlank()
 
     fun setCookie(raw: String) {
         // 必须整体替换：否则退出时传入空串不会清掉旧 Cookie，登录新账号也会残留旧字段。
         cookies.replace(raw)
+        renewal = null
         if (!loggedIn) {
             nickname = ""
             avatarUrl = ""
@@ -56,16 +63,18 @@ class QqApi(private val http: Http) {
     fun cookieExport(): String = cookies.export()
 
     private fun uin(): String {
-        val raw = cookies.value("uin") ?: cookies.value("wxuin") ?: return ""
+        val raw = cookies.value("uin") ?: cookies.value("qqmusic_uin") ?: cookies.value("wxuin") ?: return ""
         return raw.removePrefix("o").filter { it.isDigit() }
     }
 
     private fun key(): String =
         cookies.value("qqmusic_key") ?: cookies.value("qm_keyst") ?: ""
 
-    private fun gtk(): String {
+    private fun gtk(): String = gtk(key())
+
+    private fun gtk(key: String): String {
         var hash = 5381
-        key().forEach { hash += (hash shl 5) + it.code }
+        key.forEach { hash += (hash shl 5) + it.code }
         return (hash and 0x7fffffff).toString()
     }
 
@@ -75,33 +84,374 @@ class QqApi(private val http: Http) {
         "Cookie" to cookies.header(),
     )
 
+    // ---------------------------------------------------------------- 扫码登录
+
+    data class QrCode(val id: String, val png: ByteArray)
+
+    data class Session(
+        val cookie: String,
+        val userId: String,
+        val key: String,
+        val nickname: String,
+        val avatarUrl: String,
+        val loginType: Int,
+        val renewal: JsonObject? = null,
+    )
+
+    private data class Candidate(
+        val userId: String,
+        val key: String,
+        val loginType: Int,
+        val nickname: String,
+        val avatarUrl: String,
+        val renewal: JsonObject? = null,
+    ) {
+        val cookie: String get() =
+            "uin=$userId; qqmusic_uin=$userId; qqmusic_key=$key; login_type=${if (loginType == 1) 2 else 1}"
+    }
+
+    private val retryCodes = setOf(1000L, 104400L, 104401L)
+
+    /** 申请 QQ 音乐 App 扫码登录二维码。返回的图片是接口直接给的 PNG。 */
+    @OptIn(ExperimentalEncodingApi::class)
+    suspend fun createQr(): QrCode {
+        val request = buildJsonObject {
+            put("comm", buildJsonObject {
+                put("ct", 19)
+                put("cv", 2201)
+            })
+            put("req_0", buildJsonObject {
+                put("module", "music.login.LoginServer")
+                put("method", "CreateQRCode")
+                put("param", buildJsonObject {
+                    put("tmeAppID", "qqmusic")
+                    put("ct", 19)
+                    put("cv", 2201)
+                })
+            })
+        }
+        val data = loginData(postLogin(request))
+        val id = data.str("qrcodeID")
+        val encoded = data.str("qrcode")
+        if (id.isBlank() || encoded.isBlank()) throw MusicException("QQ 音乐没有返回登录二维码，请重试")
+        val png = runCatching { Base64.Default.decode(encoded.substringAfter(',', encoded)) }.getOrElse {
+            throw MusicException("QQ 音乐二维码图片无法解析，请重试")
+        }
+        return QrCode(id, png)
+    }
+
+    /**
+     * App 扫码确认后的回调里带着 qqmusic_uin / qqmusic_key。
+     * 先把它换成长效 musickey 并校验一次；换票失败时仍尝试直接验证手机推来的凭据。
+     */
+    suspend fun completeQrLogin(qrId: String, payload: ByteArray): Session {
+        val root = runCatching { Json.parseToJsonElement(payload.decodeToString()).jsonObject }.getOrElse {
+            throw MusicException("QQ 音乐登录回调格式异常，请刷新二维码重试")
+        }
+        val values = root.obj("cookies") ?: throw MusicException("手机确认后没有返回登录凭据，请刷新二维码重试")
+        val user = values.obj("qqmusic_uin")?.str("value").orEmpty()
+        val ticket = values.obj("qqmusic_key")?.str("value").orEmpty()
+        if (user.isBlank() || ticket.isBlank()) {
+            throw MusicException("手机确认后没有返回完整凭据，请刷新二维码重试")
+        }
+
+        val original = candidate(user, ticket, buildJsonObject {}, if (ticket.startsWith("W_X")) 1 else 2)
+            ?: throw MusicException("手机确认后的登录凭据无效，请刷新二维码重试")
+
+        val exchange = try {
+            val request = loginRequest("Login", buildJsonObject {
+                put("musicid", user.toLong())
+                put("qrCodeID", qrId)
+                put("token", ticket)
+                put("loginType", 6)
+                put("needCookie", 1)
+            }, 6)
+            loginData(postLogin(request))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+
+        if (exchange != null) {
+            val id = exchange.str("musicid").ifBlank { exchange.str("str_musicid") }
+            val key = exchange.str("musickey")
+            val type = if (exchange.containsKey("loginType")) exchange.int("loginType") else if (key.startsWith("W_X")) 1 else 2
+            val converted = candidate(id, key, exchange, type)
+            if (converted != null) {
+                var verified = verify(converted)
+                if (verified.first in retryCodes) {
+                    delay(300)
+                    verified = verify(converted)
+                }
+                if (verified.first == 0L) return converted.withProfile(verified.second)
+            }
+        }
+
+        var verified = verify(original)
+        if (verified.first in retryCodes) {
+            delay(300)
+            verified = verify(original)
+        }
+        if (verified.first == 0L) return original.withProfile(verified.second)
+        throw MusicException(loginError(verified.first))
+    }
+
+    fun applySession(session: Session) {
+        cookies.replace(session.cookie)
+        nickname = session.nickname
+        avatarUrl = session.avatarUrl
+        renewal = session.renewal
+    }
+
+    /** 用当前 Cookie 拉一次昵称和头像；老版本配置缺资料时用。 */
+    suspend fun refreshProfile(): Boolean {
+        if (!loggedIn) return false
+        val currentKey = key()
+        val candidate = Candidate(
+            userId = uin(),
+            key = currentKey,
+            loginType = if (currentKey.startsWith("W_X")) 1 else 2,
+            nickname = "",
+            avatarUrl = "",
+        )
+        val verified = verify(candidate)
+        if (verified.first != 0L) return false
+        val profile = verified.second ?: return false
+        val name = nickname(profile)
+        val image = avatar(profile)
+        if (name.isNotBlank()) nickname = name
+        if (image.isNotBlank()) avatarUrl = image
+        return true
+    }
+
+    fun setRenewal(raw: String) {
+        renewal = if (raw.isBlank()) null else runCatching {
+            Json.parseToJsonElement(raw).jsonObject
+        }.getOrNull()
+    }
+
+    fun renewalJson(): String = renewal?.toString().orEmpty()
+
+    fun renewalDue(): Boolean = QqRenewal.due(renewal)
+
+    /**
+     * 用留存的 refresh_key 换一把新的 musickey。续不了（没有凭证、被拒、网络失败）返回 null，
+     * 原来的登录不动，等下一轮再试。
+     */
+    suspend fun renew(): Session? {
+        val current = renewal ?: return null
+        val currentUin = uin()
+        val currentKey = key()
+        if (currentUin.isBlank() || currentKey.isBlank() || current.str("refresh_key").isBlank()) return null
+        val loginType = if (currentKey.startsWith("W_X")) 1 else 2
+        val request = buildJsonObject {
+            put("comm", buildJsonObject {
+                put("ct", 19)
+                put("cv", 2201)
+                put("uin", currentUin)
+                put("authst", currentKey)
+                put("g_tk", gtk(currentKey))
+                put("tmeLoginType", loginType)
+            })
+            put("req_0", buildJsonObject {
+                put("module", "music.login.LoginServer")
+                put("method", "Login")
+                put("param", buildJsonObject {
+                    put("openid", current.str("openid"))
+                    put("refresh_token", current.str("refresh_token"))
+                    put("str_musicid", current.str("str_musicid").ifBlank { currentUin })
+                    put("musickey", currentKey)
+                    put("unionid", current.str("unionid"))
+                    put("refresh_key", current.str("refresh_key"))
+                    put("loginMode", 2)
+                })
+            })
+        }
+        val data = try {
+            loginData(postLogin(request, cookieOf(currentUin, currentKey, loginType)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return null
+        }
+        val id = data.str("musicid").ifBlank { data.str("str_musicid") }
+        val freshKey = data.str("musickey")
+        if (id.isBlank() || id != currentUin || freshKey.isBlank()) return null
+        val converted = candidate(
+            id,
+            freshKey,
+            data,
+            if (data.containsKey("loginType")) data.int("loginType") else loginType,
+        ) ?: return null
+        val merged = QqRenewal.merge(converted.renewal, current) ?: return null
+        val renewed = converted.copy(renewal = merged)
+        val verified = verify(renewed)
+        if (verified.first != 0L) return null
+        return renewed.withProfile(verified.second)
+    }
+
+    private fun cookieOf(userId: String, key: String, loginType: Int): String =
+        "uin=$userId; qqmusic_uin=$userId; qqmusic_key=$key; login_type=${if (loginType == 1) 2 else 1}"
+
+    private suspend fun postLogin(request: JsonObject, cookie: String = ""): JsonObject {
+        val headers = buildMap {
+            put("Referer", "https://y.qq.com/")
+            put("Accept", "application/json")
+            if (cookie.isNotBlank()) put("Cookie", cookie)
+        }
+        val text = http.postJson("https://u.y.qq.com/cgi-bin/musicu.fcg", request.toString(), headers)
+        return runCatching { Json.parseToJsonElement(text).jsonObject }.getOrElse {
+            throw MusicException("QQ 音乐登录响应异常，请重试")
+        }
+    }
+
+    private fun loginRequest(method: String, params: JsonObject, loginType: Int? = null): JsonObject =
+        buildJsonObject {
+            put("comm", buildJsonObject {
+                put("ct", 19)
+                put("cv", 2201)
+                if (loginType != null) put("tmeLoginType", loginType)
+            })
+            put("req_0", buildJsonObject {
+                put("module", "music.login.LoginServer")
+                put("method", method)
+                put("param", params)
+            })
+        }
+
+    private fun loginData(response: JsonObject): JsonObject {
+        val block = response.obj("req_0") ?: throw MusicException("QQ 音乐登录响应异常，请重试")
+        val code = if (response.long("code") != 0L) response.long("code") else block.long("code")
+        return when (code) {
+            0L -> block.obj("data") ?: throw MusicException("QQ 音乐登录响应异常，请重试")
+            20279L -> throw MusicException("QQ 音乐设备数量达到上限，请在手机 App 里删除不用的设备后重试")
+            104604L -> throw MusicException("登录尝试过于频繁，请稍后再试")
+            1000L, 104400L, 104401L -> throw MusicException("登录已过期，请刷新二维码")
+            else -> throw MusicException("QQ 音乐拒绝了登录（$code），请刷新二维码重试")
+        }
+    }
+
+    private fun candidate(id: String, key: String, data: JsonObject, loginType: Int): Candidate? {
+        if (!id.matches(Regex("[1-9][0-9]{0,18}")) || key.isEmpty()) return null
+        if (key.any { it == '\r' || it == '\n' || it == ';' }) return null
+        return Candidate(id, key, loginType, nickname(data), avatar(data), QqRenewal.fields(data))
+    }
+
+    private suspend fun verify(candidate: Candidate): Pair<Long, JsonObject?> {
+        val request = buildJsonObject {
+            put("comm", buildJsonObject {
+                put("ct", 19)
+                put("cv", 2201)
+                put("uin", candidate.userId)
+                put("authst", candidate.key)
+                put("g_tk", gtk(candidate.key))
+                put("tmeLoginType", candidate.loginType)
+            })
+            put("req_0", buildJsonObject {
+                put("module", "music.UserInfo.userInfoServer")
+                put("method", "GetLoginUserInfo")
+                put("param", buildJsonObject {})
+            })
+        }
+        val response = postLogin(request, candidate.cookie)
+        val block = response.obj("req_0")
+        val code = when {
+            !response.containsKey("code") -> -1L
+            response.long("code") != 0L -> response.long("code")
+            block == null || !block.containsKey("code") -> -1L
+            else -> block.long("code")
+        }
+        if (code != 0L) return code to null
+        val data = block?.obj("data") ?: return -1L to null
+        if (data.isEmpty()) return -1L to null
+        val identity = data.str("musicid").ifBlank { data.str("str_musicid") }
+        if (identity.isNotBlank() && identity != candidate.userId) return -2L to null
+        return 0L to data
+    }
+
+    private fun Candidate.withProfile(profile: JsonObject?): Session {
+        val name = profile?.let(::nickname).orEmpty().ifBlank { nickname }.ifBlank { "QQ 用户" }
+        val image = profile?.let(::avatar).orEmpty().ifBlank { avatarUrl }
+        return Session(cookie, userId, key, name, image, loginType, renewal)
+    }
+
+    private fun nickname(data: JsonObject): String =
+        profileField(data, listOf("nick", "nickname", "nickName"))
+
+    private fun avatar(data: JsonObject): String {
+        val value = profileField(data, listOf("headurl", "headUrl", "logo", "avatarUrl", "avatar")).trim()
+        val url = when {
+            value.startsWith("//") -> "https:$value"
+            value.startsWith("http://") -> "https://" + value.removePrefix("http://")
+            else -> value
+        }
+        return if (url.startsWith("https://") && !url.any { it.isWhitespace() }) url else ""
+    }
+
+    private fun profileField(data: JsonObject, fields: List<String>): String {
+        for (name in fields) data.str(name).takeIf { it.isNotEmpty() }?.let { return it }
+        for (name in listOf("info", "userInfo", "userinfo", "base")) {
+            val child = data.obj(name) ?: continue
+            for (field in fields) child.str(field).takeIf { it.isNotEmpty() }?.let { return it }
+            val base = child.obj("base") ?: continue
+            for (field in fields) base.str(field).takeIf { it.isNotEmpty() }?.let { return it }
+        }
+        return ""
+    }
+
+    private fun loginError(code: Long): String = when (code) {
+        20279L -> "QQ 音乐设备数量达到上限，请在手机 App 里删除不用的设备后重试"
+        104604L -> "登录尝试过于频繁，请稍后再试"
+        else -> "手机已确认，但桌面端登录校验失败，请刷新二维码重试"
+    }
+
     // ---------------------------------------------------------------- 搜索
 
     suspend fun search(keyword: String, limit: Int = 40): List<Track> {
         val q = keyword.trim()
         if (q.isEmpty()) return emptyList()
-        val text = http.getText(
-            "https://c.y.qq.com/soso/fcgi-bin/client_search_cp?ct=24&qqmusic_ver=1298" +
-                "&remoteplace=txt.yqq.song&t=0&aggr=1&cr=1&catZhida=1&lossless=0&flag_qc=0" +
-                "&p=1&n=$limit&w=${q.encodeURLParameter()}&format=json",
-            headers(),
-        )
-        val root = Json.parseToJsonElement(text).jsonObject
-        val list = root.obj("data")?.obj("song")?.arr("list")?.objects().orEmpty()
+        // 旧的 c.y.qq.com/soso 搜索接口已经会直接返回 500，改用 QQ 音乐桌面端的原生搜索接口。
+        val payload = buildJsonObject {
+            put("comm", buildJsonObject {
+                put("ct", 19)
+                put("cv", 1859)
+                put("uin", "0")
+            })
+            put("req_0", buildJsonObject {
+                put("module", "music.search.SearchCgiService")
+                put("method", "DoSearchForQQMusicDesktop")
+                put("param", buildJsonObject {
+                    put("num_per_page", limit)
+                    put("page_num", 1)
+                    put("query", q)
+                    put("search_type", 0)
+                })
+            })
+        }
+        val text = runCatching {
+            http.postJson("https://u.y.qq.com/cgi-bin/musicu.fcg", payload.toString(), headers())
+        }.getOrNull() ?: return emptyList()
+        val root = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return emptyList()
+        val list = root.obj("req_0")?.obj("data")?.obj("body")?.obj("song")?.arr("list")?.objects().orEmpty()
         return list.mapNotNull { song ->
-            val mid = song.str("songmid")
+            val mid = song.str("mid").ifBlank { song.str("songmid") }
             if (mid.isBlank()) return@mapNotNull null
             val singers = song.arr("singer")?.objects()?.mapNotNull { it.str("name") }.orEmpty()
+            val album = song.obj("album")
+            val file = song.obj("file")
             Track(
                 source = MusicSource.QQ,
                 id = mid,
-                mediaId = song.str("strMediaMid").ifBlank { song.str("media_mid") },
-                name = song.str("songname").ifBlank { song.str("title") },
+                mediaId = song.str("strMediaMid")
+                    .ifBlank { song.str("media_mid") }
+                    .ifBlank { file?.str("media_mid").orEmpty() },
+                name = song.str("name").ifBlank { song.str("songname") }.ifBlank { song.str("title") },
                 artists = singers.joinToString(" / ").ifEmpty { "未知歌手" },
-                album = song.str("albumname"),
-                coverUrl = cover(song.str("albummid")),
+                album = album?.str("name").orEmpty(),
+                coverUrl = cover(album?.str("mid").orEmpty()),
                 durationMs = song.long("interval") * 1000L,
-                fee = song.obj("pay")?.int("payplay") ?: 0,
+                fee = song.obj("pay")?.int("pay_play") ?: song.obj("pay")?.int("payplay") ?: 0,
                 link = "https://y.qq.com/n/ryqq/songDetail/$mid",
             )
         }
@@ -149,7 +499,8 @@ class QqApi(private val http: Http) {
     }
 
     private fun cover(albumMid: String): String =
-        if (albumMid.isBlank()) "" else "https://y.gtimg.cn/music/photo_new/T002R300x300M000$albumMid.jpg"
+        // 300×300 / 500×500 在 330dp 的大封面上都会发虚；优先要 800×800，加载失败时由图片加载器降级。
+        if (albumMid.isBlank()) "" else "https://y.gtimg.cn/music/photo_new/T002R800x800M000$albumMid.jpg"
 
     // ---------------------------------------------------------------- 歌曲详情（云房间按 ID 回查）
 
@@ -190,26 +541,62 @@ class QqApi(private val http: Http) {
 
     // ---------------------------------------------------------------- 播放地址
 
-    suspend fun songUrl(track: Track): String {
+    suspend fun songUrl(track: Track, quality: String = "exhigh"): String {
         val mid = track.id
         if (mid.isBlank()) throw MusicException("QQ 音乐歌曲 ID 缺失。")
         var media = track.mediaId
         if (media.isBlank()) media = resolveMediaMid(mid).orEmpty()
         if (media.isBlank()) throw MusicException("QQ 音乐没有返回歌曲文件信息，请换一个版本试试。")
 
-        val desktop = runCatching { requestDesktopVkey(mid, media) }.getOrNull()
-        desktop?.let { return it }
+        val files = qqFilesForQuality(quality)
+        val desktop = runCatching { requestDesktopVkey(mid, media, files) }.getOrNull().orEmpty()
+        pickVkeyUrl(desktop, files)?.let { return it }
         // 兼容旧 Web 接口
         val web = runCatching { requestWebVkey(mid) }.getOrNull()
         web?.let { return it }
 
         if (!loggedIn) {
-            throw MusicException("QQ 音乐需要登录后才能取流。请在设置里粘贴 y.qq.com 的登录 Cookie。")
+            throw MusicException("QQ 音乐需要登录后才能取流。请到设置里扫码登录。")
         }
-        throw MusicException("QQ 音乐没有返回可播放的 MP3（可能需要会员，或该歌曲已下架）。")
+        throw MusicException("QQ 音乐没有返回可播放的音频（可能需要会员，或该歌曲已下架）。")
     }
 
-    private suspend fun requestDesktopVkey(mid: String, media: String): String? {
+    /** 探测当前歌曲实际能拿到的 QQ 音质档位，供播放栏的音质菜单使用。 */
+    suspend fun probeQualities(track: Track): List<QualityInfo> {
+        if (!loggedIn) return emptyList()
+        val mid = track.id
+        if (mid.isBlank()) return emptyList()
+        var media = track.mediaId
+        if (media.isBlank()) media = resolveMediaMid(mid).orEmpty()
+        if (media.isBlank()) return emptyList()
+        val files = listOf("F000" to "flac", "M800" to "mp3", "M500" to "mp3")
+        val entries = runCatching { requestDesktopVkey(mid, media, files) }.getOrNull().orEmpty()
+        val result = mutableListOf<QualityInfo>()
+        if (pickVkeyUrl(entries, listOf("F000" to "flac")) != null) {
+            result += QualityInfo("lossless", "无损 FLAC", br = 0, format = "flac")
+        }
+        if (pickVkeyUrl(entries, listOf("M800" to "mp3")) != null) {
+            result += QualityInfo("exhigh", "极高 320k", br = 320_000, format = "mp3")
+        }
+        if (pickVkeyUrl(entries, listOf("M500" to "mp3")) != null) {
+            result += QualityInfo("standard", "标准 128k", br = 128_000, format = "mp3")
+        }
+        return result
+    }
+
+    private fun qqFilesForQuality(quality: String): List<Pair<String, String>> = when (quality.lowercase()) {
+        "lossless", "hires", "jymaster" -> listOf("F000" to "flac", "M800" to "mp3", "M500" to "mp3")
+        "standard" -> listOf("M500" to "mp3")
+        else -> listOf("M800" to "mp3", "M500" to "mp3")
+    }
+
+    private data class VkeyEntry(val filename: String, val url: String?)
+
+    private suspend fun requestDesktopVkey(
+        mid: String,
+        media: String,
+        files: List<Pair<String, String>>,
+    ): List<VkeyEntry> {
         val uin = uin().ifBlank { "0" }
         val comm = buildJsonObject {
             put("ct", 19)
@@ -221,17 +608,10 @@ class QqApi(private val http: Http) {
             }
         }
         val filenames = buildJsonArray {
-            add(JsonPrimitive("M800$media.mp3"))
-            add(JsonPrimitive("M500$media.mp3"))
+            files.forEach { (prefix, ext) -> add(JsonPrimitive("$prefix$media.$ext")) }
         }
-        val songmids = buildJsonArray {
-            add(JsonPrimitive(mid))
-            add(JsonPrimitive(mid))
-        }
-        val songtypes = buildJsonArray {
-            add(JsonPrimitive(0))
-            add(JsonPrimitive(0))
-        }
+        val songmids = buildJsonArray { files.forEach { add(JsonPrimitive(mid)) } }
+        val songtypes = buildJsonArray { files.forEach { add(JsonPrimitive(0)) } }
         val param = buildJsonObject {
             put("guid", guid)
             put("uin", uin)
@@ -249,7 +629,7 @@ class QqApi(private val http: Http) {
             })
         }
         val text = http.postJson("https://u.y.qq.com/cgi-bin/musicu.fcg", req.toString(), headers())
-        return parseVkey(text)
+        return parseVkeyEntries(text)
     }
 
     private suspend fun requestWebVkey(mid: String): String? {
@@ -280,23 +660,36 @@ class QqApi(private val http: Http) {
             })
         }
         val text = http.postJson("https://u.y.qq.com/cgi-bin/musicu.fcg", req.toString(), headers())
-        return parseVkey(text)
+        return parseVkeyEntries(text).firstOrNull { it.url != null }?.url
     }
 
-    private fun parseVkey(text: String): String? {
-        val root = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return null
-        val data = root.obj("req_0")?.obj("data") ?: return null
+    private fun parseVkeyEntries(text: String): List<VkeyEntry> {
+        val root = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return emptyList()
+        val data = root.obj("req_0")?.obj("data") ?: return emptyList()
         val hosts = data.arr("sip")?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
-        for (item in data.arr("midurlinfo")?.objects().orEmpty()) {
+        return data.arr("midurlinfo")?.objects().orEmpty().mapNotNull { item ->
+            val filename = item.str("filename")
             val purl = item.str("purl")
-            if (purl.isBlank()) continue
-            val path = purl.substringBefore('?').lowercase()
-            if (!path.endsWith(".mp3")) continue
-            if (purl.startsWith("http://") || purl.startsWith("https://")) return purl
-            val host = hosts.firstOrNull { it.startsWith("https://") }
-                ?: hosts.firstOrNull()
-                ?: "https://isure.stream.qqmusic.qq.com/"
-            return host.trimEnd('/') + "/" + purl.trimStart('/')
+            if (purl.isBlank()) return@mapNotNull null
+            val url = if (purl.startsWith("http://") || purl.startsWith("https://")) {
+                purl
+            } else {
+                val host = hosts.firstOrNull { it.startsWith("https://") }
+                    ?: hosts.firstOrNull()
+                    ?: "https://isure.stream.qqmusic.qq.com/"
+                host.trimEnd('/') + "/" + purl.trimStart('/')
+            }
+            VkeyEntry(filename, url)
+        }
+    }
+
+    private fun pickVkeyUrl(entries: List<VkeyEntry>, wanted: List<Pair<String, String>>): String? {
+        for ((prefix, ext) in wanted) {
+            val entry = entries.firstOrNull {
+                it.filename.startsWith(prefix) && it.filename.lowercase().endsWith(".$ext")
+            } ?: continue
+            val url = entry.url ?: continue
+            if (url.substringBefore('?').lowercase().endsWith(".$ext")) return url
         }
         return null
     }

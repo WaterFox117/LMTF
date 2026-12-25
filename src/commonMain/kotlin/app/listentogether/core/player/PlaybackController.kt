@@ -303,12 +303,15 @@ class PlaybackController(
         if (track.name.isBlank()) fillMetadata(track)
         publish()
         loadLyrics(track, gen)
-        if (track.source == MusicSource.NETEASE) {
-            scope.launch {
-                val options = runCatching { netease.probeQualities(track) }.getOrDefault(emptyList())
-                if (gen == generation && options.isNotEmpty()) {
-                    _state.update { it.copy(qualityOptions = options) }
+        scope.launch {
+            val options = runCatching {
+                when (track.source) {
+                    MusicSource.NETEASE -> netease.probeQualities(track)
+                    MusicSource.QQ -> qq.probeQualities(track)
                 }
+            }.getOrDefault(emptyList())
+            if (gen == generation && options.isNotEmpty()) {
+                _state.update { it.copy(qualityOptions = options) }
             }
         }
 
@@ -383,7 +386,11 @@ class PlaybackController(
         }
         val resolved = when (track.source) {
             MusicSource.NETEASE -> netease.resolve(track, quality)
-            MusicSource.QQ -> ResolvedUrl(qq.songUrl(track), trial = false)
+            MusicSource.QQ -> {
+                val url = qq.songUrl(track, quality)
+                val format = if (url.substringBefore('?').lowercase().endsWith(".flac")) "flac" else "mp3"
+                ResolvedUrl(url, trial = false, format = format)
+            }
         }
         if (resolved.url.isBlank()) throw MusicException("平台没有返回播放地址。")
         // 试听地址不缓存，否则接下来 3 分钟都会拿它当正式地址。
@@ -457,13 +464,8 @@ class PlaybackController(
             return
         }
         if (st.repeat == RepeatMode.ONE && auto && direction > 0 && st.current != null) {
-            audio.seekTo(0L)
-            _state.update { it.copy(positionMs = 0L) }
-            if (!st.playing) {
-                audio.resume()
-                _state.update { it.copy(playing = true) }
-            }
-            publish()
+            // 当前播放线程已经走到结尾并退出，seek 不会再让它重新出声；直接从头重新播一遍。
+            playInternal(st.current, st.queue, 0L, true, keepQuality = true)
             return
         }
         val size = st.queue.size

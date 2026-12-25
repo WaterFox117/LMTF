@@ -3,6 +3,7 @@
 build/
 tools/*
 !tools/package-msi.ps1
+!tools/package-portable.ps1
 .ref/
 dist/
 .idea/

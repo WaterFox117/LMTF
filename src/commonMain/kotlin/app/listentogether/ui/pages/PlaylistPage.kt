@@ -22,6 +22,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,7 +50,13 @@ import app.listentogether.ui.theme.AppColors
 fun PlaylistPage(playlist: Playlist) {
     val app = LocalApp.current
     val ui = app.playlistUi.takeIf { it.playlist?.id == playlist.id } ?: app.playlistUi
-    val player by app.player.state.collectAsState()
+    // 只订阅当前曲目和播放状态；进度每 200ms 更新一次，不能带着整页歌单一起重组。
+    val currentKey by remember(app.player) {
+        app.player.state.map { it.current?.key }.distinctUntilChanged()
+    }.collectAsState(initial = app.player.state.value.current?.key)
+    val isPlaying by remember(app.player) {
+        app.player.state.map { it.playing }.distinctUntilChanged()
+    }.collectAsState(initial = app.player.state.value.playing)
 
     Column(Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 20.dp)) {
         CircleBackLink("歌单", { app.backFromPlaylist() })
@@ -124,8 +133,8 @@ fun PlaylistPage(playlist: Playlist) {
                     TrackRow(
                         track = track,
                         index = index,
-                        isCurrent = player.current?.key == track.key,
-                        isPlaying = player.playing,
+                        isCurrent = currentKey == track.key,
+                        isPlaying = isPlaying,
                         // 已在待播放列表里 → 列表内切歌；不在才把这一首作为单曲队列。
                         onClick = { app.player.playFromList(track) },
                         onAddToQueue = { app.player.addToQueue(track) },

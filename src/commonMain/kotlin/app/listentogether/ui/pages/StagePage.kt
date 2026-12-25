@@ -42,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -60,7 +61,6 @@ import app.listentogether.core.Page
 import app.listentogether.core.RepeatMode
 import app.listentogether.core.formatDuration
 import app.listentogether.ui.LocalApp
-import app.listentogether.ui.components.CircleBackLink
 import app.listentogether.ui.components.CoverArt
 import app.listentogether.ui.components.QualitySelector
 import app.listentogether.ui.components.SeekBar
@@ -78,9 +78,17 @@ fun StagePage() {
     val lyrics = state.lyrics
     val listState = rememberLazyListState()
     val active = lyrics?.indexAt(state.positionMs) ?: -1
+    var lyricScrollInitialized by remember(track?.key) { mutableStateOf(false) }
 
-    LaunchedEffect(active) {
-        if (active >= 0) runCatching { listState.animateScrollToItem((active - 2).coerceAtLeast(0)) }
+    LaunchedEffect(active, track?.key) {
+        if (active >= 0) {
+            val target = (active - 2).coerceAtLeast(0)
+            // 刚进页面时直接定位到当前行；只有播放过程中换行才做滚动动画，避免像“歌词从头滚”。
+            runCatching {
+                if (lyricScrollInitialized) listState.animateScrollToItem(target) else listState.scrollToItem(target)
+            }
+            lyricScrollInitialized = true
+        }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 34.dp, vertical = 20.dp)) {
@@ -197,10 +205,6 @@ fun StagePage() {
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("正在播放", color = AppColors.textFaint, fontSize = 10.sp, letterSpacing = 2.sp)
-                    app.stageBackPage?.let {
-                        Spacer(Modifier.weight(1f))
-                        CircleBackLink(onClick = { app.backFromStage() })
-                    }
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
@@ -330,9 +334,6 @@ private fun EmptyStage() {
         Text("从曲库里挑一首，或者直接搜索", color = AppColors.textFaint, fontSize = 12.sp)
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            app.stageBackPage?.let {
-                CircleBackLink(onClick = { app.backFromStage() })
-            }
             GhostAction("去曲库") { app.page = Page.Home }
             GhostAction("搜索") { app.page = Page.Search }
         }

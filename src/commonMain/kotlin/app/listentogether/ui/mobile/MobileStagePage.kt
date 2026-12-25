@@ -41,6 +41,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,9 +76,16 @@ fun MobileStagePage(onClose: () -> Unit) {
     val lyrics = state.lyrics
     val listState = rememberLazyListState()
     val active = lyrics?.indexAt(state.positionMs) ?: -1
+    var lyricScrollInitialized by remember(track?.key) { mutableStateOf(false) }
 
-    LaunchedEffect(active) {
-        if (active >= 0) runCatching { listState.animateScrollToItem((active - 2).coerceAtLeast(0)) }
+    LaunchedEffect(active, track?.key) {
+        if (active >= 0) {
+            val target = (active - 2).coerceAtLeast(0)
+            runCatching {
+                if (lyricScrollInitialized) listState.animateScrollToItem(target) else listState.scrollToItem(target)
+            }
+            lyricScrollInitialized = true
+        }
     }
 
     BoxWithConstraints(

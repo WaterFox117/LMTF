@@ -66,7 +66,6 @@ import app.listentogether.ui.LocalIsCompact
 import app.listentogether.ui.components.CoverArt
 import app.listentogether.ui.components.GhostPill
 import app.listentogether.ui.components.GlassSurface
-import app.listentogether.ui.components.PrimaryPill
 import app.listentogether.ui.components.SectionTitle
 import app.listentogether.ui.components.SeekBar
 import app.listentogether.ui.theme.AppColors
@@ -77,7 +76,6 @@ import kotlin.math.roundToInt
 fun SettingsPage() {
     val app = LocalApp.current
     val clipboard = LocalClipboardManager.current
-    var qqCookie by remember { mutableStateOf(app.config.qqCookie) }
     val scroll = rememberScrollState()
 
     val sections = listOf("账号", "播放", "外观", "一起听", "关于")
@@ -126,10 +124,14 @@ fun SettingsPage() {
             Spacer(Modifier.height(10.dp))
             AccountRow(
                 title = "QQ 音乐",
-                subtitle = if (app.qqLoggedIn) "已保存 Cookie · 可获取会员音质" else "未登录 · 播放需要粘贴 Cookie",
-                avatar = "",
+                subtitle = if (app.qqLoggedIn) {
+                    app.config.qqNickname.ifBlank { "已登录" }
+                } else {
+                    "未登录 · 扫码登录"
+                },
+                avatar = app.config.qqAvatar,
                 loggedIn = app.qqLoggedIn,
-                actionText = if (app.qqLoggedIn) "清除" else "去登录",
+                actionText = if (app.qqLoggedIn) "退出" else "去登录",
                 action = {
                     if (app.qqLoggedIn) app.logoutQq() else app.openLogin(1)
                 },
@@ -138,7 +140,7 @@ fun SettingsPage() {
 
         SettingsCard("多设备登录") {
             Text(
-                "同一个网易云 / QQ 账号可以在多台设备同时登录。把这里的登录状态复制到另一台电脑，就不用重复扫码或找 Cookie；两台设备再加入同一个一起听房间，就能同步播放进度。",
+                "同一个网易云 / QQ 账号可以在多台设备同时登录。把这里的登录状态复制到另一台电脑，就不用重复扫码；两台设备再加入同一个一起听房间，就能同步播放进度。",
                 color = AppColors.textDim,
                 fontSize = 12.sp,
                 lineHeight = 19.sp,
@@ -164,46 +166,6 @@ fun SettingsPage() {
                 color = AppColors.warning,
                 fontSize = 10.sp,
             )
-        }
-
-        SettingsCard("QQ 音乐 Cookie") {
-            Text(
-                "在浏览器打开 y.qq.com 并登录，按 F12 → 网络（Network）→ 任意请求 → 复制请求头里的 Cookie。至少需要 uin 和 qqmusic_key。",
-                color = AppColors.textDim,
-                fontSize = 12.sp,
-                lineHeight = 19.sp,
-            )
-            Spacer(Modifier.height(12.dp))
-            BasicTextField(
-                value = qqCookie,
-                onValueChange = { qqCookie = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(86.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.045f))
-                    .border(1.dp, AppColors.hover, RoundedCornerShape(12.dp))
-                    .padding(12.dp),
-                textStyle = TextStyle(fontFamily = AppColors.fontFamily, color = AppColors.text, fontSize = 11.sp, lineHeight = 17.sp),
-                cursorBrush = SolidColor(AppColors.accent),
-                decorationBox = { inner ->
-                    Box(Modifier.fillMaxSize()) {
-                        if (qqCookie.isEmpty()) {
-                            Text("uin=...; qqmusic_key=...;", color = AppColors.textFaint, fontSize = 11.sp)
-                        }
-                        inner()
-                    }
-                },
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PrimaryPill("保存 Cookie", {
-                    if (app.saveQqCookie(qqCookie)) {
-                        app.loginOpen = false
-                    }
-                })
-                GhostPill("打开 y.qq.com", { app.openUrl("https://y.qq.com/") }, icon = Icons.Rounded.OpenInNew)
-            }
         }
 
             }
@@ -637,7 +599,7 @@ private fun IslandSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
             .clip(RoundedCornerShape(50))
             .background(
                 when {
-                    checked -> AppColors.accent
+                    checked -> AppColors.switchTrack
                     hovered -> AppColors.selected
                     else -> AppColors.hover
                 },
@@ -877,7 +839,7 @@ private fun AccountRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (avatar.isNotBlank()) {
-            CoverArt(avatar, Modifier.size(42.dp), corner = 21.dp, showIcon = false)
+            CoverArt(avatar, Modifier.size(42.dp), corner = 21.dp, showIcon = false, thumbnail = true)
         } else {
             Box(
                 Modifier
@@ -902,36 +864,6 @@ private fun AccountRow(
         }
         GhostPill(actionText, action, icon = if (loggedIn) Icons.Rounded.Logout else Icons.Rounded.Login)
     }
-}
-
-@Composable
-private fun SettingsInput(
-    value: String,
-    placeholder: String,
-    onValueChange: (String) -> Unit,
-) {
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(40.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(AppColors.hover)
-            .border(1.dp, AppColors.hover, RoundedCornerShape(10.dp))
-            .padding(horizontal = 11.dp),
-        singleLine = true,
-        textStyle = TextStyle(fontFamily = AppColors.fontFamily, color = AppColors.text, fontSize = 12.sp),
-        cursorBrush = SolidColor(AppColors.accent),
-        decorationBox = { inner ->
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) {
-                    Text(placeholder, color = AppColors.textFaint, fontSize = 11.sp)
-                }
-                inner()
-            }
-        },
-    )
 }
 
 @Composable

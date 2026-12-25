@@ -380,7 +380,7 @@ private fun ChartCard(playlist: Playlist) {
         shape = RoundedCornerShape(18.dp),
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            CoverArt(playlist.coverUrl, Modifier.size(64.dp), corner = 12.dp, showIcon = false)
+            CoverArt(playlist.coverUrl, Modifier.size(64.dp), corner = 12.dp, showIcon = false, thumbnail = true)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(

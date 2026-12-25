@@ -17,16 +17,25 @@ class DesktopImageLoader(private val http: Http) : ImageLoader {
         if (url.isBlank()) return null
         synchronized(cache) { cache[url] }?.let { return it }
         return withContext(Dispatchers.IO) {
-            val bytes = runCatching {
-                http.getBytes(
+            val headers = mapOf(
+                "Referer" to if (url.contains("qq.com") || url.contains("gtimg.cn")) "https://y.qq.com/" else "https://music.163.com/",
+                "Accept" to "image/avif,image/webp,image/*,*/*;q=0.8",
+            )
+            // QQ 个别专辑没有 800 大图，或者 800 图床会 404；依次退回 500 / 300。
+            val candidates = if (url.contains("T002R800x800M000")) {
+                listOf(
                     url,
-                    mapOf(
-                        "Referer" to "https://music.163.com/",
-                        "Accept" to "image/avif,image/webp,image/*,*/*;q=0.8",
-                    ),
+                    url.replace("R800x800", "R500x500"),
+                    url.replace("R800x800", "R300x300"),
                 )
-            }.getOrNull() ?: return@withContext null
-            decodeAndCache(url, bytes)
+            } else {
+                listOf(url)
+            }
+            for (candidate in candidates) {
+                val bytes = runCatching { http.getBytes(candidate, headers) }.getOrNull() ?: continue
+                decodeAndCache(url, bytes)?.let { return@withContext it }
+            }
+            null
         }
     }
 
@@ -38,6 +47,13 @@ class DesktopImageLoader(private val http: Http) : ImageLoader {
             val bytes = runCatching { File(path).readBytes() }.getOrNull() ?: return@withContext null
             decodeAndCache(key, bytes)
         }
+    }
+
+    override suspend fun loadBytes(bytes: ByteArray): ImageBitmap? {
+        if (bytes.isEmpty()) return null
+        val key = "bytes:${bytes.size}:${bytes.contentHashCode()}"
+        synchronized(cache) { cache[key] }?.let { return it }
+        return withContext(Dispatchers.IO) { decodeAndCache(key, bytes) }
     }
 
     private fun decodeAndCache(key: String, bytes: ByteArray): ImageBitmap? {
