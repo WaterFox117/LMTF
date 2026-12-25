@@ -203,7 +203,7 @@ fun LoginOverlay() {
                                 .background(Color.White.copy(alpha = 0.045f))
                                 .border(1.dp, AppColors.hover, RoundedCornerShape(10.dp))
                                 .padding(10.dp),
-                            textStyle = TextStyle(color = AppColors.text, fontSize = 11.sp, lineHeight = 16.sp),
+                            textStyle = TextStyle(fontFamily = AppColors.fontFamily, color = AppColors.text, fontSize = 11.sp, lineHeight = 16.sp),
                             cursorBrush = SolidColor(AppColors.accent),
                             decorationBox = { inner ->
                                 Box(Modifier.fillMaxSize()) {
@@ -239,7 +239,7 @@ fun LoginOverlay() {
                             .background(Color.White.copy(alpha = 0.045f))
                             .border(1.dp, AppColors.hover, RoundedCornerShape(12.dp))
                             .padding(12.dp),
-                        textStyle = TextStyle(color = AppColors.text, fontSize = 11.sp, lineHeight = 17.sp),
+                        textStyle = TextStyle(fontFamily = AppColors.fontFamily, color = AppColors.text, fontSize = 11.sp, lineHeight = 17.sp),
                         cursorBrush = SolidColor(AppColors.accent),
                         decorationBox = { inner ->
                             Box(Modifier.fillMaxSize()) {

@@ -277,7 +277,7 @@ private fun SearchField(
             onValueChange = onValueChange,
             modifier = Modifier.weight(1f),
             singleLine = true,
-            textStyle = TextStyle(color = AppColors.text, fontSize = 14.sp),
+            textStyle = TextStyle(fontFamily = AppColors.fontFamily, color = AppColors.text, fontSize = 14.sp),
             cursorBrush = SolidColor(AppColors.accent),
             decorationBox = { inner ->
                 if (value.isEmpty()) {

@@ -31,7 +31,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.listentogether.core.Page
 import app.listentogether.core.Playlist
 import app.listentogether.ui.LocalApp
 import app.listentogether.ui.components.CircleBackLink
@@ -51,7 +50,7 @@ fun PlaylistPage(playlist: Playlist) {
     val player by app.player.state.collectAsState()
 
     Column(Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 20.dp)) {
-        CircleBackLink("歌单", { app.page = Page.Home })
+        CircleBackLink("歌单", { app.backFromPlaylist() })
         Spacer(Modifier.height(18.dp))
 
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {

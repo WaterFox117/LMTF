@@ -704,7 +704,7 @@ private fun PartyField(
                 .border(1.dp, AppColors.hover, RoundedCornerShape(12.dp))
                 .padding(horizontal = 12.dp),
             singleLine = true,
-            textStyle = TextStyle(color = AppColors.text, fontSize = 13.sp),
+            textStyle = TextStyle(fontFamily = AppColors.fontFamily, color = AppColors.text, fontSize = 13.sp),
             cursorBrush = SolidColor(AppColors.accent),
             decorationBox = { inner ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {

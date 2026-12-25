@@ -68,6 +68,7 @@ fun main() {
             "jarMode=${System.getProperty("jpackage.app-path").isNullOrBlank()}",
     )
     AppColors.apply(AppTheme.fromKey(config.theme))
+    AppColors.applyFont(config.fontFamily)
     Startup.mark("config")
     // 第三方插件：放到后台线程扫描，别拖慢首帧；加载完再把处理器交给音频引擎
     val plugins = app.listentogether.core.plugin.PluginManager()

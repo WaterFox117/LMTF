@@ -1,7 +1,10 @@
 package app.listentogether.core.platform
 
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.FontFamily
 import app.listentogether.platform.JvmPlatformSupport
 import java.awt.Desktop
+import java.awt.GraphicsEnvironment
 import java.net.URI
 
 actual object Platform {
@@ -27,4 +30,21 @@ actual object Platform {
     actual suspend fun publicIpAddress(): String? = JvmPlatformSupport.publicIpAddress()
 
     actual fun nowEpochMs(): Long = JvmPlatformSupport.nowEpochMs()
+
+    actual fun availableFontFamilies(): List<String> = runCatching {
+        GraphicsEnvironment.getLocalGraphicsEnvironment()
+            .availableFontFamilyNames
+            .asSequence()
+            .filter { it.isNotBlank() && !it.startsWith("@") }
+            .distinct()
+            .sortedBy { it.lowercase() }
+            .toList()
+    }.getOrDefault(emptyList())
+
+    @OptIn(ExperimentalTextApi::class)
+    actual fun fontFamily(name: String): FontFamily? {
+        val clean = name.trim()
+        if (clean.isEmpty()) return null
+        return runCatching { FontFamily(clean) }.getOrNull()
+    }
 }

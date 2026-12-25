@@ -31,6 +31,8 @@ data class AppConfig(
     val accent: String = "pink",
     /** 主题：GLASS / DARK / LIGHT */
     val theme: String = "LIGHT",
+    /** 界面字体家族名；空 = 默认 Sans Serif。 */
+    val fontFamily: String = "",
     val quality: String = "exhigh",
     /** 设置页上次停留的分组（账号/播放/一起听/关于）。 */
     val settingsSection: Int = 0,

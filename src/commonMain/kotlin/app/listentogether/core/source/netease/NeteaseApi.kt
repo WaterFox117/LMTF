@@ -62,7 +62,8 @@ class NeteaseApi(private val http: Http) {
     val loggedIn: Boolean get() = !cookies.value("MUSIC_U").isNullOrBlank()
 
     fun setCookie(raw: String) {
-        cookies.load(raw)
+        // 必须整体替换：否则退出时传入空串不会清掉旧 Cookie，登录新账号也会残留旧字段。
+        cookies.replace(raw)
         if (!loggedIn) {
             userId = 0L
             nickname = ""

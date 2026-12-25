@@ -13,6 +13,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import app.listentogether.core.platform.Platform
 
 /** 三套主题：深色、浅色、液态玻璃（默认）。 */
 enum class AppTheme(val label: String, val key: String) {
@@ -84,7 +85,19 @@ object AppColors {
     var selected by mutableStateOf(Color(0x1FFFFFFF))
         private set
 
+    /** 全局界面字体；用户从系统字体里选择，空 / 找不到时退回 Sans Serif。 */
+    var fontFamily by mutableStateOf<FontFamily>(FontFamily.SansSerif)
+        private set
+
     val isLight: Boolean get() = theme == AppTheme.LIGHT
+
+    fun applyFont(name: String) {
+        fontFamily = if (name.isBlank()) {
+            FontFamily.SansSerif
+        } else {
+            Platform.fontFamily(name) ?: FontFamily.SansSerif
+        }
+    }
 
     fun apply(theme: AppTheme) {
         if (this.theme == theme) return
@@ -166,53 +179,53 @@ object AppColors {
     }
 }
 
-val AppTypography = Typography(
+fun appTypography(fontFamily: FontFamily): Typography = Typography(
     displayLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 44.sp,
         letterSpacing = (-1).sp,
     ),
     headlineLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 30.sp,
         letterSpacing = (-0.5).sp,
     ),
     headlineMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 24.sp,
     ),
     titleLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 18.sp,
     ),
     titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 15.sp,
     ),
     bodyLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 22.sp,
     ),
     bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 13.sp,
         lineHeight = 20.sp,
     ),
     labelLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 13.sp,
     ),
     labelMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = fontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         letterSpacing = 0.4.sp,
@@ -254,5 +267,5 @@ fun ListenTheme(content: @Composable () -> Unit) {
             outline = AppColors.border,
         )
     }
-    MaterialTheme(colorScheme = scheme, typography = AppTypography, content = content)
+    MaterialTheme(colorScheme = scheme, typography = appTypography(AppColors.fontFamily), content = content)
 }

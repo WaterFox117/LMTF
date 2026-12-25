@@ -369,3 +369,16 @@ adb install -r build/outputs/apk/debug/listentogether-debug.apk
 - Web 控制台重设计：至上主义 / 浅色 / 深色三主题、服务器公告、扫码→验证→创建的弹窗流程；
 - 默认端口改为 8848；
 - 默认昵称改为留空（不再自动生成「听友xxxx」，昵称字段由用户自己填）。
+
+## 十六、2026-12-25 界面字体选择
+
+1. 设置 → 外观新增「字体」卡片：从系统已安装字体里搜索、选择，或恢复系统默认；支持刷新字体列表。
+2. 字体名保存在 `config.json` 的 `fontFamily`；`AppColors.fontFamily` 驱动 `ListenTheme` 动态重建
+   Material3 Typography，所有页面、弹窗、输入框和预览文字立即跟随，重启后保持。
+3. 桌面端通过 `Platform.availableFontFamilies()` / `Platform.fontFamily(name)` 枚举并创建系统字体，
+   找不到时回退 `FontFamily.SansSerif`；Android 分支后续需要补对应 actual。
+
+## 十七、2026-12-25 歌单详情返回来源
+
+1. `AppState.playlistBackPage` 记录进入歌单详情前的页面；从搜索进入就回搜索，从曲库进入就回曲库。
+2. 歌单页的返回按钮改为 `backFromPlaylist()`，不再写死 `Page.Home`。

@@ -75,16 +75,27 @@ class AppState(
     var stageBackPage by mutableStateOf<Page?>(null)
         private set
 
+    /** 从哪一页进入歌单详情；歌单页的返回入口据此回到搜索 / 曲库等原页面。 */
+    var playlistBackPage by mutableStateOf<Page?>(null)
+        private set
+
     var page: Page
         get() = _page
         set(value) {
             if (value is Page.Stage && _page !is Page.Stage) stageBackPage = _page
+            if (value is Page.PlaylistDetail && _page !is Page.PlaylistDetail) playlistBackPage = _page
             _page = value
         }
 
     fun backFromStage() {
         val target = stageBackPage ?: Page.Home
         stageBackPage = null
+        _page = target
+    }
+
+    fun backFromPlaylist() {
+        val target = playlistBackPage ?: Page.Home
+        playlistBackPage = null
         _page = target
     }
 
@@ -117,6 +128,7 @@ class AppState(
 
     init {
         TrackMetaCache.attach(storage)
+        AppColors.applyFont(initialConfig.fontFamily)
         audio.setOutputDevice(initialConfig.audioDevice)
         // 兼容单独的 Cookie 文件：config.json 写入失败或被清理时仍能保持登录。
         val savedNeteaseCookie = config.neteaseCookie.ifBlank { storage.readText("netease_cookie.txt").orEmpty() }
@@ -331,6 +343,19 @@ class AppState(
         config = config.copy(theme = key)
         AppColors.apply(AppTheme.fromKey(key))
         saveConfigNow()
+    }
+
+    /** 切换界面字体；空字符串恢复默认 Sans Serif。 */
+    fun setFontFamily(name: String) {
+        val clean = name.trim().take(80)
+        if (clean == config.fontFamily) return
+        config = config.copy(fontFamily = clean)
+        AppColors.applyFont(clean)
+        saveConfigNow()
+        toast(
+            if (clean.isBlank()) "已恢复默认字体" else "字体已切换：$clean",
+            ToastKind.SUCCESS,
+        )
     }
 
     fun setQuality(quality: String) {

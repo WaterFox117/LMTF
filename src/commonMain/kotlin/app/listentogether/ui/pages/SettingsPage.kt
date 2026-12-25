@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,10 +30,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.listentogether.core.BuildInfo
 import app.listentogether.core.ToastKind
+import app.listentogether.core.platform.Platform
 import app.listentogether.ui.LocalApp
 import app.listentogether.ui.LocalIsCompact
 import app.listentogether.ui.components.CoverArt
@@ -179,7 +184,7 @@ fun SettingsPage() {
                     .background(Color.White.copy(alpha = 0.045f))
                     .border(1.dp, AppColors.hover, RoundedCornerShape(12.dp))
                     .padding(12.dp),
-                textStyle = TextStyle(color = AppColors.text, fontSize = 11.sp, lineHeight = 17.sp),
+                textStyle = TextStyle(fontFamily = AppColors.fontFamily, color = AppColors.text, fontSize = 11.sp, lineHeight = 17.sp),
                 cursorBrush = SolidColor(AppColors.accent),
                 decorationBox = { inner ->
                     Box(Modifier.fillMaxSize()) {
@@ -354,7 +359,7 @@ fun SettingsPage() {
                     .border(1.dp, AppColors.hover, RoundedCornerShape(10.dp))
                     .padding(horizontal = 10.dp),
                 singleLine = true,
-                textStyle = TextStyle(color = AppColors.text, fontSize = 12.sp),
+                textStyle = TextStyle(fontFamily = AppColors.fontFamily, color = AppColors.text, fontSize = 12.sp),
                 cursorBrush = SolidColor(AppColors.accent),
                 decorationBox = { inner ->
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
@@ -390,7 +395,7 @@ fun SettingsPage() {
                     .border(1.dp, AppColors.hover, RoundedCornerShape(10.dp))
                     .padding(horizontal = 10.dp),
                 singleLine = true,
-                textStyle = TextStyle(color = AppColors.text, fontSize = 12.sp),
+                textStyle = TextStyle(fontFamily = AppColors.fontFamily, color = AppColors.text, fontSize = 12.sp),
                 cursorBrush = SolidColor(AppColors.accent),
             )
             Spacer(Modifier.height(10.dp))
@@ -416,6 +421,8 @@ fun SettingsPage() {
                 lineHeight = 18.sp,
             )
         }
+
+        FontSettingsCard()
 
         SettingsCard("灵动岛") {
             SettingLine(
@@ -655,6 +662,129 @@ private fun IslandSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
+@Composable
+private fun FontSettingsCard() {
+    val app = LocalApp.current
+    val current = app.config.fontFamily
+    var fonts by remember { mutableStateOf(Platform.availableFontFamilies()) }
+    var expanded by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(fonts, query) {
+        fonts.filter { query.isBlank() || it.contains(query, ignoreCase = true) }
+    }
+
+    SettingsCard("字体") {
+        Text("界面字体", color = AppColors.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "从系统里已安装的字体中选一个，界面文字会立即切换并记住；没有喜欢的字体可以先安装到系统再刷新列表。",
+            color = AppColors.textFaint,
+            fontSize = 11.sp,
+            lineHeight = 18.sp,
+        )
+        Spacer(Modifier.height(12.dp))
+        Box {
+            GhostPill(
+                current.ifBlank { "系统默认（Sans Serif）" }.take(28),
+                { expanded = true },
+                icon = Icons.Rounded.FormatSize,
+            )
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false; query = "" },
+                modifier = Modifier.width(320.dp).heightIn(max = 420.dp),
+            ) {
+                Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it.take(40) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(AppColors.hover)
+                            .border(1.dp, AppColors.border, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp),
+                        singleLine = true,
+                        textStyle = TextStyle(fontFamily = AppColors.fontFamily, color = AppColors.text, fontSize = 12.sp),
+                        cursorBrush = SolidColor(AppColors.accent),
+                        decorationBox = { inner ->
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                                if (query.isEmpty()) {
+                                    Text("搜索字体…", color = AppColors.textFaint, fontSize = 11.sp)
+                                }
+                                inner()
+                            }
+                        },
+                    )
+                }
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            "系统默认（Sans Serif）",
+                            color = if (current.isBlank()) AppColors.accent else AppColors.text,
+                            fontSize = 12.sp,
+                            fontWeight = if (current.isBlank()) FontWeight.SemiBold else FontWeight.Medium,
+                        )
+                    },
+                    onClick = {
+                        app.setFontFamily("")
+                        expanded = false
+                        query = ""
+                    },
+                )
+                if (filtered.isEmpty()) {
+                    DropdownMenuItem(
+                        text = { Text("没有匹配的字体", color = AppColors.textFaint, fontSize = 12.sp) },
+                        onClick = {},
+                    )
+                } else {
+                    filtered.forEach { name ->
+                        val selected = name == current
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    name,
+                                    color = if (selected) AppColors.accent else AppColors.text,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                            },
+                            onClick = {
+                                app.setFontFamily(name)
+                                expanded = false
+                                query = ""
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GhostPill("刷新字体列表", { fonts = Platform.availableFontFamilies() })
+            Text("${fonts.size} 个可用字体", color = AppColors.textFaint, fontSize = 11.sp)
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("预览", color = AppColors.textFaint, fontSize = 10.sp)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "一起听 · 喜欢的声音，和喜欢的人。",
+            color = AppColors.text,
+            fontFamily = AppColors.fontFamily,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "The quick brown fox jumps over the lazy dog. 0123456789",
+            color = AppColors.textDim,
+            fontFamily = AppColors.fontFamily,
+            fontSize = 12.sp,
+        )
+    }
+}
+
 /** 选项胶囊：选中用强调色淡底 + 小圆点，和分组导航保持一致，不再靠勾号。 */@Composable
 private fun ChoicePill(label: String, selected: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
@@ -791,7 +921,7 @@ private fun SettingsInput(
             .border(1.dp, AppColors.hover, RoundedCornerShape(10.dp))
             .padding(horizontal = 11.dp),
         singleLine = true,
-        textStyle = TextStyle(color = AppColors.text, fontSize = 12.sp),
+        textStyle = TextStyle(fontFamily = AppColors.fontFamily, color = AppColors.text, fontSize = 12.sp),
         cursorBrush = SolidColor(AppColors.accent),
         decorationBox = { inner ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {

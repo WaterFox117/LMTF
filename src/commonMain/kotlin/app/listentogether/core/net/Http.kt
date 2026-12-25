@@ -116,6 +116,16 @@ class CookieJar(initial: String = "") {
         load(initial)
     }
 
+    fun clear() {
+        values.clear()
+    }
+
+    /** 用一份新的 Cookie 完整替换当前内容，用于登录 / 退出。 */
+    fun replace(raw: String) {
+        values.clear()
+        load(raw)
+    }
+
     fun load(raw: String) {
         raw.split(';', '\n').forEach { part ->
             val p = part.trim()
