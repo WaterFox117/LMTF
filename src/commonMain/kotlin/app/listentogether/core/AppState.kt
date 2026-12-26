@@ -770,8 +770,11 @@ class AppState(
             toast("这段内容里没有登录信息", ToastKind.ERROR)
             return false
         }
+        val imported = mutableListOf<String>()
         if (bundle.neteaseCookie.isNotBlank()) {
             netease.setCookie(bundle.neteaseCookie)
+            neteaseLoggedIn = netease.loggedIn
+            if (neteaseLoggedIn) imported += "网易云音乐"
             config = config.copy(
                 neteaseCookie = bundle.neteaseCookie,
                 neteaseNickname = bundle.neteaseNickname,
@@ -781,6 +784,8 @@ class AppState(
         if (bundle.qqCookie.isNotBlank()) {
             qq.setCookie(bundle.qqCookie)
             qq.setRenewal(bundle.qqRenewal)
+            qqLoggedIn = qq.loggedIn
+            if (qqLoggedIn) imported += "QQ 音乐"
             config = config.copy(
                 qqCookie = bundle.qqCookie,
                 qqNickname = bundle.qqNickname.ifBlank { "QQ 用户" },
@@ -793,7 +798,11 @@ class AppState(
         saveConfigNow()
         refreshUserPlaylists()
         if (netease.loggedIn) syncNeteaseAccount()
-        toast("登录状态已导入，多台设备可以同时使用同一账号", ToastKind.SUCCESS)
+        if (imported.isNotEmpty()) {
+            toast("已导入 ${imported.joinToString("、")} 登录状态，可以开始播放了", ToastKind.SUCCESS)
+        } else {
+            toast("登录状态格式正确，但 Cookie 不完整，没有恢复登录", ToastKind.ERROR)
+        }
         return true
     }
 
