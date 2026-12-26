@@ -298,6 +298,14 @@ fun SettingsPage() {
             GhostPill("刷新设备", { devices = app.audio.outputDevices() })
         }
 
+        SettingsCard("播放页") {
+            SettingLine(
+                "没有播放时隐藏返回按钮",
+                "舞台页还没有播放歌曲时隐藏右上角返回按钮；有歌曲播放时仍显示。",
+                trailing = { IslandSwitch(app.config.hideStageBackWhenEmpty) { app.setHideStageBackWhenEmpty(it) } },
+            )
+        }
+
             }
             if (section == 3) {
         SettingsCard("房间服务器") {

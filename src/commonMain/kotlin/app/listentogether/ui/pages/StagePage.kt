@@ -61,6 +61,7 @@ import app.listentogether.core.Page
 import app.listentogether.core.RepeatMode
 import app.listentogether.core.formatDuration
 import app.listentogether.ui.LocalApp
+import app.listentogether.ui.components.CircleBackLink
 import app.listentogether.ui.components.CoverArt
 import app.listentogether.ui.components.QualitySelector
 import app.listentogether.ui.components.SeekBar
@@ -205,6 +206,10 @@ fun StagePage() {
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("正在播放", color = AppColors.textFaint, fontSize = 10.sp, letterSpacing = 2.sp)
+                    app.stageBackPage?.let {
+                        Spacer(Modifier.weight(1f))
+                        CircleBackLink(onClick = { app.backFromStage() })
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
@@ -317,25 +322,38 @@ private fun CircleIcon(
 @Composable
 private fun EmptyStage() {
     val app = LocalApp.current
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Box(
-            Modifier
-                .size(96.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(AppColors.panelFill)
-                .border(1.dp, AppColors.panelBorder, RoundedCornerShape(28.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = AppColors.textFaint, modifier = Modifier.size(34.dp))
+    Box(Modifier.fillMaxSize()) {
+        // 没有歌曲时返回键和有歌曲时保持同一个右上角位置；可以在设置里选择隐藏。
+        if (app.stageBackPage != null && !app.config.hideStageBackWhenEmpty) {
+            CircleBackLink(
+                onClick = { app.backFromStage() },
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp),
+            )
         }
-        Spacer(Modifier.height(22.dp))
-        Text("还没有在播放", color = AppColors.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(8.dp))
-        Text("从曲库里挑一首，或者直接搜索", color = AppColors.textFaint, fontSize = 12.sp)
-        Spacer(Modifier.height(20.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            GhostAction("去曲库") { app.page = Page.Home }
-            GhostAction("搜索") { app.page = Page.Search }
+        Column(
+            Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Box(
+                Modifier
+                    .size(96.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(AppColors.panelFill)
+                    .border(1.dp, AppColors.panelBorder, RoundedCornerShape(28.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = AppColors.textFaint, modifier = Modifier.size(34.dp))
+            }
+            Spacer(Modifier.height(22.dp))
+            Text("还没有在播放", color = AppColors.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            Text("从曲库里挑一首，或者直接搜索", color = AppColors.textFaint, fontSize = 12.sp)
+            Spacer(Modifier.height(20.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GhostAction("去曲库") { app.page = Page.Home }
+                GhostAction("搜索") { app.page = Page.Search }
+            }
         }
     }
 }

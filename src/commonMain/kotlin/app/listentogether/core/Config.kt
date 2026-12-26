@@ -37,9 +37,11 @@ data class AppConfig(
     /** 界面字体家族名；空 = 默认 Sans Serif。 */
     val fontFamily: String = "",
     val quality: String = "exhigh",
-    /** 设置页上次停留的分组（账号/播放/一起听/关于）。 */
+    /** 设置页上次停留的分组（账号/播放/外观/一起听/关于）。 */
     val settingsSection: Int = 0,
     val showLyricsOnPlayer: Boolean = true,
+    /** 舞台页没有歌曲播放时隐藏返回按钮；有歌曲播放时不受影响。 */
+    val hideStageBackWhenEmpty: Boolean = false,
     /** 播放时最小化窗口，在屏幕顶部显示灵动岛。 */
     val islandOnMinimize: Boolean = true,
     /** 灵动岛背景：glass（半透明深色玻璃）/ black（纯黑）。 */

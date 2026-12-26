@@ -394,6 +394,13 @@ class AppState(
         saveConfig()
     }
 
+    /** 播放页没有歌曲时是否隐藏返回按钮。 */
+    fun setHideStageBackWhenEmpty(hide: Boolean) {
+        if (config.hideStageBackWhenEmpty == hide) return
+        config = config.copy(hideStageBackWhenEmpty = hide)
+        saveConfig()
+    }
+
     /** 播放时最小化窗口是否显示灵动岛。桌面端窗口层直接读 config，改完立刻生效。 */
     fun setIslandOnMinimize(enabled: Boolean) {
         if (config.islandOnMinimize == enabled) return

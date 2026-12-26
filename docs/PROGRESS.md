@@ -394,6 +394,6 @@ adb install -r build/outputs/apk/debug/listentogether-debug.apk
 - **数据目录与安装**：安装版默认 `%APPDATA%\ListenTogether`，安装页可选其他目录；zip 便携版用
   `portable.flag` 固定写到解压目录 `userdata/`；QQ 登录态也会额外写 `qq_cookie.txt`。MSI 改为
   系统级安装修复非系统盘 per-user 卸载的 1926/Error 5；安装/卸载会弹 UAC。
-- **界面与性能**：默认主题固定浅色并写进 AGENTS 第 7 条；登录切换按钮统一主题粉；删除舞台页返回键；
+- **界面与性能**：默认主题固定浅色并写进 AGENTS 第 7 条；登录切换按钮统一主题粉；舞台页返回键恢复为有/无歌曲同一位置，设置里可开关“没有播放时隐藏返回按钮”；
   一起听不可用状态与可用状态共用状态行和居中的“去设置”按钮；歌单页不再跟播放进度重组，列表/队列
   封面用缩略图；修复浅色主题颜色未应用的发白问题。
