@@ -153,7 +153,9 @@ class MyChatServerPlugin : ServerPlugin {
 ## 四、仓库自带的第一方聊天插件（双端同一份 jar）
 
 `room-chat-plugin` 模块就是同时包含两半的参考实现：客户端 `RoomChatClientPlugin` 启用聊天卡片，
-服务端 `RoomChatServerPlugin` 提供历史、进离房提示和命令。
+服务端 `RoomChatServerPlugin` 提供历史、进离房提示和命令。官方 Windows zip / MSI 和服务端 zip
+已经自带这个 jar（客户端程序根目录 `plugins/`、服务端发布包根目录 `plugins/`），不用再手动安装；
+只有自己重新构建插件或删掉之后才需要手动复制。
 
 ```powershell
 # 在仓库根目录
@@ -161,7 +163,7 @@ class MyChatServerPlugin : ServerPlugin {
 # 产物：room-chat-plugin/build/libs/room-chat-plugin.jar
 ```
 
-安装：
+官方发布包已经自带这个 jar；只在自行构建或想手动启用时执行：
 
 1. 把同一个 `room-chat-plugin.jar` 复制到**客户端程序根目录**的 `plugins/`（与 `ListenTogether.exe` 同级）；
 2. 再复制到**服务端启动目录**的 `plugins/`；

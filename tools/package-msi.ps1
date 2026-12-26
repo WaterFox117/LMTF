@@ -61,7 +61,9 @@ $customWix = Join-Path $root 'packaging\wix'
 $resourceDir = Join-Path $root 'build\compose\tmp\resources'
 if (Test-Path $customWix) {
     New-Item -ItemType Directory -Force $resourceDir | Out-Null
-    Copy-Item (Join-Path $customWix '*') $resourceDir -Force
+    # chat-plugin.wxs 是 package-msi 自己编译的独立片段，不能作为 jpackage 的资源文件一起塞进去。
+    Copy-Item (Join-Path $customWix 'main.wxs') $resourceDir -Force
+    Copy-Item (Join-Path $customWix 'ui.wxf') $resourceDir -Force
 }
 
 # jpackage 的 --input 里不能再有它自己生成的 ListenTogether.cfg，否则会撞文件名
@@ -116,6 +118,19 @@ if (Test-Path $msi) { Remove-Item $msi -Force }
 Write-Step 'light -sval 链接 MSI'
 $imageDir = Join-Path $tmp 'images\win-msi.image\ListenTogether'
 $config = Join-Path $tmp 'config'
+
+# 插件 jar 放在安装根目录 plugins/ 下（客户端只扫描程序根目录的 plugins/）。
+$pluginJar = Join-Path $root 'room-chat-plugin\build\libs\room-chat-plugin.jar'
+if (-not (Test-Path $pluginJar)) { throw "找不到插件 jar：$pluginJar（createDistributable 应已构建 room-chat-plugin）" }
+$imagePlugins = Join-Path $imageDir 'plugins'
+New-Item -ItemType Directory -Force -Path $imagePlugins | Out-Null
+Copy-Item $pluginJar $imagePlugins -Force
+$pluginWixobj = Join-Path $wixobj 'chat-plugin.wixobj'
+& (Join-Path $wix 'candle.exe') -nologo -arch x64 `
+    "-dRoomChatPluginJar=$pluginJar" `
+    -out $pluginWixobj (Join-Path $customWix 'chat-plugin.wxs')
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path $pluginWixobj)) { throw "插件 WiX 片段编译失败（$LASTEXITCODE）" }
+
 Push-Location $imageDir
 try {
     & (Join-Path $wix 'light.exe') -nologo -spdb -sval `
@@ -129,7 +144,8 @@ try {
         -cultures:zh-cn `
         -out $msi `
         (Join-Path $wixobj 'main.wixobj') (Join-Path $wixobj 'bundle.wixobj') `
-        (Join-Path $wixobj 'ui.wixobj') (Join-Path $wixobj 'InstallDirNotEmptyDlg.wixobj')
+        (Join-Path $wixobj 'ui.wixobj') (Join-Path $wixobj 'InstallDirNotEmptyDlg.wixobj') `
+        $pluginWixobj
     if ($LASTEXITCODE -ne 0) { throw "light 失败（$LASTEXITCODE）" }
 } finally {
     Pop-Location

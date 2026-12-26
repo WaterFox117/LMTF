@@ -429,3 +429,15 @@ adb install -r build/outputs/apk/debug/listentogether-debug.apk
 - 旧客户端日志 `NoClassDefFoundError: app/listentogether/core/plugin/RoomChatPlugin` 的原因是客户端
   jar 还没重新构建、没有新插件接口；新客户端需要重新构建，已放在旧 `userdata/plugins` 的 jar 也要
   移到程序根目录的 `plugins/`。
+
+## 二十一、2026-12-27 每版必须构建并打包
+
+- `AGENTS.md` 新增第 8 条硬规则：凡是会影响可执行程序、服务端或插件的改动，收尾时必须完成构建和
+  打包，默认执行 `pwsh tools\package-release.ps1`；版本号按第 5 条不升，直接覆盖当前版本产物。
+- 新增 `tools/package-server.ps1`（fatJar + 启动脚本 + Dockerfile + 自带插件的服务端 zip）和
+  `tools/package-release.ps1`（便携 zip + MSI + 服务端 zip + dist 文档 + SHA256SUMS）。后者也会同步
+  dist 下已经解压的客户端 / 服务端目录：内容相同的文件跳过，被运行中进程占用的文件会列出来提示关闭后重试。
+- `createDistributable` 现在会把 `room-chat-plugin.jar` 放进 app image 根目录的 `plugins/`；
+  便携 zip 自动带上它；MSI 通过 `packaging/wix/chat-plugin.wxs` 把插件装到安装根目录；
+  服务端 zip 自带 `plugins/room-chat-plugin.jar`。
+- `package-msi.ps1` 只把 `main.wxs` / `ui.wxf` 交给 jpackage，插件片段单独编译后参与 light 链接。

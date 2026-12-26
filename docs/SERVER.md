@@ -192,7 +192,9 @@ curl http://127.0.0.1:8848/health
   `/clear` 和 300ms 防刷；把 `room-chat-plugin/build/libs/room-chat-plugin.jar` 复制到
   服务端 `plugins/` 后重启即可；
 - 历史只保存在插件内存里，服务端重启清空；服务端协议仍然不落库；
-- Docker 部署把插件 jar 挂到容器的 `/app/plugins/`（工作目录是 `/app`）。
+- Docker：`Dockerfile` 会把本目录的 `plugins/` 复制进 `/app/plugins/`，`docker-compose.yml` 也会把
+  `./plugins` 挂到 `/app/plugins/`；源码目录默认只有说明文件，发布 zip 里的插件目录自带
+  `room-chat-plugin.jar`。
 
 ### 公网部署
 

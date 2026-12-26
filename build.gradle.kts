@@ -93,12 +93,23 @@ compose.desktop {
     }
 }
 
-/** 把 ASIO 原生库放进打包后的 app 目录；createDistributable 生成 app image 后执行。 */
+/** 把 ASIO 原生库和第一方房间聊天插件放进 app image；createDistributable 生成后执行。 */
 tasks.matching { it.name == "createDistributable" }.configureEach {
+    dependsOn(":room-chat-plugin:jar")
+    val pluginJarPath = rootProject.layout.projectDirectory.file("room-chat-plugin/build/libs/room-chat-plugin.jar")
+    // 插件单独改了也要让 app image 重新组装（否则 createDistributable 可能 UP-TO-DATE，插件不会刷新）。
+    inputs.file(pluginJarPath)
     doLast {
-        val appDir = layout.buildDirectory.dir("compose/binaries/main/app/ListenTogether/app").get().asFile
+        val imageDir = layout.buildDirectory.dir("compose/binaries/main/app/ListenTogether").get().asFile
+        val appDir = File(imageDir, "app")
         appDir.mkdirs()
         rootProject.file("libs/jasiohost64.dll").copyTo(File(appDir, "jasiohost64.dll"), overwrite = true)
+
+        val pluginJar = pluginJarPath.asFile
+        if (!pluginJar.isFile) error("找不到房间聊天插件：$pluginJar")
+        val pluginsDir = File(imageDir, "plugins")
+        pluginsDir.mkdirs()
+        pluginJar.copyTo(File(pluginsDir, pluginJar.name), overwrite = true)
     }
 }
 

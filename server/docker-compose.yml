@@ -12,4 +12,6 @@ services:
     environment:
       LMTF_PORT: "8848"
       LMTF_HOST: "0.0.0.0"
+    volumes:
+      - ./plugins:/app/plugins
     restart: unless-stopped

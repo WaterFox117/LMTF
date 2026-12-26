@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <!--
+    客户端插件目录在程序根目录的 plugins/（见 DesktopPluginLoader）。
+    这里把它作为独立 WiX 片段编进 MSI；package-msi.ps1 负责把 jar 放进 image 并用 candle 编译本文件。
+  -->
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Directory Id="ChatPluginsDir" Name="plugins">
+        <Component Id="RoomChatPluginComponent" Guid="935B177A-CBE5-4860-AB99-D051BA772846" Win64="yes">
+          <File
+            Id="RoomChatPluginJar"
+            Name="room-chat-plugin.jar"
+            Source="$(var.RoomChatPluginJar)"
+            KeyPath="yes" />
+        </Component>
+      </Directory>
+    </DirectoryRef>
+    <Feature Id="RoomChatPluginFeature" Title="房间聊天插件" Level="1">
+      <ComponentRef Id="RoomChatPluginComponent" />
+    </Feature>
+  </Fragment>
+</Wix>
