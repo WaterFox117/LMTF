@@ -130,6 +130,12 @@ class AppState(
     private var saveJob: Job? = null
     private var homeJob: Job? = null
     private var qqRenewJob: Job? = null
+    private var neteaseProfileJob: Job? = null
+    private var playlistJob: Job? = null
+    private var qqProfileJob: Job? = null
+    /** 网易云登录态版本号：登录 / 导入 / 退出时 +1，旧请求回来发现版本变了就不再写回。 */
+    private var neteaseSession = 0
+    private var qqProfileVersion = 0
 
     init {
         TrackMetaCache.attach(storage)
@@ -144,14 +150,31 @@ class AppState(
         if (savedQqCookie.isNotBlank() && config.qqCookie.isBlank()) {
             config = config.copy(qqCookie = savedQqCookie)
         }
+        // 没有 Cookie 就是未登录：旧版本里晚到的资料同步可能把昵称 / 头像留在配置里，启动时一并清掉。
+        var scrub = false
+        if (savedNeteaseCookie.isBlank() &&
+            (config.neteaseCookie.isNotBlank() || config.neteaseNickname.isNotBlank() || config.neteaseAvatar.isNotBlank())
+        ) {
+            config = config.copy(neteaseCookie = "", neteaseNickname = "", neteaseAvatar = "")
+            scrub = true
+        }
+        if (savedQqCookie.isBlank() &&
+            (config.qqCookie.isNotBlank() || config.qqNickname.isNotBlank() || config.qqAvatar.isNotBlank() || config.qqRenewal.isNotBlank())
+        ) {
+            config = config.copy(qqCookie = "", qqNickname = "", qqAvatar = "", qqRenewal = "")
+            scrub = true
+        }
         netease.setCookie(savedNeteaseCookie)
         qq.setCookie(savedQqCookie)
         qq.setRenewal(config.qqRenewal)
         neteaseLoggedIn = netease.loggedIn
         qqLoggedIn = qq.loggedIn
+        if (scrub) saveConfigNow()
         Log.i("init appDir=${storage.appDir()} cookieLen=${savedNeteaseCookie.length} loggedIn=${netease.loggedIn} nickname=${config.nickname}")
 
         login = NeteaseQrLogin(netease, qrRenderer, scope) { cookie, name ->
+            resetNeteaseSession()
+            player.forgetResolvedUrls(MusicSource.NETEASE)
             runCatching { storage.writeText("netease_cookie.txt", cookie) }
                 .onFailure { Log.e("netease_cookie.txt 写入失败", it) }
             Log.i("netease login success name=$name cookieLen=${cookie.length}")
@@ -167,6 +190,8 @@ class AppState(
             loginOpen = false
         }
         qqLogin = QqQrLogin(qq, http, images, qrRenderer, scope) { cookie, name ->
+            resetQqProfileSync()
+            player.forgetResolvedUrls(MusicSource.QQ)
             Log.i("QQ login success name=$name cookieLen=${cookie.length}")
             runCatching { storage.writeText("qq_cookie.txt", cookie) }
                 .onFailure { Log.e("qq_cookie.txt 写入失败", it) }
@@ -615,20 +640,50 @@ class AppState(
     }
 
     fun refreshUserPlaylists() {
+        playlistJob?.cancel()
+        val session = neteaseSession
         if (!netease.loggedIn) {
             userPlaylists = emptyList()
+            userPlaylistsLoading = false
             return
         }
-        if (userPlaylistsLoading) return
         userPlaylistsLoading = true
-        scope.launch {
-            val result = runCatching { netease.userPlaylists() }
-            userPlaylists = result.getOrDefault(emptyList())
+        playlistJob = scope.launch {
+            val result = try {
+                netease.userPlaylists()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (!isActive || session != neteaseSession || !netease.loggedIn) return@launch
+            userPlaylists = result
             userPlaylistsLoading = false
         }
     }
 
     // ---------------------------------------------------------------- 账号
+
+    /**
+     * 网易云登录态已经切换（扫码登录 / 导入 / 退出）。在路上的资料和歌单请求必须作废，
+     * 否则旧请求晚到会把上一个账号的昵称、头像、歌单写回“未登录”的界面。
+     */
+    private fun resetNeteaseSession() {
+        neteaseSession++
+        neteaseProfileJob?.cancel()
+        neteaseProfileJob = null
+        playlistJob?.cancel()
+        playlistJob = null
+        userPlaylists = emptyList()
+        userPlaylistsLoading = false
+    }
+
+    /** QQ 没有账号歌单；切换账号时只需要丢弃还在路上的资料刷新。 */
+    private fun resetQqProfileSync() {
+        qqProfileVersion++
+        qqProfileJob?.cancel()
+        qqProfileJob = null
+    }
 
     /** QQ 扫码登录的 musickey 约三天到期；启动后按留存凭证在后台续期。 */
     private fun startQqRenewal() {
@@ -666,28 +721,33 @@ class AppState(
     }
 
     private fun syncQqProfile() {
-        scope.launch {
-            if (qq.refreshProfile()) {
-                config = config.copy(
-                    qqNickname = qq.nickname.ifBlank { config.qqNickname },
-                    qqAvatar = qq.avatarUrl.ifBlank { config.qqAvatar },
-                )
-                saveConfigNow()
-            }
+        if (!qq.loggedIn) return
+        qqProfileJob?.cancel()
+        val version = ++qqProfileVersion
+        qqProfileJob = scope.launch {
+            val ok = qq.refreshProfile()
+            if (!ok || !isActive || version != qqProfileVersion || !qq.loggedIn) return@launch
+            config = config.copy(
+                qqNickname = qq.nickname.ifBlank { config.qqNickname },
+                qqAvatar = qq.avatarUrl.ifBlank { config.qqAvatar },
+            )
+            saveConfigNow()
         }
     }
 
     private fun syncNeteaseAccount() {
-        scope.launch {
+        if (!netease.loggedIn) return
+        neteaseProfileJob?.cancel()
+        val session = neteaseSession
+        neteaseProfileJob = scope.launch {
             val ok = netease.refreshAccount()
-            if (ok) {
-                config = config.copy(
-                    neteaseNickname = netease.nickname,
-                    neteaseAvatar = netease.avatarUrl,
-                )
-                saveConfigNow()
-                refreshUserPlaylists()
-            }
+            if (!ok || !isActive || session != neteaseSession || !netease.loggedIn) return@launch
+            config = config.copy(
+                neteaseNickname = netease.nickname,
+                neteaseAvatar = netease.avatarUrl,
+            )
+            saveConfigNow()
+            refreshUserPlaylists()
         }
     }
 
@@ -723,24 +783,32 @@ class AppState(
     }
 
     fun logoutNetease() {
+        login.cancel()
+        resetNeteaseSession()
         netease.setCookie("")
+        player.forgetResolvedUrls(MusicSource.NETEASE)
         runCatching { storage.writeText("netease_cookie.txt", "") }
+            .onFailure { Log.e("netease_cookie.txt 清空失败", it) }
         config = config.copy(neteaseCookie = "", neteaseNickname = "", neteaseAvatar = "")
         neteaseLoggedIn = false
         saveConfigNow()
-        userPlaylists = emptyList()
+        Log.i("logout netease")
         toast("已退出网易云音乐", ToastKind.INFO)
     }
 
     fun logoutQq() {
         qqLogin.cancel()
+        resetQqProfileSync()
         qqRenewJob?.cancel()
         qqRenewJob = null
         qq.setCookie("")
+        player.forgetResolvedUrls(MusicSource.QQ)
         runCatching { storage.writeText("qq_cookie.txt", "") }
+            .onFailure { Log.e("qq_cookie.txt 清空失败", it) }
         config = config.copy(qqCookie = "", qqNickname = "", qqAvatar = "", qqRenewal = "")
         qqLoggedIn = false
         saveConfigNow()
+        Log.i("logout qq")
         toast("已清除 QQ 音乐登录", ToastKind.INFO)
     }
 
@@ -772,28 +840,49 @@ class AppState(
         }
         val imported = mutableListOf<String>()
         if (bundle.neteaseCookie.isNotBlank()) {
+            resetNeteaseSession()
+            player.forgetResolvedUrls(MusicSource.NETEASE)
             netease.setCookie(bundle.neteaseCookie)
             neteaseLoggedIn = netease.loggedIn
-            if (neteaseLoggedIn) imported += "网易云音乐"
-            config = config.copy(
-                neteaseCookie = bundle.neteaseCookie,
-                neteaseNickname = bundle.neteaseNickname,
-                neteaseAvatar = bundle.neteaseAvatar,
-            )
+            if (neteaseLoggedIn) {
+                imported += "网易云音乐"
+                runCatching { storage.writeText("netease_cookie.txt", bundle.neteaseCookie) }
+                    .onFailure { Log.e("netease_cookie.txt 写入失败", it) }
+                config = config.copy(
+                    neteaseCookie = bundle.neteaseCookie,
+                    neteaseNickname = bundle.neteaseNickname,
+                    neteaseAvatar = bundle.neteaseAvatar,
+                )
+            } else {
+                // 缺少 MUSIC_U 不算登录成功：Cookie 和旧账号资料一起丢掉，别留下“未登录但还显示头像”。
+                netease.setCookie("")
+                runCatching { storage.writeText("netease_cookie.txt", "") }
+                config = config.copy(neteaseCookie = "", neteaseNickname = "", neteaseAvatar = "")
+            }
         }
         if (bundle.qqCookie.isNotBlank()) {
+            resetQqProfileSync()
+            player.forgetResolvedUrls(MusicSource.QQ)
             qq.setCookie(bundle.qqCookie)
             qq.setRenewal(bundle.qqRenewal)
             qqLoggedIn = qq.loggedIn
-            if (qqLoggedIn) imported += "QQ 音乐"
-            config = config.copy(
-                qqCookie = bundle.qqCookie,
-                qqNickname = bundle.qqNickname.ifBlank { "QQ 用户" },
-                qqAvatar = bundle.qqAvatar,
-                qqRenewal = bundle.qqRenewal,
-            )
-            startQqRenewal()
-            if (bundle.qqNickname.isBlank() || bundle.qqAvatar.isBlank()) syncQqProfile()
+            if (qqLoggedIn) {
+                imported += "QQ 音乐"
+                runCatching { storage.writeText("qq_cookie.txt", bundle.qqCookie) }
+                    .onFailure { Log.e("qq_cookie.txt 写入失败", it) }
+                config = config.copy(
+                    qqCookie = bundle.qqCookie,
+                    qqNickname = bundle.qqNickname.ifBlank { "QQ 用户" },
+                    qqAvatar = bundle.qqAvatar,
+                    qqRenewal = bundle.qqRenewal,
+                )
+                startQqRenewal()
+                if (bundle.qqNickname.isBlank() || bundle.qqAvatar.isBlank()) syncQqProfile()
+            } else {
+                qq.setCookie("")
+                runCatching { storage.writeText("qq_cookie.txt", "") }
+                config = config.copy(qqCookie = "", qqNickname = "", qqAvatar = "", qqRenewal = "")
+            }
         }
         saveConfigNow()
         refreshUserPlaylists()

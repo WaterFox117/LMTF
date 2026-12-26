@@ -533,9 +533,12 @@ class NeteaseApi(private val http: Http) {
 
     suspend fun refreshAccount(): Boolean {
         if (!loggedIn) return false
+        val cookieAtStart = cookieExport()
         val text = runCatching { http.getText("https://music.163.com/api/nuser/account/get", headers()) }
             .getOrElse { return false }
         val root = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return false
+        // 请求期间退出或换了账号：返回的是旧账号资料，不能再写进当前会话。
+        if (!loggedIn || cookieExport() != cookieAtStart) return false
         val profile = root.obj("profile") ?: return false
         userId = profile.long("userId")
         nickname = profile.str("nickname")

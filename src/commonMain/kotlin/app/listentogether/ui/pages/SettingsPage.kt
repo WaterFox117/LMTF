@@ -846,7 +846,7 @@ private fun AccountRow(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.035f)).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (avatar.isNotBlank()) {
+        if (loggedIn && avatar.isNotBlank()) {
             CoverArt(avatar, Modifier.size(42.dp), corner = 21.dp, showIcon = false, thumbnail = true)
         } else {
             Box(

@@ -207,6 +207,7 @@ class QqApi(private val http: Http) {
     /** 用当前 Cookie 拉一次昵称和头像；老版本配置缺资料时用。 */
     suspend fun refreshProfile(): Boolean {
         if (!loggedIn) return false
+        val cookieAtStart = cookieExport()
         val currentKey = key()
         val candidate = Candidate(
             userId = uin(),
@@ -218,6 +219,8 @@ class QqApi(private val http: Http) {
         val verified = verify(candidate)
         if (verified.first != 0L) return false
         val profile = verified.second ?: return false
+        // 请求期间退出或换了账号：这次拿到的资料不能写回当前会话。
+        if (!loggedIn || cookieExport() != cookieAtStart) return false
         val name = nickname(profile)
         val image = avatar(profile)
         if (name.isNotBlank()) nickname = name

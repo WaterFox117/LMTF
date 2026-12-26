@@ -92,7 +92,7 @@ fun Sidebar(modifier: Modifier = Modifier) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        if (!app.netease.loggedIn) {
+        if (!app.neteaseLoggedIn) {
             Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                 Text("登录网易云后显示", color = AppColors.textFaint, fontSize = 12.sp)
                 Spacer(Modifier.height(6.dp))
@@ -203,7 +203,7 @@ private fun PlaylistMini(name: String, coverUrl: String, count: Int, onClick: ()
 @Composable
 private fun AccountCard() {
     val app = LocalApp.current
-    val loggedIn = app.netease.loggedIn
+    val loggedIn = app.neteaseLoggedIn
     Row(
         Modifier
             .fillMaxWidth()
@@ -212,7 +212,7 @@ private fun AccountCard() {
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (app.config.neteaseAvatar.isNotBlank()) {
+        if (loggedIn && app.config.neteaseAvatar.isNotBlank()) {
             CoverArt(app.config.neteaseAvatar, Modifier.size(36.dp), corner = 18.dp, showIcon = false, thumbnail = true)
         } else {
             Box(

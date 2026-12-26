@@ -129,7 +129,7 @@ fun LoginOverlay() {
             Spacer(Modifier.height(20.dp))
 
             if (tab == 0) {
-                if (app.netease.loggedIn) {
+                if (app.neteaseLoggedIn) {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             "已登录：${app.config.neteaseNickname.ifBlank { "网易云用户" }}",

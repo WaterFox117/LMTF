@@ -262,6 +262,11 @@ class PlaybackController(
         publish()
     }
 
+    /** 登录态切换后丢掉该平台已解析的播放地址，避免退出后或换号后还拿旧账号的地址播放。 */
+    fun forgetResolvedUrls(source: MusicSource) {
+        urlCache.keys.removeAll { it.startsWith("${source.name}:") }
+    }
+
     // ------------------------------------------------------------ 内部播放
 
     private fun playInternal(
