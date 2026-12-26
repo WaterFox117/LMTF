@@ -599,7 +599,7 @@ private fun IslandSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
             .clip(RoundedCornerShape(50))
             .background(
                 when {
-                    checked -> AppColors.switchTrack
+                    checked -> AppColors.accent
                     hovered -> AppColors.selected
                     else -> AppColors.hover
                 },
@@ -618,8 +618,8 @@ private fun IslandSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
                 .offset(x = knob)
                 .size(18.dp)
                 .clip(CircleShape)
-                // 开启时圆钮用深色：和主胶囊按钮里「深色文字压在粉色上」是同一套对比关系
-                .background(if (checked) Color(0xFF1A0710) else AppColors.textFaint),
+                // 开启时圆钮用白色，压在主题粉色轨道上。
+                .background(if (checked) Color.White else AppColors.textFaint),
         )
     }
 }

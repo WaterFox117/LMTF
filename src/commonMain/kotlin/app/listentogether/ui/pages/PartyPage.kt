@@ -722,8 +722,8 @@ private fun PermissionSwitch(label: String, checked: Boolean, onChange: (Boolean
             checked = checked,
             onCheckedChange = onChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color(0xFF1A0710),
-                checkedTrackColor = AppColors.switchTrack,
+                checkedThumbColor = Color.White,
+                checkedTrackColor = AppColors.accent,
                 uncheckedThumbColor = AppColors.textDim,
                 uncheckedTrackColor = Color.White.copy(alpha = 0.12f),
             ),
