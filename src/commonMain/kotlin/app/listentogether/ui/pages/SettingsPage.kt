@@ -483,7 +483,7 @@ fun SettingsPage() {
             val pluginList = app.plugins.plugins
             if (pluginList.isEmpty()) {
                 Text(
-                    "还没有安装插件。把插件 jar 放进 plugins 文件夹，重启后这里会出现。",
+                    "还没有安装插件。把插件 jar 放进程序根目录的 plugins 文件夹，重启后这里会出现。",
                     color = AppColors.textDim,
                     fontSize = 12.sp,
                     lineHeight = 19.sp,
@@ -502,12 +502,36 @@ fun SettingsPage() {
                     }
                 }
             }
+            val failures = app.plugins.failures
+            if (failures.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "有 ${failures.size} 个插件加载失败（完整堆栈见 app.log）：",
+                    color = AppColors.warning,
+                    fontSize = 11.sp,
+                )
+                failures.take(4).forEach { failure ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "${failure.source}：${failure.message}",
+                        color = AppColors.warning,
+                        fontSize = 10.sp,
+                        lineHeight = 15.sp,
+                    )
+                }
+            }
             Spacer(Modifier.height(12.dp))
-            val pluginsDir = app.storage.appDir() + "/plugins"
-            Text("插件目录：$pluginsDir", color = AppColors.textFaint, fontSize = 11.sp)
+            val pluginsDir = app.plugins.pluginsDir
+            Text(
+                "插件目录（程序根目录）：${pluginsDir.ifBlank { "正在扫描…" }}",
+                color = AppColors.textFaint,
+                fontSize = 11.sp,
+            )
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GhostPill("打开插件目录", { app.openUrl("file:///" + pluginsDir.replace('\\', '/')) })
+                GhostPill("打开插件目录", {
+                    if (pluginsDir.isNotBlank()) app.openUrl("file:///" + pluginsDir.replace('\\', '/'))
+                })
             }
             Spacer(Modifier.height(8.dp))
             Text(

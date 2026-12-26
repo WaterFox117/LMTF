@@ -74,7 +74,7 @@ fun main() {
     val plugins = app.listentogether.core.plugin.PluginManager()
     Thread({
         runCatching {
-            val dir = DesktopPluginLoader.pluginsDir(storage.appDir())
+            val dir = DesktopPluginLoader.pluginsDir()
             val count = DesktopPluginLoader.load(plugins, dir, app.listentogether.core.BuildInfo.VERSION)
             audio.setAudioProcessors(plugins.audioProcessors())
             Log.i("plugin 目录=${dir.absolutePath} 已加载=$count")

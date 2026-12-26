@@ -28,7 +28,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "jar 失败" }
 
     Write-Host "已生成 $pluginJar"
-    Write-Host "把它复制到 <数据目录>/plugins/ 后重启程序即可（设置 → 关于 → 插件 里能看到）。"
+    Write-Host "把它复制到 <程序根目录>/plugins/（与 ListenTogether.exe 同级）后重启程序即可（设置 → 关于 → 插件 里能看到）。"
 } finally {
     Pop-Location
 }

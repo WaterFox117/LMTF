@@ -43,6 +43,9 @@ data class PartyCommand(
 /** 一起听大厅的两类房间：服务端启动时自带的公共房间，以及需要口令的私人房间。 */
 enum class PartyTab { PUBLIC, PRIVATE }
 
+/** 房间左侧主内容卡：待播放队列 / 聊天（聊天需要客户端安装聊天插件）。 */
+enum class RoomCard { QUEUE, CHAT }
+
 /** 服务端下发的公告图片。hash 是图片内容的 SHA-256，path 是本地缓存路径（空 = 还没下载）。 */
 data class PartyNoticeImage(
     val hash: String,

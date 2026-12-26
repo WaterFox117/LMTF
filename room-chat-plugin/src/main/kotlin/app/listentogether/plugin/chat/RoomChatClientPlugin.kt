@@ -8,7 +8,7 @@ import app.listentogether.core.plugin.RoomChatPlugin
 /**
  * 房间聊天插件的客户端一半。
  *
- * 宿主只在注册了 [RoomChatPlugin] 时才在房间页显示聊天入口；这里负责面板文案和快捷短语，
+ * 宿主只在注册了 [RoomChatPlugin] 时才在房间卡片区增加「聊天」卡；这里负责卡片文案和快捷短语，
  * 服务端那一半（同一个 jar 里的 [RoomChatServerPlugin]）负责历史记录、进房提示和命令。
  */
 class RoomChatClientPlugin : LmtfPlugin {

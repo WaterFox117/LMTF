@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import app.listentogether.core.net.Http
 import app.listentogether.core.party.PartyService
 import app.listentogether.core.party.PartyTab
+import app.listentogether.core.party.RoomCard
 import app.listentogether.core.party.PartyTrackResolver
 import app.listentogether.core.party.TrackRef
 import app.listentogether.core.platform.ImageLoader
@@ -111,8 +112,10 @@ class AppState(
 
     var queueOpen by mutableStateOf(false)
     var nowPlayingOpen by mutableStateOf(false)
-    /** 房间聊天抽屉是否打开；只有装了房间聊天插件才有入口。 */
-    var chatOpen by mutableStateOf(false)
+    /** 房间左侧当前显示的内容卡；装了客户端聊天插件时可以在队列 / 聊天之间切换。 */
+    var roomCard by mutableStateOf(RoomCard.QUEUE)
+    /** 聊天输入框草稿：切到队列卡再切回来不会丢。 */
+    var roomChatDraft by mutableStateOf("")
     var loginOpen by mutableStateOf(false)
     var loginTab by mutableStateOf(0) // 0 = 网易云扫码，1 = QQ 扫码
     /** 主题 key：GLASS / DARK / LIGHT */
@@ -902,7 +905,8 @@ class AppState(
     fun generateRoomCode(): String = (100000..999999).random().toString()
 
     fun hostRoom(port: Int, nickname: String, code: String) {
-        chatOpen = false
+        roomCard = RoomCard.QUEUE
+        roomChatDraft = ""
         scope.launch {
             val result = party.host(port, nickname.ifBlank { config.nickname }, code)
             result.onSuccess { address ->
@@ -923,7 +927,8 @@ class AppState(
             toast("请输入 6 位房主验证码，或留空以普通成员加入", ToastKind.INFO)
             return
         }
-        chatOpen = false
+        roomCard = RoomCard.QUEUE
+        roomChatDraft = ""
         scope.launch {
             val result = party.join(address, nickname.ifBlank { config.nickname }, code, cleanTotp)
             result.onSuccess {
@@ -936,7 +941,8 @@ class AppState(
 
     /** 进入公共房间：只需要昵称。 */
     fun joinPublicRoom(nickname: String) {
-        chatOpen = false
+        roomCard = RoomCard.QUEUE
+        roomChatDraft = ""
         scope.launch {
             val result = party.joinPublic(nickname.ifBlank { config.nickname })
             result.onSuccess {
@@ -948,7 +954,8 @@ class AppState(
     }
 
     fun leaveRoom() {
-        chatOpen = false
+        roomCard = RoomCard.QUEUE
+        roomChatDraft = ""
         party.leave()
         toast("已离开房间", ToastKind.INFO)
     }

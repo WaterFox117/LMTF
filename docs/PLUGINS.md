@@ -17,7 +17,7 @@
 
 1. 实现 `app.listentogether.core.plugin.LmtfPlugin`；
 2. 在 `META-INF/services/app.listentogether.core.plugin.LmtfPlugin` 里写上实现类的全名；
-3. 放进程序数据目录的 `plugins/` 文件夹（设置 → 关于 → 插件 里能看到路径），重启程序。
+3. 放进**程序根目录**的 `plugins/` 文件夹（和 `ListenTogether.exe` 同级；便携版就是解压目录下的 `plugins/`，首次启动会自动创建，设置 → 关于 → 插件 里能看到实际路径），重启程序。
 
 ```java
 // 纯 Java 也能写，不强制 Kotlin
@@ -57,7 +57,7 @@ DemoPlugin
 | `PluginContext` | `appVersion`、`dataDir`（插件自己的目录，已创建）、`log(message)`、`registerAudioProcessor`、`registerLyricsProvider`、`registerRoomChat` |
 | `AudioProcessor` | `open(sampleRate, channels, bits)` 返回 false 表示不参与当前流；`process(ShortArray, frames)` 就地改 16bit 交错 PCM；`close()` |
 | `LyricsProvider` | `fetch(trackId, title, artist)` 返回 LRC 文本；内置歌词为空时按注册顺序询问，在后台线程调用 |
-| `RoomChatPlugin` | 房间聊天面板：文案、快捷短语、发送前 / 显示前处理；消息收发仍由宿主负责 |
+| `RoomChatPlugin` | 房间聊天卡片：文案、快捷短语、发送前 / 显示前处理；消息收发和卡片切换仍由宿主负责 |
 | `RoomChatAdapter` | 只关心其中一两个回调时的空实现，可以直接继承 |
 
 约束：
@@ -88,7 +88,10 @@ class MyChatPlugin : LmtfPlugin {
 }
 ```
 
-- 宿主**只在有插件注册时**才在房间页显示「聊天」入口和抽屉；没有注册就没有聊天按钮。
+- 宿主**只在有插件注册时**才在房间左侧的主卡片区增加「聊天」卡，和「待播放队列」共用同一个位置；
+  没有注册就只有待播放队列，卡片右上角也不会出现切换按钮。
+- 卡片右上角有一个右下角带小三角的切换按钮：左键切到下一张可用卡，右键展开 Photoshop 工具组式的
+  二级菜单直接选择卡片；只有一张可用卡片时这个按钮不显示。
 - 面板布局、配色、输入框、消息列表由宿主统一实现，插件只改文案 / 快捷短语和消息处理。
 - `beforeSend` 返回 null 或空白表示丢弃；`onMessage` 返回 null 表示不显示这条消息。
 - 消息收发仍走宿主 `PartyService`，插件不直接碰 WebSocket；服务端用同一个 `id` 注册另一半。
@@ -96,8 +99,8 @@ class MyChatPlugin : LmtfPlugin {
 ### 服务端一半
 
 服务端插件 jar 放到**服务端启动目录**的 `plugins/` 下（也可以用环境变量 `LMTF_PLUGINS`
-或 `-Dlmtf.plugins=<目录>` 指定），启动时扫描并加载，日志里会打印每个插件的加载结果。
-单个 jar 失败只记日志，不影响服务和其它插件。
+或 `-Dlmtf.plugins=<目录>` 指定）；目录不存在时服务端第一次启动会自动创建，日志里会打印
+每个插件的加载结果。单个 jar 失败只记日志，不影响服务和其它插件。
 
 ```kotlin
 class MyChatServerPlugin : ServerPlugin {
@@ -149,7 +152,7 @@ class MyChatServerPlugin : ServerPlugin {
 
 ## 四、仓库自带的第一方聊天插件（双端同一份 jar）
 
-`room-chat-plugin` 模块就是同时包含两半的参考实现：客户端 `RoomChatClientPlugin` 启用聊天面板，
+`room-chat-plugin` 模块就是同时包含两半的参考实现：客户端 `RoomChatClientPlugin` 启用聊天卡片，
 服务端 `RoomChatServerPlugin` 提供历史、进离房提示和命令。
 
 ```powershell
@@ -160,10 +163,10 @@ class MyChatServerPlugin : ServerPlugin {
 
 安装：
 
-1. 把同一个 `room-chat-plugin.jar` 复制到**客户端数据目录**的 `plugins/`；
+1. 把同一个 `room-chat-plugin.jar` 复制到**客户端程序根目录**的 `plugins/`（与 `ListenTogether.exe` 同级）；
 2. 再复制到**服务端启动目录**的 `plugins/`；
 3. 重启客户端和服务端。客户端日志出现 `plugin [lmtf.room-chat] 注册房间聊天 房间聊天`，
-   服务端日志出现 `server plugin [lmtf.room-chat] 注册房间聊天`，房间页右上角就有「聊天」。
+   服务端日志出现 `server plugin [lmtf.room-chat] 注册房间聊天`，房间左侧卡片右上角就有切换按钮。
 
 功能：
 
@@ -173,8 +176,8 @@ class MyChatServerPlugin : ServerPlugin {
 - 同一成员在同一房间 300ms 内连发会被丢弃（防止刷屏）；
 - 客户端提供「好听」「求歌单」「/roll」快捷短语。
 
-说明：服务端那一半负责历史 / 命令 / 限速，客户端那一半负责显示聊天入口和面板。只装一侧时，
-没有客户端插件就没有聊天 UI；只装客户端而服务端没装时，消息仍按宿主内置的聊天转发收发，
+说明：服务端那一半负责历史 / 命令 / 限速，客户端那一半负责启用聊天卡片。只装一侧时，
+没有客户端插件就没有聊天卡片；只装客户端而服务端没装时，消息仍按宿主内置的聊天转发收发，
 只是没有历史、进离房提示和命令。
 
 ## 五、编译
@@ -187,7 +190,7 @@ javac -cp ListenTogether-windows-x64-1.5.2.jar -d out DemoPlugin.java
 jar --create --file demo-plugin.jar -C out . -C resources META-INF
 ```
 
-把 `demo-plugin.jar` 放进 `<数据目录>/plugins/`，重启后 `app.log` 里会出现：
+把 `demo-plugin.jar` 放进 `<程序根目录>/plugins/`，重启后 `app.log` 里会出现：
 
 ```
 plugin 已加载 id=demo.volume name=演示插件 v=1.0.0
@@ -204,7 +207,8 @@ audio.processors=[half-volume]
 - 客户端插件日志带 `[插件 id]` 前缀，服务端插件日志由 `ServerPluginContext.log` 输出；
   直接在 `app.log` / 服务端控制台里搜；
 - 加载失败（类找不到、依赖缺失、`onLoad` 抛异常）只影响这一个 jar，其它插件照常加载；
-- 客户端插件数据目录：`<数据目录>/plugins/data/<插件 id>/`；
+  设置 → 关于 → 插件 会显示失败插件和简短原因，完整堆栈在 `app.log`；
+- 客户端插件数据目录：`<程序根目录>/plugins/data/<插件 id>/`；
 - 服务端插件数据目录：`<启动目录>/plugins/data/<插件 id>/`；
 - 房间聊天服务端插件需要和客户端插件使用**同一个插件 id** 才能配合，例如 `lmtf.room-chat`。
 

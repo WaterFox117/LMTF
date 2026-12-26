@@ -52,7 +52,6 @@ import app.listentogether.ui.LocalApp
 import app.listentogether.ui.LocalImageLoader
 import app.listentogether.ui.LocalIsCompact
 import app.listentogether.ui.components.Backdrop
-import app.listentogether.ui.components.ChatDrawer
 import app.listentogether.ui.components.CoverArt
 import app.listentogether.ui.components.LoginOverlay
 import app.listentogether.ui.components.QueueDrawer
@@ -115,7 +114,6 @@ fun MobileApp(app: AppState) {
                 }
 
                 QueueDrawer(width = 330.dp)
-                ChatDrawer()
                 if (app.loginOpen) LoginOverlay()
                 ToastHost(
                     Modifier

@@ -70,7 +70,6 @@ import app.listentogether.platform.WindowsGlass
 import app.listentogether.ui.LocalApp
 import app.listentogether.ui.LocalImageLoader
 import app.listentogether.ui.components.Backdrop
-import app.listentogether.ui.components.ChatDrawer
 import app.listentogether.ui.components.LoginOverlay
 import app.listentogether.ui.components.NowPlayingOverlay
 import app.listentogether.ui.components.PlayerBar
@@ -305,7 +304,6 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, uiScale:
 
                     // 队列面板自己处理遮罩淡入淡出和面板左右滑动，这里保持常驻（关闭时无内容、不拦点击）。
                     QueueDrawer()
-                    ChatDrawer()
                     if (app.loginOpen) {
                         LoginOverlay()
                     }

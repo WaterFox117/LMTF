@@ -415,3 +415,17 @@ adb install -r build/outputs/apk/debug/listentogether-debug.apk
   `plugins/`（详见 docs/PLUGINS.md）。
 - 文档：PLUGINS.md 增加双端聊天插件接口、参考实现与安装说明；SERVER.md 增加服务端插件加载、
   `chat` 的 `fromId` / `system` 字段和插件历史说明。
+
+## 二十、2026-12-27 房间聊天改为可切换卡片 / 插件目录调整
+
+- **聊天卡片**：去掉右侧 L4 聊天抽屉和房间头部「聊天」按钮。待播放队列和房间聊天共用左侧同一个
+  主卡片位置，由 `RoomCard` 状态切换；聊天输入草稿存在 `AppState.roomChatDraft`，切卡不丢。
+- **卡片切换按钮**：队列/聊天卡片右上角新增客户端本体按钮，右下角画小三角表示有二级菜单；
+  左键切到下一张卡，右键弹出 Photoshop 工具组式菜单直接选择；只有一张可用卡片（没装聊天插件）时
+  不显示该按钮；当前「清空」按钮仍保留在队列卡头部。
+- **插件目录**：客户端改为扫描**程序根目录的 `plugins/`**（与 ListenTogether.exe 同级，便携版是解压目录），
+  不再使用 `userdata/plugins`；首次启动自动创建并把实际路径显示在 设置 → 关于 → 插件。服务端首次启动
+  也自动创建启动目录的 `plugins/` 并写日志，方便直接放 jar。
+- 旧客户端日志 `NoClassDefFoundError: app/listentogether/core/plugin/RoomChatPlugin` 的原因是客户端
+  jar 还没重新构建、没有新插件接口；新客户端需要重新构建，已放在旧 `userdata/plugins` 的 jar 也要
+  移到程序根目录的 `plugins/`。

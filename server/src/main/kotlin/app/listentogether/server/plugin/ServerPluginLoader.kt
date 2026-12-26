@@ -24,8 +24,9 @@ object ServerPluginLoader {
 
     fun load(manager: ServerPluginManager, pluginsDir: File, serverVersion: String): Int {
         if (!pluginsDir.exists()) {
-            runCatching { pluginsDir.mkdirs() }
-            return 0
+            val created = runCatching { pluginsDir.mkdirs() }.getOrDefault(false)
+            log.info("server plugin 目录{}：{}（把插件 jar 放到这里）", if (created) "已创建" else "创建失败", pluginsDir.absolutePath)
+            if (!created) return 0
         }
         val jars = pluginsDir.listFiles { file -> file.isFile && file.extension.equals("jar", ignoreCase = true) }
             ?: return 0

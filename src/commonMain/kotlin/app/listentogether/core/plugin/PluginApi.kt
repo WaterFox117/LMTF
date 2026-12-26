@@ -7,7 +7,7 @@ import app.listentogether.core.party.PartyChatMessage
  *
  * 插件是一个普通 jar：里面实现 [LmtfPlugin]，并在
  * `META-INF/services/app.listentogether.core.plugin.LmtfPlugin` 里写上实现类全名。
- * 放进程序目录的 `plugins/` 文件夹，启动时由宿主加载（`ServiceLoader`）。
+ * 放进程序根目录的 `plugins/` 文件夹（与 ListenTogether.exe 同级），启动时由宿主加载（`ServiceLoader`）。
  *
  * 目前开放的扩展点：
  * - [PluginContext.registerAudioProcessor]：拿到解码后的 PCM，做均衡器 / 增益 / 音量归一化；
@@ -42,16 +42,16 @@ interface PluginContext {
 
     fun registerLyricsProvider(provider: LyricsProvider)
 
-    /** 注册房间聊天扩展；重复注册时只保留第一个。 */
+    /** 注册房间聊天扩展；重复注册时只保留第一个。宿主会据此在房间卡片区加入「聊天」卡。 */
     fun registerRoomChat(plugin: RoomChatPlugin)
 }
 
 /**
  * 房间聊天扩展点（客户端）。
  *
- * 宿主只在有插件注册时才显示房间页的「聊天」入口；没有插件时房间没有聊天按钮。
- * WebSocket 收发、成员权限、消息上限仍由宿主负责，插件只决定面板文案、快捷短语，
- * 以及发送 / 显示前怎么处理一条 [PartyChatMessage]。服务端的另一半用
+ * 宿主只在有插件注册时才在房间左侧主卡片区增加「聊天」卡；没有插件时那里只有待播放队列，
+ * 也不会有卡片切换按钮。WebSocket 收发、成员权限、消息上限仍由宿主负责，插件只决定卡片文案、
+ * 快捷短语，以及发送 / 显示前怎么处理一条 [PartyChatMessage]。服务端的另一半用
  * `ServerPluginContext.registerRoomChat` 注册（见 docs/PLUGINS.md）。
  */
 interface RoomChatPlugin {

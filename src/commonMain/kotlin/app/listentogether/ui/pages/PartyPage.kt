@@ -31,7 +31,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Logout
@@ -70,12 +69,16 @@ import app.listentogether.core.ToastKind
 import app.listentogether.core.party.PartyNoticeMode
 import app.listentogether.core.party.PartyTab
 import app.listentogether.core.party.PartyUiState
+import app.listentogether.core.party.RoomCard
 import app.listentogether.ui.LocalApp
 import app.listentogether.ui.components.CoverArt
 import app.listentogether.ui.LocalIsCompact
 import app.listentogether.ui.components.GhostPill
 import app.listentogether.ui.components.GlassSurface
 import app.listentogether.ui.components.PrimaryPill
+import app.listentogether.ui.components.RoomCardOption
+import app.listentogether.ui.components.RoomCardSwitcher
+import app.listentogether.ui.components.RoomChatContent
 import app.listentogether.ui.components.SyncImageCarousel
 import app.listentogether.ui.components.TagChip
 import app.listentogether.ui.theme.AppColors
@@ -458,7 +461,23 @@ private fun Room(app: AppState, party: PartyUiState) {
     val port = party.address.substringAfterLast(':', "25888")
     val isPublic = party.isPublic
     val compact = LocalIsCompact.current
+    val chatPlugin = app.plugins.roomChat
+    val chatTitle = remember(chatPlugin) {
+        chatPlugin?.let { runCatching { it.title }.getOrDefault("聊天") } ?: "聊天"
+    }
+    val cardOptions = if (chatPlugin != null) {
+        listOf(
+            RoomCardOption(RoomCard.QUEUE, "待播放队列"),
+            RoomCardOption(RoomCard.CHAT, chatTitle),
+        )
+    } else {
+        listOf(RoomCardOption(RoomCard.QUEUE, "待播放队列"))
+    }
+    val currentCard = if (cardOptions.any { it.card == app.roomCard }) app.roomCard else RoomCard.QUEUE
 
+    LaunchedEffect(chatPlugin == null) {
+        if (chatPlugin == null && app.roomCard == RoomCard.CHAT) app.roomCard = RoomCard.QUEUE
+    }
 
     Column(Modifier.fillMaxSize().padding(horizontal = if (compact) 20.dp else 30.dp, vertical = 20.dp)) {
         GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
@@ -489,28 +508,6 @@ private fun Room(app: AppState, party: PartyUiState) {
                                 modifier = Modifier.padding(bottom = 3.dp),
                             )
                         }
-                    }
-                    if (app.plugins.roomChat != null) {
-                        if (compact) {
-                            Box(
-                                Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .border(1.dp, AppColors.border, CircleShape)
-                                    .clickable { app.chatOpen = true },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    Icons.Rounded.ChatBubbleOutline,
-                                    "聊天",
-                                    tint = AppColors.textDim,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        } else {
-                            GhostPill("聊天", { app.chatOpen = true }, icon = Icons.Rounded.ChatBubbleOutline)
-                        }
-                        Spacer(Modifier.width(8.dp))
                     }
                     GhostPill("复制邀请", {
                         clipboard.setText(
@@ -645,54 +642,72 @@ private fun Room(app: AppState, party: PartyUiState) {
         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 GlassSurface(Modifier.fillMaxWidth().weight(1f), shape = RoundedCornerShape(20.dp)) {
-                    Column(Modifier.fillMaxSize().padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("待播放队列", color = AppColors.textDim, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                            Spacer(Modifier.width(8.dp))
-                            Text("${upcoming.size} 首", color = AppColors.textFaint, fontSize = 10.sp)
-                            Spacer(Modifier.weight(1f))
-                            if (party.isHost && upcoming.isNotEmpty()) {
-                                GhostPill("清空", { app.player.clearQueue() })
-                            }
+                    if (currentCard == RoomCard.CHAT && chatPlugin != null) {
+                        Column(Modifier.fillMaxSize().padding(16.dp)) {
+                            RoomCardHeader(
+                                title = chatTitle,
+                                options = cardOptions,
+                                current = currentCard,
+                                onSelect = { app.roomCard = it },
+                                compact = compact,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            RoomChatContent(Modifier.weight(1f).fillMaxWidth())
                         }
-                        Spacer(Modifier.height(10.dp))
-                        when {
-                            upcoming.isEmpty() -> Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                                Text(
-                                    if (party.isHost) "接下来还没排歌" else "房主还没排下一首",
-                                    color = AppColors.textDim,
-                                    fontSize = 12.sp,
-                                )
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    if (party.isHost) "在歌单或搜索结果里点歌曲右边的「加入队列」，歌就会排到这里，一首接一首放完。"
-                                    else "房主排好歌会自动同步过来；想听什么可以点歌，房主点了就能放。",
-                                    color = AppColors.textFaint,
-                                    fontSize = 11.sp,
-                                    lineHeight = 17.sp,
-                                )
-                            }
-                            else -> LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                itemsIndexed(upcoming, key = { _, track -> track.key }) { index, track ->
-                                    Row(
-                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).padding(vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            (index + 1).toString().padStart(2, '0'),
-                                            color = AppColors.textFaint,
-                                            fontSize = 11.sp,
-                                            modifier = Modifier.width(26.dp),
-                                        )
-                                        CoverArt(track.coverUrl, Modifier.size(34.dp), corner = 8.dp, thumbnail = true)
-                                        Spacer(Modifier.width(10.dp))
-                                        Column(Modifier.weight(1f)) {
-                                            Text(track.name, color = AppColors.text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(track.artists, color = AppColors.textDim, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                        Text(track.durationText, color = AppColors.textFaint, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 8.dp))
-                                        if (party.isHost) {
-                                            GhostPill("移除", { app.player.removeFromQueue(app.player.state.value.index + 1 + index) })
+                    } else {
+                        Column(Modifier.fillMaxSize().padding(16.dp)) {
+                            RoomCardHeader(
+                                title = "待播放队列",
+                                subtitle = "${upcoming.size} 首",
+                                options = cardOptions,
+                                current = currentCard,
+                                onSelect = { app.roomCard = it },
+                                compact = compact,
+                                trailing = if (party.isHost && upcoming.isNotEmpty()) {
+                                    { GhostPill("清空", { app.player.clearQueue() }) }
+                                } else {
+                                    null
+                                },
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            when {
+                                upcoming.isEmpty() -> Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                                    Text(
+                                        if (party.isHost) "接下来还没排歌" else "房主还没排下一首",
+                                        color = AppColors.textDim,
+                                        fontSize = 12.sp,
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        if (party.isHost) "在歌单或搜索结果里点歌曲右边的「加入队列」，歌就会排到这里，一首接一首放完。"
+                                        else "房主排好歌会自动同步过来；想听什么可以点歌，房主点了就能放。",
+                                        color = AppColors.textFaint,
+                                        fontSize = 11.sp,
+                                        lineHeight = 17.sp,
+                                    )
+                                }
+                                else -> LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    itemsIndexed(upcoming, key = { _, track -> track.key }) { index, track ->
+                                        Row(
+                                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).padding(vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                (index + 1).toString().padStart(2, '0'),
+                                                color = AppColors.textFaint,
+                                                fontSize = 11.sp,
+                                                modifier = Modifier.width(26.dp),
+                                            )
+                                            CoverArt(track.coverUrl, Modifier.size(34.dp), corner = 8.dp, thumbnail = true)
+                                            Spacer(Modifier.width(10.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text(track.name, color = AppColors.text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(track.artists, color = AppColors.textDim, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                            Text(track.durationText, color = AppColors.textFaint, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 8.dp))
+                                            if (party.isHost) {
+                                                GhostPill("移除", { app.player.removeFromQueue(app.player.state.value.index + 1 + index) })
+                                            }
                                         }
                                     }
                                 }
@@ -735,6 +750,38 @@ private fun Room(app: AppState, party: PartyUiState) {
 }
 
 
+
+@Composable
+private fun RoomCardHeader(
+    title: String,
+    options: List<RoomCardOption>,
+    current: RoomCard,
+    onSelect: (RoomCard) -> Unit,
+    compact: Boolean,
+    subtitle: String = "",
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(title, color = AppColors.textDim, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        if (subtitle.isNotBlank()) {
+            Spacer(Modifier.width(8.dp))
+            Text(subtitle, color = AppColors.textFaint, fontSize = 10.sp)
+        }
+        Spacer(Modifier.weight(1f))
+        if (trailing != null) {
+            trailing()
+            if (options.size > 1) Spacer(Modifier.width(8.dp))
+        }
+        if (options.size > 1) {
+            RoomCardSwitcher(
+                options = options,
+                current = current,
+                onSelect = onSelect,
+                compact = compact,
+            )
+        }
+    }
+}
 
 @Composable
 private fun PermissionSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {

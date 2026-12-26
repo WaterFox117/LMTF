@@ -2,6 +2,7 @@ package app.listentogether.platform
 
 import app.listentogether.core.Log
 import app.listentogether.core.Storage
+import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -18,7 +19,7 @@ import java.nio.file.StandardOpenOption
 class DesktopStorage : Storage {
 
     private val probeNotes = mutableListOf<String>()
-    private val exeDir: Path? = appBaseDir()
+    private val exeDir: Path? = desktopAppBaseDir()?.toPath()
     /** 便携版 zip 根目录放一个 portable.flag，数据固定写到同目录的 userdata。 */
     private val portableMode: Boolean = exeDir?.resolve("portable.flag")?.let { Files.isRegularFile(it) } ?: false
     private val dataDirPointer: Path? = exeDir?.resolve("data_dir.txt")
@@ -174,17 +175,12 @@ class DesktopStorage : Storage {
 
     /** 程序目录的上一级 + userdata：解压出来的版本文件夹被整个替换时，这里的登录态还在。 */
     private fun exeSideRoot(): Path? = runCatching {
-        appBaseDir()?.parent?.resolve("userdata")
+        desktopAppBaseDir()?.toPath()?.parent?.resolve("userdata")
     }.getOrNull()
 
     /** 程序目录本身的 userdata（最后兜底，兼容老版本）。 */
     private fun exeDirRoot(): Path? = runCatching {
-        appBaseDir()?.resolve("userdata")
-    }.getOrNull()
-
-    private fun appBaseDir(): Path? = runCatching {
-        val appPath = System.getProperty("jpackage.app-path")
-        if (!appPath.isNullOrBlank()) Path.of(appPath).parent else Path.of(System.getProperty("user.dir"))
+        desktopAppBaseDir()?.toPath()?.resolve("userdata")
     }.getOrNull()
 
     private fun fallbackRoots(): List<Path> = candidateRoots().filter { it != root }
@@ -217,3 +213,9 @@ class DesktopStorage : Storage {
         println(line)
     }
 }
+
+/** 程序根目录：jpackage 打包版是 exe 所在目录（便携版也就是解压目录），开发时退回当前工作目录。 */
+internal fun desktopAppBaseDir(): File? = runCatching {
+    val appPath = System.getProperty("jpackage.app-path")
+    if (!appPath.isNullOrBlank()) File(appPath).absoluteFile.parentFile else File(System.getProperty("user.dir"))
+}.getOrNull()

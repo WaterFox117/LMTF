@@ -43,10 +43,12 @@ Web 控制台与常驻房间
 
 房间聊天插件（可选）
 --------------------
-服务端启动时会扫描本目录的 plugins/*.jar（也可以设 LMTF_PLUGINS 或 -Dlmtf.plugins 指定目录）。
-把仓库构建出的 room-chat-plugin/build/libs/room-chat-plugin.jar 复制到本目录的 plugins/ 下，
-重启服务端；同时把同一份 jar 复制到客户端数据目录的 plugins/ 下并重启客户端，房间右上角就会出现
-「聊天」。插件提供服务端最近 80 条内存历史、进房 / 离房提示、/help、/roll、/clear 和 300ms 防刷；
+服务端启动时会自动在本目录创建 plugins/ 文件夹，并扫描其中的 *.jar（也可以设 LMTF_PLUGINS 或
+-Dlmtf.plugins 指定目录）。把仓库构建出的 room-chat-plugin/build/libs/room-chat-plugin.jar
+复制到本目录的 plugins/ 下，重启服务端；同时把同一份 jar 复制到客户端程序根目录（和
+ListenTogether.exe 同级）的 plugins/ 下并重启客户端（不要再放 userdata/plugins）。房间左侧待播放
+队列卡片右上角会出现带小三角的切换按钮：左键切换卡片，右键展开二级菜单选择「待播放队列 / 房间聊天」。
+插件提供服务端最近 80 条内存历史、进房 / 离房提示、/help、/roll、/clear 和 300ms 防刷；
 聊天历史不落盘，服务端重启会清空。没有安装插件时，客户端之间仍按内置协议转发普通聊天消息。
 插件接口和示例见仓库 docs/PLUGINS.md。
 

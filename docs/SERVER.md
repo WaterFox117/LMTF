@@ -179,8 +179,8 @@ curl http://127.0.0.1:8848/health
 
 ### 服务端插件（房间聊天）
 
-服务端启动时会扫描**启动目录**下的 `plugins/*.jar`（可用环境变量 `LMTF_PLUGINS` 或
-`-Dlmtf.plugins=<目录>` 改目录），用 `ServiceLoader` 加载实现
+服务端启动时会扫描**启动目录**下的 `plugins/*.jar`（目录不存在时第一次启动会自动创建；
+可用环境变量 `LMTF_PLUGINS` 或 `-Dlmtf.plugins=<目录>` 改目录），用 `ServiceLoader` 加载实现
 `app.listentogether.server.plugin.ServerPlugin` 的插件；插件数据目录是
 `plugins/data/<插件 id>/`。单个插件失败只记日志，不影响服务和其它插件。接口说明、示例和
 客户端那一半见 [PLUGINS.md](PLUGINS.md)。
