@@ -399,3 +399,19 @@ adb install -r build/outputs/apk/debug/listentogether-debug.apk
   封面用缩略图；修复浅色主题颜色未应用的发白问题；修复从剪贴板导入登录状态后账号卡片仍显示“未登录”的问题。
 - **账号退出清理**：修复退出网易云 / QQ 后，晚到的资料同步把昵称、头像、歌单写回配置导致“未登录仍显示头像”的问题；
   退出时取消在途的资料 / 歌单请求、清空账号歌单和已解析的播放地址，启动时也会清掉没有 Cookie 的残留账号资料。
+
+## 十九、2026-12-27 房间聊天双端插件
+
+- 客户端新增房间聊天扩展点：`PluginContext.registerRoomChat(RoomChatPlugin)`；宿主只在有插件
+  注册时显示房间右上角的「聊天」入口和右侧 L4 聊天抽屉（消息列表、快捷短语、输入框、回车发送）；
+  `chats` 现在带 `fromId` / `system`，自己的消息按成员 id 对齐。
+- 服务端新增插件加载：扫描启动目录的 `plugins/*.jar`（`LMTF_PLUGINS` / `-Dlmtf.plugins` 可覆盖），
+  `ServerPluginContext.registerRoomChat(RoomChatHandler)` 可改写 / 丢弃 / 追加聊天消息，提供
+  `history` / `onJoin` / `onLeave` / `onRoomClosed` 生命周期回调；没有插件时聊天仍走内置转发。
+- 新增 `room-chat-plugin` 子工程，同一个 jar 同时包含客户端和服务端两半：最近 80 条内存历史、
+  进离房系统提示、`/help`、`/roll`、`/clear`、300ms 防刷；客户端提供快捷短语。
+  构建：`.\gradlew.bat --offline -g .gradle-home :room-chat-plugin:jar`，产物
+  `room-chat-plugin/build/libs/room-chat-plugin.jar`，分别放进客户端数据目录和服务端启动目录的
+  `plugins/`（详见 docs/PLUGINS.md）。
+- 文档：PLUGINS.md 增加双端聊天插件接口、参考实现与安装说明；SERVER.md 增加服务端插件加载、
+  `chat` 的 `fromId` / `system` 字段和插件历史说明。

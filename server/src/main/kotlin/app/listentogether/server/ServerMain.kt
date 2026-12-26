@@ -1,5 +1,11 @@
 package app.listentogether.server
 
+import app.listentogether.server.plugin.RoomChatEvent
+import app.listentogether.server.plugin.RoomChatMessage
+import app.listentogether.server.plugin.RoomInfo
+import app.listentogether.server.plugin.RoomMember
+import app.listentogether.server.plugin.ServerPluginLoader
+import app.listentogether.server.plugin.ServerPluginManager
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -47,6 +53,7 @@ import java.nio.file.Files
 import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import javax.imageio.ImageIO
 import kotlin.time.Duration.Companion.seconds
 
@@ -69,6 +76,13 @@ import kotlin.time.Duration.Companion.seconds
 private val log = LoggerFactory.getLogger("LMTF-Server")
 private val rooms = ConcurrentHashMap<String, Room>()
 private val roomsFile = File("rooms.json")
+
+/** 服务端插件：启动时扫描 plugins/，目前只开放房间聊天扩展点。 */
+private val serverPlugins = ServerPluginManager()
+private const val CHAT_MAX_LENGTH = 500
+private const val CHAT_HISTORY_LIMIT = 200
+private const val CHAT_REPLY_LIMIT = 20
+private val chatSequence = AtomicLong()
 
 /** 公共房间口令；必须与客户端 `PartyDefaults.PUBLIC_ROOM_CODE` 保持一致。 */
 private const val PUBLIC_ROOM_CODE = "public"
@@ -108,6 +122,7 @@ fun main(args: Array<String>) {
     loadPersistentRooms()
     loadNotice()
     ensurePublicRoom()
+    loadServerPlugins()
     log.info("Java {}（{}）", System.getProperty("java.version"), System.getProperty("java.home"))
     log.info("一起听房间服务启动：ws://{}:{}/ws  控制台 http://{}:{}/  （GET /health 自检）", host, port, host, port)
     embeddedServer(Netty, port = port, host = host) {
@@ -156,6 +171,21 @@ private fun codeSourceDir(): File? = runCatching {
     val location = object {}.javaClass.protectionDomain?.codeSource?.location ?: return@runCatching null
     Paths.get(location.toURI()).toFile().parentFile
 }.getOrNull()
+
+private fun serverVersion(): String = runCatching {
+    ServerPluginLoader::class.java.`package`?.implementationVersion
+}.getOrNull()?.takeIf { it.isNotBlank() } ?: "dev"
+
+private fun loadServerPlugins() {
+    val dir = ServerPluginLoader.pluginsDir()
+    runCatching {
+        val count = ServerPluginLoader.load(serverPlugins, dir, serverVersion())
+        val chat = serverPlugins.roomChatPluginId?.let { "，房间聊天扩展：$it" }.orEmpty()
+        log.info("服务端插件目录：{}，已加载 {} 个{}", dir.absolutePath, count, chat)
+    }.onFailure { error ->
+        log.warn("服务端插件扫描失败：{}", error.message)
+    }
+}
 
 // ---------------------------------------------------------------- 常驻房间持久化 / Web 控制台
 
@@ -657,6 +687,7 @@ private fun Application.installServer() {
             for (member in targets) {
                 runCatching { member.session.close(CloseReason(CloseReason.Codes.NORMAL, "房间已被服务端删除")) }
             }
+            notifyChatRoomClosed(room)
             savePersistentRooms()
             log.info("web delete room={}", code)
             call.respondText("""{"ok":true}""", ContentType.Application.Json)
@@ -711,6 +742,83 @@ private class Room(
     val members = LinkedHashMap<String, Member>()
 }
 
+// ---------------------------------------------------------------- 房间聊天（内置转发 + 服务端插件）
+
+private fun Room.toChatRoomInfo(): RoomInfo = synchronized(this) {
+    RoomInfo(
+        code = code,
+        name = name.ifBlank { if (publicRoom) PUBLIC_ROOM_NAME else code },
+        isPublic = publicRoom,
+        isPersistent = persistent,
+        requiresTotp = requiresTotp,
+        memberCount = members.size,
+    )
+}
+
+private fun Member.toChatMember(): RoomMember = RoomMember(id = id, name = name, isHost = isHost)
+
+private fun newChatId(prefix: String): String =
+    "$prefix-${System.currentTimeMillis()}-${chatSequence.incrementAndGet()}"
+
+/** 插件返回的消息统一裁剪 / 去空 / 补 id 与时间。 */
+private fun normalizeChatMessages(messages: List<RoomChatMessage>?, prefix: String): List<RoomChatMessage> {
+    if (messages.isNullOrEmpty()) return emptyList()
+    val now = System.currentTimeMillis()
+    return messages.filterNotNull().mapNotNull { raw ->
+        val text = raw.text.trim().take(CHAT_MAX_LENGTH)
+        if (text.isEmpty()) return@mapNotNull null
+        raw.copy(
+            id = raw.id.ifBlank { newChatId(prefix) },
+            from = raw.from.ifBlank { if (raw.system) "系统" else "听友" },
+            fromId = raw.fromId.take(64),
+            text = text,
+            at = if (raw.at > 0L) raw.at else now,
+        )
+    }
+}
+
+private fun chatPayload(message: RoomChatMessage): String = buildJsonObject {
+    put("type", "chat")
+    put("id", message.id)
+    if (message.fromId.isNotBlank()) put("fromId", message.fromId)
+    put("from", message.from)
+    put("text", message.text)
+    put("at", message.at)
+    if (message.system) put("system", true)
+}.toString()
+
+private suspend fun sendChatHistory(room: Room, member: Member) {
+    if (!serverPlugins.hasRoomChat) return
+    val messages = normalizeChatMessages(
+        serverPlugins.history(room.toChatRoomInfo(), member.toChatMember()),
+        "history",
+    ).takeLast(CHAT_HISTORY_LIMIT)
+    for (message in messages) runCatching { member.session.send(chatPayload(message)) }
+}
+
+private suspend fun notifyChatJoin(room: Room, member: Member) {
+    if (!serverPlugins.hasRoomChat) return
+    val messages = normalizeChatMessages(
+        serverPlugins.onJoin(room.toChatRoomInfo(), member.toChatMember()),
+        "join",
+    ).takeLast(CHAT_REPLY_LIMIT)
+    for (message in messages) broadcast(room, chatPayload(message), except = null)
+}
+
+private suspend fun notifyChatLeave(room: Room, member: Member) {
+    if (!serverPlugins.hasRoomChat) return
+    val messages = normalizeChatMessages(
+        serverPlugins.onLeave(room.toChatRoomInfo(), member.toChatMember()),
+        "leave",
+    ).takeLast(CHAT_REPLY_LIMIT)
+    for (message in messages) broadcast(room, chatPayload(message), except = null)
+}
+
+private fun notifyChatRoomClosed(room: Room) {
+    if (!serverPlugins.hasRoomChat) return
+    serverPlugins.onRoomClosed(room.toChatRoomInfo())
+}
+
 private suspend fun io.ktor.server.websocket.DefaultWebSocketServerSession.handleSession() {
     val code = call.request.queryParameters["room"].orEmpty().trim()
     val uid = call.request.queryParameters["uid"].orEmpty().trim()
@@ -726,6 +834,7 @@ private suspend fun io.ktor.server.websocket.DefaultWebSocketServerSession.handl
     var isHost = false
     var rejectMessage: String? = null
     var hostSecret: String? = null
+    var selfMember: Member? = null
     synchronized(room) {
         if (room.requiresTotp) {
             // TOTP 房间：不填验证码也能进（普通成员，无房主权限）；
@@ -765,7 +874,9 @@ private suspend fun io.ktor.server.websocket.DefaultWebSocketServerSession.handl
             }
         }
         if (rejectMessage == null) {
-            room.members[uid] = Member(uid, name, this, isHost)
+            val member = Member(uid, name, this, isHost)
+            room.members[uid] = member
+            selfMember = member
         }
     }
     if (rejectMessage != null) {
@@ -786,9 +897,17 @@ private suspend fun io.ktor.server.websocket.DefaultWebSocketServerSession.handl
         close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "房间已有人在主持"))
         return
     }
+    val member = selfMember
+    if (member == null) {
+        close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "没有成功进入房间"))
+        return
+    }
     log.info("join room={} uid={} name={} host={} members={}", code, uid, name, isHost, room.members.size)
     send(welcomeMessage(room, uid, isHost, hostSecret))
+    // 聊天插件：先补发历史（只给新成员），再通知其他人他进来了。
+    sendChatHistory(room, member)
     broadcastMembers(room)
+    notifyChatJoin(room, member)
 
     try {
         incoming.consumeEach { frame ->
@@ -818,14 +937,26 @@ private suspend fun io.ktor.server.websocket.DefaultWebSocketServerSession.handl
                     if (host != null) runCatching { host.session.send(text) }
                 }
                 "chat" -> {
-                    val message = buildJsonObject {
-                        put("type", "chat")
-                        put("id", "${uid.take(6)}-${System.nanoTime()}")
-                        put("from", name)
-                        put("text", obj["text"]?.jsonPrimitive?.content.orEmpty().take(500))
-                        put("at", System.currentTimeMillis())
-                    }.toString()
-                    broadcast(room, message, except = null)
+                    val sender = room.members[uid] ?: return@consumeEach
+                    val rawText = obj["text"]?.jsonPrimitive?.content.orEmpty().trim()
+                    if (rawText.isEmpty()) return@consumeEach
+                    val candidate = RoomChatMessage(
+                        id = newChatId(uid.take(6)),
+                        fromId = uid,
+                        from = sender.name,
+                        text = rawText.take(CHAT_MAX_LENGTH),
+                        at = System.currentTimeMillis(),
+                    )
+                    val event = RoomChatEvent(
+                        room = room.toChatRoomInfo(),
+                        sender = sender.toChatMember(),
+                        message = candidate,
+                    )
+                    val messages = normalizeChatMessages(serverPlugins.handleChat(event), "chat")
+                        .takeLast(CHAT_REPLY_LIMIT)
+                    for (message in messages) {
+                        broadcast(room, chatPayload(message), except = null)
+                    }
                 }
                 "allow" -> {
                     if (!room.members[uid]?.isHost.orFalse()) return@consumeEach
@@ -843,7 +974,7 @@ private suspend fun io.ktor.server.websocket.DefaultWebSocketServerSession.handl
     } catch (e: Exception) {
         log.debug("session end room={} uid={} -> {}", code, uid, e.message)
     } finally {
-        synchronized(room) { room.members.remove(uid) }
+        val removed = synchronized(room) { room.members.remove(uid) }
         val hostGone = room.hostId == uid
         if (hostGone) {
             if (room.requiresTotp && rooms[code] === room) {
@@ -904,10 +1035,13 @@ private suspend fun io.ktor.server.websocket.DefaultWebSocketServerSession.handl
                 }
             } else {
                 broadcast(room, """{"type":"closed","reason":"房主已经离开房间"}""", except = null)
-                if (rooms[code] === room) rooms.remove(code)
+                if (rooms.remove(code, room)) notifyChatRoomClosed(room)
             }
         } else if (rooms[code] === room) {
             broadcastMembers(room)
+        }
+        if (removed != null && rooms[code] === room) {
+            notifyChatLeave(room, removed)
         }
         log.info("leave room={} uid={} hostGone={} members={}", code, uid, hostGone, room.members.size)
     }

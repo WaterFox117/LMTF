@@ -21,6 +21,10 @@ class PluginManager {
     private val _plugins = mutableStateOf<List<PluginInfo>>(emptyList())
     val plugins: List<PluginInfo> get() = _plugins.value
 
+    /** 当前启用的房间聊天扩展；Compose 读取这个状态来显示聊天入口和面板。 */
+    private val _roomChat = mutableStateOf<RoomChatPlugin?>(null)
+    val roomChat: RoomChatPlugin? get() = _roomChat.value
+
     private val audioProcessors = mutableListOf<AudioProcessor>()
     private val lyricsProviders = mutableListOf<LyricsProvider>()
 
@@ -35,6 +39,7 @@ class PluginManager {
             return false
         }
         val context = Context(plugin.id, appVersion, dataDir)
+        val chatBefore = _roomChat.value
         return runCatching {
             plugin.onLoad(context)
             _plugins.value = _plugins.value + PluginInfo(
@@ -46,6 +51,8 @@ class PluginManager {
             Log.i("plugin 已加载 id=${plugin.id} name=${plugin.name} v=${plugin.version}")
             true
         }.getOrElse { error ->
+            // onLoad 里可能已经注册了聊天扩展，随后才抛异常：别留下半启用的聊天入口。
+            if (_roomChat.value !== chatBefore) _roomChat.value = chatBefore
             Log.e("plugin 加载失败 id=${plugin.id}", error)
             false
         }
@@ -70,6 +77,16 @@ class PluginManager {
         override fun registerLyricsProvider(provider: LyricsProvider) {
             lyricsProviders += provider
             Log.i("plugin [$pluginId] 注册歌词源 ${provider.name}")
+        }
+
+        override fun registerRoomChat(plugin: RoomChatPlugin) {
+            if (_roomChat.value != null) {
+                Log.i("plugin [$pluginId] 房间聊天扩展已被占用，忽略")
+                return
+            }
+            val title = runCatching { plugin.title }.getOrDefault("聊天")
+            _roomChat.value = plugin
+            Log.i("plugin [$pluginId] 注册房间聊天 $title")
         }
     }
 }

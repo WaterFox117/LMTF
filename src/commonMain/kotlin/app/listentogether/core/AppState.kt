@@ -111,6 +111,8 @@ class AppState(
 
     var queueOpen by mutableStateOf(false)
     var nowPlayingOpen by mutableStateOf(false)
+    /** 房间聊天抽屉是否打开；只有装了房间聊天插件才有入口。 */
+    var chatOpen by mutableStateOf(false)
     var loginOpen by mutableStateOf(false)
     var loginTab by mutableStateOf(0) // 0 = 网易云扫码，1 = QQ 扫码
     /** 主题 key：GLASS / DARK / LIGHT */
@@ -900,6 +902,7 @@ class AppState(
     fun generateRoomCode(): String = (100000..999999).random().toString()
 
     fun hostRoom(port: Int, nickname: String, code: String) {
+        chatOpen = false
         scope.launch {
             val result = party.host(port, nickname.ifBlank { config.nickname }, code)
             result.onSuccess { address ->
@@ -920,6 +923,7 @@ class AppState(
             toast("请输入 6 位房主验证码，或留空以普通成员加入", ToastKind.INFO)
             return
         }
+        chatOpen = false
         scope.launch {
             val result = party.join(address, nickname.ifBlank { config.nickname }, code, cleanTotp)
             result.onSuccess {
@@ -932,6 +936,7 @@ class AppState(
 
     /** 进入公共房间：只需要昵称。 */
     fun joinPublicRoom(nickname: String) {
+        chatOpen = false
         scope.launch {
             val result = party.joinPublic(nickname.ifBlank { config.nickname })
             result.onSuccess {
@@ -943,6 +948,7 @@ class AppState(
     }
 
     fun leaveRoom() {
+        chatOpen = false
         party.leave()
         toast("已离开房间", ToastKind.INFO)
     }

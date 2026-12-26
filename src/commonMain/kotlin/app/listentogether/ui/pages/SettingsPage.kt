@@ -511,7 +511,7 @@ fun SettingsPage() {
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                "插件接口见 docs/PLUGINS.md：目前开放 PCM 后处理和歌词源两类扩展点。",
+                "插件接口见 docs/PLUGINS.md：目前开放 PCM 后处理、歌词源和房间聊天扩展点。",
                 color = AppColors.textFaint,
                 fontSize = 11.sp,
                 lineHeight = 18.sp,

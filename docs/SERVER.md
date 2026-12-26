@@ -177,6 +177,23 @@ curl http://127.0.0.1:8848/health
 # {"ok":true,"rooms":1}   # 公共房间算一个
 ```
 
+### 服务端插件（房间聊天）
+
+服务端启动时会扫描**启动目录**下的 `plugins/*.jar`（可用环境变量 `LMTF_PLUGINS` 或
+`-Dlmtf.plugins=<目录>` 改目录），用 `ServiceLoader` 加载实现
+`app.listentogether.server.plugin.ServerPlugin` 的插件；插件数据目录是
+`plugins/data/<插件 id>/`。单个插件失败只记日志，不影响服务和其它插件。接口说明、示例和
+客户端那一半见 [PLUGINS.md](PLUGINS.md)。
+
+- 没有聊天插件时，`chat` 仍按内置逻辑转发（原有客户端不受影响）；
+- 注册了聊天处理器后，`chat` 会先交给插件处理：插件可改写 / 丢弃 / 追加系统消息，
+  `onJoin` / `onLeave` 产生进离房提示，`history` 在新成员进房时补发历史；
+- 仓库自带的 `room-chat-plugin` 提供最近 80 条房间历史、进离房提示、`/roll`、`/help`、
+  `/clear` 和 300ms 防刷；把 `room-chat-plugin/build/libs/room-chat-plugin.jar` 复制到
+  服务端 `plugins/` 后重启即可；
+- 历史只保存在插件内存里，服务端重启清空；服务端协议仍然不落库；
+- Docker 部署把插件 jar 挂到容器的 `/app/plugins/`（工作目录是 `/app`）。
+
 ### 公网部署
 
 1. 云主机安全组 / 防火墙放行端口（默认 8848）；
@@ -206,7 +223,7 @@ ws(s)://host:port/ws?room=<6位口令>&uid=<客户端唯一id>&name=<昵称>&rol
 | `state` | 房主的播放状态（原样转发，`state.at` 由服务端盖时间戳） |
 | `queue` | 队列（`tracks` 是 `NETEASE\|id\|mediaId` 行格式，只在变化时发） |
 | `req` | 成员发出的播放指令（转给房主） |
-| `chat` | 聊天：`id` / `from` / `text` / `at` |
+| `chat` | 聊天：`id` / `fromId` / `from` / `text` / `at`，可选 `system`（系统提示）；带聊天插件时新成员进房会补发历史 |
 | `closed` | 房间关闭（房主离开） |
 | `pong` | 心跳回包（带原样返回的 `t`，客户端算延迟） |
 
@@ -241,6 +258,7 @@ ws(s)://host:port/ws?room=<6位口令>&uid=<客户端唯一id>&name=<昵称>&rol
 
 ## 已知限制
 
-- 没有鉴权 / 限流，公网部署请自己加反代；
+- 没有鉴权 / 限流，公网部署请自己加反代；聊天插件只做 300ms 防刷，不是完整内容审核；
+- 聊天历史是插件内存数据，服务端重启或房间关闭后清空；
 - 单人房间也会占内存，没有空闲回收（房主离开就会释放）；
 - 只支持 WebSocket，没有 HTTP API（除了 `/health` 和 `/room/{code}` 两个只读接口）。

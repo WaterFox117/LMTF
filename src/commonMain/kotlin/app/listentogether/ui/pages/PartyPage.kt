@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Logout
@@ -488,6 +489,28 @@ private fun Room(app: AppState, party: PartyUiState) {
                                 modifier = Modifier.padding(bottom = 3.dp),
                             )
                         }
+                    }
+                    if (app.plugins.roomChat != null) {
+                        if (compact) {
+                            Box(
+                                Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .border(1.dp, AppColors.border, CircleShape)
+                                    .clickable { app.chatOpen = true },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.ChatBubbleOutline,
+                                    "聊天",
+                                    tint = AppColors.textDim,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        } else {
+                            GhostPill("聊天", { app.chatOpen = true }, icon = Icons.Rounded.ChatBubbleOutline)
+                        }
+                        Spacer(Modifier.width(8.dp))
                     }
                     GhostPill("复制邀请", {
                         clipboard.setText(

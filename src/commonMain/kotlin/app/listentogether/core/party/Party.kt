@@ -17,6 +17,8 @@ data class PartyChatMessage(
     val text: String,
     val timeMs: Long,
     val system: Boolean = false,
+    /** 发送者成员 id；系统消息为空。用来判断是不是自己发的，比昵称可靠。 */
+    val fromId: String = "",
 )
 
 /** 房主在某一时刻的播放状态。atEpochMs 使用房主本机时间。 */
@@ -66,6 +68,8 @@ data class PartyUiState(
     val roomCode: String = "",
     val address: String = "",
     val myName: String = "",
+    /** 本机成员 id；和聊天消息的 fromId 比较判断是否自己。 */
+    val myId: String = "",
     val members: List<PartyMember> = emptyList(),
     val chats: List<PartyChatMessage> = emptyList(),
     val snapshot: PartySnapshot? = null,

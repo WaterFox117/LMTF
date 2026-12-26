@@ -145,6 +145,7 @@ class ServerPartyService(private val storage: Storage) : PartyService {
                 roomCode = roomCode,
                 address = baseUrl,
                 myName = this.nickname,
+                myId = uid,
                 connecting = true,
                 error = null,
                 status = "正在连接服务器…",
@@ -413,9 +414,11 @@ class ServerPartyService(private val storage: Storage) : PartyService {
             "chat" -> {
                 val message = PartyChatMessage(
                     id = obj["id"]?.jsonPrimitive?.content.orEmpty(),
+                    fromId = obj["fromId"]?.jsonPrimitive?.content.orEmpty(),
                     from = obj["from"]?.jsonPrimitive?.content.orEmpty(),
                     text = obj["text"]?.jsonPrimitive?.content.orEmpty(),
                     timeMs = obj["at"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis(),
+                    system = obj["system"]?.jsonPrimitive?.content?.toBoolean() ?: false,
                 )
                 _state.update { it.copy(chats = (it.chats + message).takeLast(200)) }
             }
