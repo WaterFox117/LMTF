@@ -441,12 +441,14 @@
           </div>
           <div class="meta">
             <div>房主：<b>${esc(online ? room.host : '暂无')}</b> · 在线 <b>${room.memberCount || 0}</b> 人</div>
-            <div>待播放：<b>${room.queueCount || 0}</b> 首 · 创建于 <b>${esc(fmtTime(room.createdAt))}</b></div>
+            <div>待播放：<b>${room.queueCount || 0}</b> 首 · 聊天 <b>${room.chatCount || 0}</b> 条</div>
+            <div>创建于：<b>${esc(fmtTime(room.createdAt))}</b></div>
           </div>
           ${members ? `<div class="members">成员：${members}</div>` : ''}
           <div class="room-foot">
             <span class="hint">${isPublic ? '启动时自动创建，所有客户端默认加入' : '口令 ' + esc(room.code)}</span>
-            <span style="display:flex;gap:6px">
+            <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+              <button type="button" data-export-chat="${esc(room.code)}">导出聊天</button>
               ${bindButton}
               ${isPublic ? '' : `<button type="button" data-copy="${esc(room.code)}">复制口令</button>`}
             </span>
@@ -695,7 +697,34 @@
     }
   }
 
+  async function exportChat(code) {
+    try {
+      const res = await fetch('/api/rooms/' + encodeURIComponent(code) + '/chat/export', { cache: 'no-store' });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'HTTP ' + res.status);
+      }
+      const blob = await res.blob();
+      const cd = res.headers.get('Content-Disposition') || '';
+      const match = cd.match(/filename="?([^";]+)"?/i);
+      const filename = match ? match[1] : `lmtf-chat-${code}.txt`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setMsg(`已导出房间 ${code === 'public' ? '公共房间' : code} 的聊天记录（${filename}）`, 'ok');
+    } catch (err) {
+      setMsg('导出聊天记录失败：' + err.message, 'error');
+    }
+  }
+
   document.addEventListener('click', (event) => {
+    const exp = event.target.closest('[data-export-chat]');
+    if (exp) { exportChat(exp.dataset.exportChat); return; }
     const bind = event.target.closest('[data-bind-totp]');
     if (bind) { beginBind(bind.dataset.bindTotp); return; }
     const noticeDel = event.target.closest('[data-notice-delete]');

@@ -1,16 +1,22 @@
 package app.listentogether.server
 
+import app.listentogether.server.plugin.PluginHttpRequest
 import app.listentogether.server.plugin.RoomChatEvent
 import app.listentogether.server.plugin.RoomChatMessage
 import app.listentogether.server.plugin.RoomInfo
 import app.listentogether.server.plugin.RoomMember
+import app.listentogether.server.plugin.RoomPluginHost
+import app.listentogether.server.plugin.RoomPluginMessage
 import app.listentogether.server.plugin.ServerPluginLoader
 import app.listentogether.server.plugin.ServerPluginManager
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import io.ktor.http.ContentDisposition
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.response.header
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
@@ -23,6 +29,7 @@ import io.ktor.server.response.respondText
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
+import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
 import io.ktor.server.websocket.WebSockets
 import io.ktor.server.websocket.webSocket
@@ -52,6 +59,9 @@ import java.util.Base64
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import javax.imageio.ImageIO
@@ -81,8 +91,13 @@ private val roomsFile = File("rooms.json")
 private val serverPlugins = ServerPluginManager()
 private const val CHAT_MAX_LENGTH = 500
 private const val CHAT_HISTORY_LIMIT = 200
+private const val CHAT_EXPORT_LIMIT = 2000
 private const val CHAT_REPLY_LIMIT = 20
 private val chatSequence = AtomicLong()
+private val chatTimeFormatter: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault())
+private val exportFileTimeFormatter: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneId.systemDefault())
 
 /** 公共房间口令；必须与客户端 `PartyDefaults.PUBLIC_ROOM_CODE` 保持一致。 */
 private const val PUBLIC_ROOM_CODE = "public"
@@ -180,8 +195,10 @@ private fun loadServerPlugins() {
     val dir = ServerPluginLoader.pluginsDir()
     runCatching {
         val count = ServerPluginLoader.load(serverPlugins, dir, serverVersion())
-        val chat = serverPlugins.roomChatPluginId?.let { "，房间聊天扩展：$it" }.orEmpty()
-        log.info("服务端插件目录：{}，已加载 {} 个{}", dir.absolutePath, count, chat)
+        val chat = serverPlugins.roomChatPluginId?.let { "，房间聊天：$it" }.orEmpty()
+        val exts = serverPlugins.roomExtensionIds.takeIf { it.isNotEmpty() }
+            ?.joinToString(", ", prefix = "，房间扩展：").orEmpty()
+        log.info("服务端插件目录：{}，已加载 {} 个{}{}", dir.absolutePath, count, chat, exts)
     }.onFailure { error ->
         log.warn("服务端插件扫描失败：{}", error.message)
     }
@@ -276,6 +293,7 @@ private fun roomSummary(room: Room): JsonObject {
             }
         })
         put("queueCount", room.queue.lineSequence().count { it.isNotBlank() })
+        put("chatCount", roomChatMessagesForExport(room).size)
         put("playing", statePlaying)
     }
 }
@@ -692,6 +710,66 @@ private fun Application.installServer() {
             log.info("web delete room={}", code)
             call.respondText("""{"ok":true}""", ContentType.Application.Json)
         }
+        get("/api/rooms/{code}/chat/export") {
+            val code = call.parameters["code"].orEmpty().trim()
+            val room = rooms[code]
+            if (room == null) {
+                call.respondText(
+                    """{"ok":false,"error":"房间不存在"}""",
+                    ContentType.Application.Json,
+                    HttpStatusCode.NotFound,
+                )
+                return@get
+            }
+            val messages = roomChatMessagesForExport(room)
+            val txt = formatChatExportTxt(room, messages)
+            val safeCode = room.code.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "room" }
+            val stamp = exportFileTimeFormatter.format(Instant.now())
+            val fileName = "lmtf-chat-$safeCode-$stamp.txt"
+            call.response.header(
+                HttpHeaders.ContentDisposition,
+                ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, fileName).toString(),
+            )
+            // 带 UTF-8 BOM，确保 Windows 记事本双击打开中文不会乱码。
+            val bytes = ("\uFEFF" + txt).toByteArray(Charsets.UTF_8)
+            call.respondBytes(bytes, ContentType.Text.Plain.withParameter("charset", "utf-8"))
+        }
+        // 通用插件 HTTP 路由：插件自行注册 /api/plugin/<pluginId>/...，无需改动服务端主程序。
+        route("/api/plugin/{pluginId}/{path...}") {
+            val dispatchPluginHttp: suspend io.ktor.server.routing.RoutingContext.() -> Unit = {
+                val pluginId = call.parameters["pluginId"].orEmpty().trim()
+                val subPath = "/" + call.parameters.getAll("path").orEmpty().joinToString("/")
+                val query = call.request.queryParameters.names().associateWith { key ->
+                    call.request.queryParameters[key].orEmpty()
+                }
+                val method = call.request.local.method.value
+                val body = if (method == "POST" || method == "PUT" || method == "PATCH") {
+                    runCatching { call.receiveText() }.getOrDefault("")
+                } else {
+                    ""
+                }
+                val response = serverPlugins.handleHttp(
+                    pluginId = pluginId,
+                    request = PluginHttpRequest(method = method, path = subPath, query = query, body = body),
+                    hostFactory = ::pluginHostFor,
+                )
+                if (response == null) {
+                    call.respondText(
+                        """{"ok":false,"error":"插件路由不存在"}""",
+                        ContentType.Application.Json,
+                        HttpStatusCode.NotFound,
+                    )
+                } else {
+                    response.headers.forEach { (k, v) -> call.response.header(k, v) }
+                    val contentType = runCatching { ContentType.parse(response.contentType) }
+                        .getOrDefault(ContentType.Application.OctetStream)
+                    call.respondBytes(response.body, contentType, HttpStatusCode.fromValue(response.status))
+                }
+            }
+            get { dispatchPluginHttp() }
+            post { dispatchPluginHttp() }
+            delete { dispatchPluginHttp() }
+        }
         get("/room/{code}") {
             val code = call.parameters["code"].orEmpty()
             val room = rooms[code]
@@ -740,6 +818,8 @@ private class Room(
     var queueRev: Int = 0
     var queue: String = ""
     val members = LinkedHashMap<String, Member>()
+    /** 内置聊天记录缓冲（无聊天插件或插件未实现导出时使用）。 */
+    val chatLog = ArrayDeque<RoomChatMessage>()
 }
 
 // ---------------------------------------------------------------- 房间聊天（内置转发 + 服务端插件）
@@ -787,6 +867,37 @@ private fun chatPayload(message: RoomChatMessage): String = buildJsonObject {
     if (message.system) put("system", true)
 }.toString()
 
+/** 通用插件信封：服务端只负责封包路由，不关心插件业务字段。 */
+private fun pluginPayload(pluginId: String, action: String, dataJson: String): String {
+    val dataElement = runCatching { Json.parseToJsonElement(dataJson) }.getOrNull() ?: JsonObject(emptyMap())
+    return buildJsonObject {
+        put("type", "plugin")
+        put("plugin", pluginId)
+        put("action", action)
+        put("data", dataElement)
+    }.toString()
+}
+
+private fun pluginHostFor(pluginId: String): RoomPluginHost = object : RoomPluginHost {
+    override suspend fun broadcast(roomCode: String, action: String, dataJson: String, exceptMemberId: String?) {
+        val room = rooms[roomCode] ?: return
+        broadcast(room, pluginPayload(pluginId, action, dataJson), except = exceptMemberId)
+    }
+
+    override suspend fun sendTo(roomCode: String, memberId: String, action: String, dataJson: String) {
+        val room = rooms[roomCode] ?: return
+        val target = synchronized(room) { room.members[memberId] } ?: return
+        runCatching { target.session.send(pluginPayload(pluginId, action, dataJson)) }
+    }
+
+    override fun roomInfo(roomCode: String): RoomInfo? = rooms[roomCode]?.toChatRoomInfo()
+
+    override fun members(roomCode: String): List<RoomMember> {
+        val room = rooms[roomCode] ?: return emptyList()
+        return synchronized(room) { room.members.values.map { it.toChatMember() } }
+    }
+}
+
 private suspend fun sendChatHistory(room: Room, member: Member) {
     if (!serverPlugins.hasRoomChat) return
     val messages = normalizeChatMessages(
@@ -802,6 +913,7 @@ private suspend fun notifyChatJoin(room: Room, member: Member) {
         serverPlugins.onJoin(room.toChatRoomInfo(), member.toChatMember()),
         "join",
     ).takeLast(CHAT_REPLY_LIMIT)
+    recordRoomChat(room, messages)
     for (message in messages) broadcast(room, chatPayload(message), except = null)
 }
 
@@ -811,12 +923,65 @@ private suspend fun notifyChatLeave(room: Room, member: Member) {
         serverPlugins.onLeave(room.toChatRoomInfo(), member.toChatMember()),
         "leave",
     ).takeLast(CHAT_REPLY_LIMIT)
+    recordRoomChat(room, messages)
     for (message in messages) broadcast(room, chatPayload(message), except = null)
 }
 
 private fun notifyChatRoomClosed(room: Room) {
-    if (!serverPlugins.hasRoomChat) return
+    synchronized(room) { room.chatLog.clear() }
     serverPlugins.onRoomClosed(room.toChatRoomInfo())
+}
+
+private fun recordRoomChat(room: Room, messages: List<RoomChatMessage>) {
+    if (messages.isEmpty()) return
+    synchronized(room) {
+        for (message in messages) {
+            room.chatLog.addLast(message)
+            while (room.chatLog.size > CHAT_EXPORT_LIMIT) room.chatLog.removeFirst()
+        }
+    }
+}
+
+private fun roomChatMessagesForExport(room: Room): List<RoomChatMessage> {
+    if (serverPlugins.hasRoomChat) {
+        val fromPlugin = serverPlugins.exportHistory(room.toChatRoomInfo())
+        if (fromPlugin != null) {
+            return normalizeChatMessages(fromPlugin, "export").takeLast(CHAT_EXPORT_LIMIT)
+        }
+    }
+    return synchronized(room) { room.chatLog.toList() }
+}
+
+private fun formatChatExportTxt(room: Room, messages: List<RoomChatMessage>): String {
+    val displayName = room.name.ifBlank { if (room.publicRoom) PUBLIC_ROOM_NAME else "房间 ${room.code}" }
+    val exportedAt = chatTimeFormatter.format(Instant.now())
+    return buildString {
+        appendLine("========================================")
+        appendLine("LMTF 一起听 · 房间聊天记录")
+        appendLine("房间名称：$displayName")
+        appendLine("房间口令：${if (room.publicRoom) "公共房间（public）" else room.code}")
+        appendLine("导出时间：$exportedAt")
+        appendLine("消息总数：${messages.size}")
+        appendLine("========================================")
+        appendLine()
+        if (messages.isEmpty()) {
+            appendLine("（暂无聊天记录）")
+        } else {
+            for (message in messages) {
+                val ts = if (message.at > 0L) {
+                    chatTimeFormatter.format(Instant.ofEpochMilli(message.at))
+                } else {
+                    "未知时间"
+                }
+                if (message.system) {
+                    appendLine("[$ts] [系统] ${message.text}")
+                } else {
+                    val sender = message.from.ifBlank { "听友" }
+                    appendLine("[$ts] $sender: ${message.text}")
+                }
+            }
+        }
+    }
 }
 
 private suspend fun io.ktor.server.websocket.DefaultWebSocketServerSession.handleSession() {
@@ -908,6 +1073,7 @@ private suspend fun io.ktor.server.websocket.DefaultWebSocketServerSession.handl
     sendChatHistory(room, member)
     broadcastMembers(room)
     notifyChatJoin(room, member)
+    serverPlugins.dispatchExtensionJoin(room.toChatRoomInfo(), member.toChatMember(), ::pluginHostFor)
 
     try {
         incoming.consumeEach { frame ->
@@ -954,8 +1120,41 @@ private suspend fun io.ktor.server.websocket.DefaultWebSocketServerSession.handl
                     )
                     val messages = normalizeChatMessages(serverPlugins.handleChat(event), "chat")
                         .takeLast(CHAT_REPLY_LIMIT)
+                    recordRoomChat(room, messages)
                     for (message in messages) {
                         broadcast(room, chatPayload(message), except = null)
+                    }
+                }
+                "plugin" -> {
+                    val sender = synchronized(room) { room.members[uid] } ?: return@consumeEach
+                    val pluginId = obj["plugin"]?.jsonPrimitive?.content.orEmpty().trim().take(80)
+                    val action = obj["action"]?.jsonPrimitive?.content.orEmpty().trim().take(80)
+                    if (pluginId.isEmpty() || action.isEmpty()) return@consumeEach
+                    val dataJson = obj["data"]?.toString()?.take(16_384) ?: "{}"
+                    val handled = serverPlugins.dispatchPluginMessage(
+                        pluginId = pluginId,
+                        message = RoomPluginMessage(
+                            room = room.toChatRoomInfo(),
+                            sender = sender.toChatMember(),
+                            action = action,
+                            dataJson = dataJson,
+                            at = System.currentTimeMillis(),
+                        ),
+                        hostFactory = ::pluginHostFor,
+                    )
+                    if (!handled) {
+                        // 服务端未安装对应插件时，作为纯透明中继原样转发给同房间成员（补上发送者身份），
+                        // 让纯客户端小插件也能开箱即用，无需改动或重启服务端。
+                        val relay = buildJsonObject {
+                            put("type", "plugin")
+                            put("plugin", pluginId)
+                            put("action", action)
+                            put("fromId", sender.id)
+                            put("fromName", sender.name)
+                            put("at", System.currentTimeMillis())
+                            put("data", obj["data"] ?: JsonObject(emptyMap()))
+                        }.toString()
+                        broadcast(room, relay, except = null)
                     }
                 }
                 "allow" -> {
@@ -1042,6 +1241,7 @@ private suspend fun io.ktor.server.websocket.DefaultWebSocketServerSession.handl
         }
         if (removed != null && rooms[code] === room) {
             notifyChatLeave(room, removed)
+            serverPlugins.dispatchExtensionLeave(room.toChatRoomInfo(), removed.toChatMember(), ::pluginHostFor)
         }
         log.info("leave room={} uid={} hostGone={} members={}", code, uid, hostGone, room.members.size)
     }

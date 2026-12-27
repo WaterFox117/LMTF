@@ -9,8 +9,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +32,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material3.Icon
@@ -40,7 +45,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -85,6 +92,7 @@ fun QueueDrawer(width: androidx.compose.ui.unit.Dp = 390.dp) {
                     .clickable { app.queueOpen = false },
             )
         }
+        val panelShape = RoundedCornerShape(24.dp)
         AnimatedVisibility(
             visible = app.queueOpen,
             enter = slideInHorizontally(
@@ -95,26 +103,22 @@ fun QueueDrawer(width: androidx.compose.ui.unit.Dp = 390.dp) {
                 animationSpec = tween(260, easing = FastOutLinearInEasing),
                 targetOffsetX = { it },
             ) + fadeOut(tween(160)),
-            modifier = Modifier.align(Alignment.CenterEnd),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                // 下沉到标题栏下方并留呼吸边距，做成与 Dock / PlayerBar 呼应的圆角悬浮岛，不再遮挡右上角窗口按钮。
+                .padding(top = 48.dp, end = 14.dp, bottom = 14.dp),
         ) {
             Box(
                 Modifier
                     .width(width)
                     .fillMaxHeight()
+                    .shadow(22.dp, panelShape, clip = false, ambientColor = AppColors.panelShadow, spotColor = AppColors.panelShadow)
+                    .clip(panelShape)
                     // 面板空白处也要吃掉点击，否则会穿透到后面的遮罩上把抽屉关掉。
                     .pointerInput(Unit) { detectTapGestures { } }
-                    .background(panelFill),
+                    .background(panelFill)
+                    .border(1.dp, if (light) AppColors.panelBorder else AppColors.border, panelShape),
             ) {
-                if (light) {
-                    // 只画左侧 1dp 描边：面板贴着窗口右边，其余三边是窗口边缘。
-                    Box(
-                        Modifier
-                            .align(Alignment.CenterStart)
-                            .width(1.dp)
-                            .fillMaxHeight()
-                            .background(AppColors.panelBorder),
-                    )
-                }
                 Column(Modifier.fillMaxSize().padding(18.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.QueueMusic, null, tint = AppColors.accent, modifier = Modifier.size(20.dp))
@@ -128,25 +132,18 @@ fun QueueDrawer(width: androidx.compose.ui.unit.Dp = 390.dp) {
                             modifier = Modifier.weight(1f),
                         )
                         if (queue.isNotEmpty()) {
-                            Text(
-                                "清空",
-                                color = AppColors.textDim,
-                                fontSize = 11.sp,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { app.player.clearQueue() }
-                                    .padding(6.dp),
-                            )
+                            RoomHeaderActionPill("清空", { app.player.clearQueue() })
+                            Spacer(Modifier.width(8.dp))
                         }
                         Box(
                             Modifier
-                                .size(26.dp)
+                                .size(28.dp)
                                 .clip(CircleShape)
                                 .background(AppColors.hover)
                                 .clickable { app.queueOpen = false },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text("×", color = AppColors.textDim, fontSize = 16.sp)
+                            Icon(Icons.Rounded.Close, "关闭播放队列", tint = AppColors.textDim, modifier = Modifier.size(15.dp))
                         }
                     }
                     Spacer(Modifier.height(14.dp))
@@ -184,13 +181,22 @@ private fun QueueRow(
     onClick: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (isCurrent) AppColors.accent.copy(alpha = 0.1f) else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 7.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                when {
+                    isCurrent -> AppColors.accent.copy(alpha = 0.11f)
+                    hovered -> AppColors.hover
+                    else -> Color.Transparent
+                },
+            )
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

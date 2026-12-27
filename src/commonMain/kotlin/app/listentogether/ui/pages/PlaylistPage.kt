@@ -1,6 +1,8 @@
 package app.listentogether.ui.pages
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -123,7 +125,9 @@ fun PlaylistPage(playlist: Playlist) {
                     Text("专辑", color = AppColors.textFaint, fontSize = 11.sp, modifier = Modifier.weight(0.66f))
                     Text("时长", color = AppColors.textFaint, fontSize = 11.sp)
                 }
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(8.dp))
+                Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(1.dp).background(AppColors.borderSoft))
+                Spacer(Modifier.height(6.dp))
             }
 
             when {

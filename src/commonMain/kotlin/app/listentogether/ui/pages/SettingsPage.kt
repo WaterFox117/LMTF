@@ -136,6 +136,41 @@ fun SettingsPage() {
                     if (app.qqLoggedIn) app.logoutQq() else app.openLogin(1)
                 },
             )
+            Spacer(Modifier.height(14.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(AppColors.borderSoft))
+            Spacer(Modifier.height(8.dp))
+            val useQqAvatar = app.config.avatarSource.equals("QQ", ignoreCase = true)
+            val previewAvatar = app.currentAvatarUrl
+            SettingLine(
+                "用户头像来源",
+                if (previewAvatar.isNotBlank()) {
+                    "选择房间胶囊等处显示哪一平台的账号头像。"
+                } else {
+                    "当前所选平台尚未获取到头像，登录该平台后会自动显示。"
+                },
+                trailing = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (previewAvatar.isNotBlank()) {
+                            CoverArt(previewAvatar, Modifier.size(28.dp), corner = 14.dp, showIcon = false, thumbnail = true)
+                        } else {
+                            Box(
+                                Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(AppColors.hover),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.Person, null, tint = AppColors.textFaint, modifier = Modifier.size(15.dp))
+                            }
+                        }
+                        ChoicePill("网易云", !useQqAvatar) { app.setAvatarSource("NETEASE") }
+                        ChoicePill("QQ 音乐", useQqAvatar) { app.setAvatarSource("QQ") }
+                    }
+                },
+            )
         }
 
         SettingsCard("多设备登录") {
@@ -390,9 +425,92 @@ fun SettingsPage() {
                 fontSize = 11.sp,
                 lineHeight = 18.sp,
             )
+            Spacer(Modifier.height(16.dp))
+            SettingLine(
+                "页面转场",
+                "一式为原版柔和淡入淡出（默认）；二式区分平级轻滑与歌单 / 舞台纵深缩放。",
+                trailing = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ChoicePill("一式（旧版）", app.config.pageTransition != "STYLE_2") {
+                            app.setPageTransition("STYLE_1")
+                        }
+                        ChoicePill("二式（新版）", app.config.pageTransition == "STYLE_2") {
+                            app.setPageTransition("STYLE_2")
+                        }
+                    }
+                },
+            )
+        }
+
+        val moodPlugin = app.plugins.backdropMood
+        if (moodPlugin != null) {
+            val moodTitle = remember(moodPlugin) { runCatching { moodPlugin.title }.getOrDefault("音乐情绪沉浸") }
+            val moodDesc = remember(moodPlugin) {
+                runCatching { moodPlugin.description }.getOrDefault("在正在播放页渲染整屏专辑氛围；切到其他页面时只影响底部播放胶囊内部，不打扰主页面配色。")
+            }
+            SettingsCard(moodTitle) {
+                SettingLine(
+                    "启用音乐情绪沉浸",
+                    "正在播放页全屏呈现封面色温；其他页面仅收敛在底部播放胶囊内部。",
+                    trailing = { IslandSwitch(app.config.moodBackdropEnabled) { app.setMoodBackdropEnabled(it) } },
+                )
+                if (app.config.moodBackdropEnabled) {
+                    SettingLine(
+                        "氛围浓度",
+                        "控制封面色温与浅色柔焦背景的透出强度，立即生效。",
+                        trailing = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(0.65f to "轻淡", 1.0f to "标准", 1.35f to "浓郁").forEach { (value, label) ->
+                                    ChoicePill(label, kotlin.math.abs(app.config.moodBackdropIntensity - value) < 0.08f) {
+                                        app.setMoodBackdropIntensity(value)
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        val dockTooltipPlugin = app.plugins.dockTooltip
+        if (dockTooltipPlugin != null) {
+            val tipTitle = remember(dockTooltipPlugin) { runCatching { dockTooltipPlugin.title }.getOrDefault("左侧 Dock 悬停提示") }
+            val tipDesc = remember(dockTooltipPlugin) {
+                runCatching { dockTooltipPlugin.description }.getOrDefault("鼠标悬停在左侧竖坞图标上时，在右侧浮现名称提示。")
+            }
+            SettingsCard(tipTitle) {
+                SettingLine(
+                    "启用悬停提示",
+                    tipDesc,
+                    trailing = { IslandSwitch(app.config.dockTooltipEnabled) { app.setDockTooltipEnabled(it) } },
+                )
+                if (app.config.dockTooltipEnabled) {
+                    SettingLine(
+                        "弹出延迟",
+                        "鼠标停在图标上多久后出现右侧名称胶囊。",
+                        trailing = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(0 to "立即", 180 to "轻柔", 380 to "防误触").forEach { (ms, label) ->
+                                    ChoicePill(label, app.config.dockTooltipDelayMs == ms) {
+                                        app.setDockTooltipDelayMs(ms)
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+            }
         }
 
         FontSettingsCard()
+
+        SettingsCard("歌词") {
+            SettingLine(
+                "当前进度歌词常驻显示灰底方框",
+                "开启时，舞台页当前播放到的歌词行会一直保留圆角灰底方框；关闭后仅靠字号和透明度高亮，鼠标悬停时才出现底框。",
+                trailing = { IslandSwitch(app.config.highlightActiveLyricBox) { app.setHighlightActiveLyricBox(it) } },
+            )
+        }
 
         SettingsCard("灵动岛") {
             SettingLine(
@@ -441,6 +559,11 @@ fun SettingsPage() {
                     "切歌时展开",
                     "切歌、暂停、继续时展开成卡片。",
                     trailing = { IslandSwitch(app.config.islandNotify) { on -> app.updateIsland { it.copy(islandNotify = on) } } },
+                )
+                SettingLine(
+                    "信息卡显示歌手名",
+                    "在自动展开的信息卡里于歌名下方附带歌手名；点开的控制台始终只显示歌名。",
+                    trailing = { IslandSwitch(app.config.islandInfoShowArtist) { on -> app.updateIsland { it.copy(islandInfoShowArtist = on) } } },
                 )
                 // 这个时长对「点开的控制台」同样生效，所以不受上面开关影响
                 SettingLine(
@@ -867,7 +990,12 @@ private fun AccountRow(
     action: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.035f)).padding(12.dp),
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (AppColors.isLight) AppColors.surface.copy(alpha = 0.72f) else AppColors.hover)
+            .border(1.dp, if (AppColors.isLight) AppColors.panelBorder else AppColors.borderSoft, RoundedCornerShape(14.dp))
+            .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (loggedIn && avatar.isNotBlank()) {
@@ -880,12 +1008,12 @@ private fun AccountRow(
                     .background(
                         Brush.linearGradient(
                             if (loggedIn) listOf(AppColors.accent, AppColors.violet)
-                            else listOf(Color.White.copy(alpha = 0.12f), AppColors.hover),
+                            else listOf(AppColors.selected, AppColors.hover),
                         ),
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Person, null, tint = if (loggedIn) Color(0xFF1A0710) else AppColors.textDim, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.Person, null, tint = if (loggedIn) AppColors.onAccent else AppColors.textDim, modifier = Modifier.size(20.dp))
             }
         }
         Spacer(Modifier.width(12.dp))

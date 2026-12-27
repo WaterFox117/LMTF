@@ -92,6 +92,9 @@ private class RoomChatServer : RoomChatHandler {
     }
 
     override fun history(room: RoomInfo, member: RoomMember): List<RoomChatMessage> =
+        synchronized(lock) { rooms[room.code]?.toList().orEmpty().takeLast(MAX_JOIN_HISTORY) }
+
+    override fun exportHistory(room: RoomInfo): List<RoomChatMessage> =
         synchronized(lock) { rooms[room.code]?.toList().orEmpty() }
 
     override fun onJoin(room: RoomInfo, member: RoomMember): List<RoomChatMessage> {
@@ -104,12 +107,17 @@ private class RoomChatServer : RoomChatHandler {
     }
 
     override fun onLeave(room: RoomInfo, member: RoomMember): List<RoomChatMessage> {
+        val message = systemMessage(room.code, "${member.name} 离开了房间")
         if (room.memberCount <= 0) {
-            // 最后一个成员离开：房间还在（公共 / 常驻）或马上会回调 onRoomClosed；先清掉历史。
-            clearRoom(room.code)
+            // 公共 / 常驻房间在没人时仍保留，保留聊天记录供下次进房查看与服务端导出；
+            // 临时私人房间在房主离开后会由宿主调用 onRoomClosed 清理。
+            if (room.isPublic || room.isPersistent) {
+                record(room.code, listOf(message))
+            } else {
+                clearRoom(room.code)
+            }
             return emptyList()
         }
-        val message = systemMessage(room.code, "${member.name} 离开了房间")
         record(room.code, listOf(message))
         return listOf(message)
     }
@@ -170,7 +178,8 @@ private class RoomChatServer : RoomChatHandler {
 
     private companion object {
         const val MAX_LENGTH = 500
-        const val MAX_HISTORY = 80
+        const val MAX_JOIN_HISTORY = 80
+        const val MAX_HISTORY = 1000
         const val MAX_ROOMS = 200
         const val MAX_ROLL = 1_000_000
         const val RATE_LIMIT_MS = 300L

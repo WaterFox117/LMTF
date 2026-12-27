@@ -248,6 +248,7 @@ fun DynamicIslandWindow(
                         scale = scale,
                         opaque = opaque,
                         opacity = config.islandOpacity,
+                        showArtistInInfo = config.islandInfoShowArtist,
                         onClick = {
                             if (consoleMode) {
                                 // 再点一下收回；信息卡上点一下会升级成控制台

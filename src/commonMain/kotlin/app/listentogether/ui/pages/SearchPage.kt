@@ -265,8 +265,8 @@ private fun SearchField(
         modifier
             .height(52.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(Color.White.copy(alpha = 0.055f))
-            .border(1.dp, AppColors.hover, RoundedCornerShape(16.dp))
+            .background(if (AppColors.isLight) AppColors.surface.copy(alpha = 0.88f) else AppColors.hover)
+            .border(1.dp, if (AppColors.isLight) AppColors.panelBorder else AppColors.borderSoft, RoundedCornerShape(16.dp))
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -307,7 +307,7 @@ private fun SourceSegment(label: String, selected: Boolean, onClick: () -> Unit)
     // 渐变在这套界面里是唯一一个"第二个强调色"，浅色主题下尤其跳。
     Text(
         label,
-        color = if (selected) Color(0xFF1A0710) else AppColors.textDim,
+        color = if (selected) AppColors.onAccent else AppColors.textDim,
         fontSize = 12.sp,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier

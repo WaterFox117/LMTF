@@ -32,6 +32,7 @@ data class SearchUiState(
 )
 
 data class HomeUiState(
+    val source: MusicSource = MusicSource.NETEASE,
     val playlists: List<Playlist> = emptyList(),
     val toplists: List<Playlist> = emptyList(),
     val loading: Boolean = false,

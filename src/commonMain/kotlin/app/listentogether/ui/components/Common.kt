@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -62,6 +64,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.rotate
@@ -78,6 +81,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.listentogether.core.AppState
@@ -223,7 +227,7 @@ fun CircleIconButton(
         modifier
             .size(size)
             .clip(CircleShape)
-            .background(if (hovered) Color.White.copy(alpha = 0.12f) else background)
+            .background(if (hovered) AppColors.selected else background)
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -251,10 +255,10 @@ fun PrimaryPill(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = Color(0xFF1A0710), modifier = Modifier.size(16.dp))
+            Icon(icon, contentDescription = null, tint = AppColors.onAccent, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(7.dp))
         }
-        Text(text, color = Color(0xFF1A0710), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        Text(text, color = AppColors.onAccent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
     }
 }
 
@@ -346,7 +350,7 @@ fun TrackRow(
             .background(
                 when {
                     isCurrent -> AppColors.accent.copy(alpha = 0.09f)
-                    hovered -> Color.White.copy(alpha = 0.055f)
+                    hovered -> AppColors.hover
                     else -> Color.Transparent
                 },
             )
@@ -394,17 +398,20 @@ fun TrackRow(
         }
         if (onAddToQueue != null) {
             Spacer(Modifier.width(4.dp))
+            val addAlpha = if (compact || hovered || isCurrent) 1f else 0.32f
             Box(
                 Modifier
-                    .size(26.dp)
+                    .size(28.dp)
+                    .alpha(addAlpha)
                     .clip(CircleShape)
+                    .background(if (hovered) AppColors.hover else Color.Transparent)
                     .clickable { onAddToQueue() },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     Icons.Rounded.PlaylistAdd,
                     contentDescription = "加入待播放队列",
-                    tint = AppColors.textFaint,
+                    tint = if (hovered) AppColors.textDim else AppColors.textFaint,
                     modifier = Modifier.size(17.dp),
                 )
             }
@@ -614,17 +621,17 @@ fun TagChip(text: String, selected: Boolean = false, onClick: () -> Unit) {
     val hovered by interaction.collectIsHoveredAsState()
     Text(
         text = text,
-        color = if (selected) Color(0xFF1A0710) else AppColors.textDim,
+        color = if (selected) AppColors.onAccent else AppColors.textDim,
         fontSize = 12.sp,
         fontWeight = FontWeight.Medium,
         modifier = Modifier
             .clip(RoundedCornerShape(50))
             .background(
                 if (selected) AppColors.accent
-                else if (hovered) Color.White.copy(alpha = 0.1f)
+                else if (hovered) AppColors.selected
                 else AppColors.hover,
             )
-            .border(1.dp, AppColors.hover, RoundedCornerShape(50))
+            .border(1.dp, if (selected) AppColors.accent else AppColors.borderSoft, RoundedCornerShape(50))
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
@@ -673,31 +680,80 @@ fun QualitySelector(app: AppState, state: PlayerState) {
                 softWrap = false,
             )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            if (state.qualityOptions.isEmpty()) {
-                DropdownMenuItem(
-                    text = { Text("正在探测可用的音质…", color = AppColors.textDim, fontSize = 12.sp) },
-                    onClick = { open = false },
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            offset = DpOffset(0.dp, 6.dp),
+            shape = RoundedCornerShape(16.dp),
+            containerColor = AppColors.surface,
+            tonalElevation = 0.dp,
+            shadowElevation = 12.dp,
+            border = BorderStroke(1.dp, if (AppColors.isLight) AppColors.panelBorder else AppColors.border),
+            modifier = Modifier.width(196.dp),
+        ) {
+            Column(
+                Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    "选择音质",
+                    color = AppColors.textFaint,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                 )
-            }
-            state.qualityOptions.sortedWith(
-                compareByDescending<QualityInfo> { it.format == "flac" }
-                    .thenByDescending { it.sampleRate }
-                    .thenByDescending { it.br },
-            ).forEach { option ->
-                DropdownMenuItem(
-                    text = {
+                if (state.qualityOptions.isEmpty()) {
+                    Text(
+                        "正在探测可用的音质…",
+                        color = AppColors.textDim,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    )
+                }
+                state.qualityOptions.sortedWith(
+                    compareByDescending<QualityInfo> { it.format == "flac" }
+                        .thenByDescending { it.sampleRate }
+                        .thenByDescending { it.br },
+                ).forEach { option ->
+                    val selected = option.key == state.quality
+                    val rowInteraction = remember(option.key) { MutableInteractionSource() }
+                    val rowHovered by rowInteraction.collectIsHoveredAsState()
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                when {
+                                    selected -> AppColors.accent.copy(alpha = if (AppColors.isLight) 0.11f else 0.17f)
+                                    rowHovered -> AppColors.hover
+                                    else -> Color.Transparent
+                                },
+                            )
+                            .hoverable(rowInteraction)
+                            .clickable {
+                                open = false
+                                app.player.switchQuality(option.key)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
-                            option.label + if (option.key == state.quality) "   ✓" else "",
-                            color = AppColors.text,
+                            option.label,
+                            color = if (selected) AppColors.accent else AppColors.text,
                             fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
                         )
-                    },
-                    onClick = {
-                        open = false
-                        app.player.switchQuality(option.key)
-                    },
-                )
+                        if (selected) {
+                            Icon(
+                                Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = AppColors.accent,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
     }

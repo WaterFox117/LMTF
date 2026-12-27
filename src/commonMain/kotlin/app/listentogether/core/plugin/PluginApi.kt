@@ -1,6 +1,8 @@
 package app.listentogether.core.plugin
 
 import app.listentogether.core.party.PartyChatMessage
+import app.listentogether.core.party.PartyInteractionEvent
+import app.listentogether.core.party.RoomInteractionAction
 
 /**
  * 第三方插件接口（v1）。
@@ -44,6 +46,15 @@ interface PluginContext {
 
     /** 注册房间聊天扩展；重复注册时只保留第一个。宿主会据此在房间卡片区加入「聊天」卡。 */
     fun registerRoomChat(plugin: RoomChatPlugin)
+
+    /** 注册房间互动扩展；重复注册时只保留第一个。宿主会据此在右键成员胶囊时展开互动菜单。 */
+    fun registerRoomInteraction(plugin: RoomInteractionPlugin)
+
+    /** 注册左侧 Dock 悬停提示扩展；安装后在「设置 → 外观」出现开关与延迟设置。 */
+    fun registerDockTooltip(plugin: DockTooltipPlugin)
+
+    /** 注册音乐情绪沉浸背景扩展；安装后在「设置 → 外观」出现开关与浓度设置。 */
+    fun registerBackdropMood(plugin: BackdropMoodPlugin)
 }
 
 /**
@@ -76,6 +87,69 @@ interface RoomChatPlugin {
 
 /** 给只关心其中一两个回调的插件用的空实现（Kotlin / Java 都可以继承）。 */
 open class RoomChatAdapter : RoomChatPlugin
+
+/**
+ * 房间互动扩展点（客户端）。
+ *
+ * 宿主只在有插件注册时，才在右键**自己的**房间成员胶囊时弹出二级互动菜单，
+ * 选中后向整个房间广播并播放对应的房间互动动画特效。
+ */
+interface RoomInteractionPlugin {
+    /** 菜单分组标题。 */
+    val title: String get() = "房间互动"
+
+    /** 右键自己胶囊时展示的全房间互动选项；宿主最多显示 8 个。 */
+    fun actions(): List<RoomInteractionAction> = emptyList()
+
+    /** 生成收到房间互动事件时展示的简短提示；返回 null 使用事件自带文案。 */
+    fun formatNotice(event: PartyInteractionEvent, myId: String): String? = null
+}
+
+/** 房间互动插件的空实现，方便只重写部分方法。 */
+open class RoomInteractionAdapter : RoomInteractionPlugin
+
+/**
+ * 左侧 Dock 悬停提示扩展点（客户端可选插件）。
+ *
+ * 宿主只在有插件注册且设置里开启时，才在鼠标悬停左侧竖坞图标时于右侧弹出文字胶囊提示。
+ */
+interface DockTooltipPlugin {
+    val title: String get() = "左侧 Dock 悬停提示"
+    val description: String get() = "鼠标悬停在左侧竖坞图标上时，在右侧轻巧显示功能名称。"
+    val defaultDelayMs: Int get() = 180
+
+    /** 按导航项标识定制显示文案；返回 null 表示该项不展示提示。 */
+    fun labelFor(itemKey: String, defaultLabel: String): String? = defaultLabel
+}
+
+open class DockTooltipAdapter : DockTooltipPlugin
+
+/** 由「音乐情绪沉浸」插件提取的窗口氛围色板。 */
+data class BackdropMoodPalette(
+    val primaryArgb: Int,
+    val secondaryArgb: Int,
+    /** 浅色主题下额外叠加的柔焦封面透出透明度（建议 0.04f..0.18f）。 */
+    val lightCoverAlpha: Float = 0.09f,
+    /** 环境光晕倍率（建议 0.6f..1.6f）。 */
+    val glowBoost: Float = 1.0f,
+)
+
+/**
+ * 音乐情绪沉浸背景扩展点（客户端插件）。
+ *
+ * 宿主将当前播放封面降采样成小尺寸 ARGB 像素数组后交给 [extractMood]，
+ * 插件返回柔和的双氛围主色与柔焦参数，使浅色/深色/玻璃背景色温随切歌自然流动。
+ */
+interface BackdropMoodPlugin {
+    val title: String get() = "音乐情绪沉浸"
+    val description: String get() = "根据当前播放歌曲的专辑封面提取柔和色调，让窗口空气色温随切歌自然流动。"
+
+    fun extractMood(argbPixels: IntArray, width: Int, height: Int, isLight: Boolean): BackdropMoodPalette?
+}
+
+open class BackdropMoodAdapter : BackdropMoodPlugin {
+    override fun extractMood(argbPixels: IntArray, width: Int, height: Int, isLight: Boolean): BackdropMoodPalette? = null
+}
 
 /**
  * 音频后处理。宿主会在每个解码出的 PCM 块上调用 [process]。

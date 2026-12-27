@@ -14,10 +14,26 @@
             Source="$(var.RoomChatPluginJar)"
             KeyPath="yes" />
         </Component>
+        <Component Id="RoomInteractPluginComponent" Guid="A7F42D9E-3C81-4B62-9F10-6E2D8C4A5B19" Win64="yes">
+          <File
+            Id="RoomInteractPluginJar"
+            Name="room-interact-plugin.jar"
+            Source="$(var.RoomInteractPluginJar)"
+            KeyPath="yes" />
+        </Component>
+        <Component Id="MoodBackdropPluginComponent" Guid="5E8B31D4-7A26-4F91-B802-3C9D14E6A753" Win64="yes">
+          <File
+            Id="MoodBackdropPluginJar"
+            Name="mood-backdrop-plugin.jar"
+            Source="$(var.MoodBackdropPluginJar)"
+            KeyPath="yes" />
+        </Component>
       </Directory>
     </DirectoryRef>
-    <Feature Id="RoomChatPluginFeature" Title="房间聊天插件" Level="1">
+    <Feature Id="RoomChatPluginFeature" Title="内置插件" Level="1">
       <ComponentRef Id="RoomChatPluginComponent" />
+      <ComponentRef Id="RoomInteractPluginComponent" />
+      <ComponentRef Id="MoodBackdropPluginComponent" />
     </Feature>
   </Fragment>
 </Wix>

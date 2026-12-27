@@ -2,7 +2,8 @@
 
 > 状态：v1，接口在 `app.listentogether.core.plugin`（客户端）和
 > `app.listentogether.server.plugin`（服务端）包里，随程序一起发布。
-> 客户端扩展点：音频后处理（PCM）、歌词源、**房间聊天**；服务端扩展点：**房间聊天**。
+> 客户端扩展点：音频后处理（PCM）、歌词源、**房间聊天**、**房间互动**、**音乐情绪沉浸**、**左侧 Dock 悬停提示**；
+> 服务端扩展点：**房间聊天**、**通用房间扩展通道（`ServerRoomExtension`）**、**插件自定义 HTTP 路由（`/api/plugin/<pluginId>/*`）**。
 > 改宿主 UI 或替换音源实现仍不开放，留到后续版本。
 
 ## 一、最小客户端插件（可直接用 docs/plugin-example）
@@ -59,6 +60,9 @@ DemoPlugin
 | `LyricsProvider` | `fetch(trackId, title, artist)` 返回 LRC 文本；内置歌词为空时按注册顺序询问，在后台线程调用 |
 | `RoomChatPlugin` | 房间聊天卡片：文案、快捷短语、发送前 / 显示前处理；消息收发和卡片切换仍由宿主负责 |
 | `RoomChatAdapter` | 只关心其中一两个回调时的空实现，可以直接继承 |
+| `RoomInteractionPlugin` | 房间互动插件：右键自己的房间成员胶囊展开二级菜单，向全房触发互动特效（如送爱心 / 点赞 / 泼墨水） |
+| `BackdropMoodPlugin` | 音乐情绪沉浸：从降采样封面像素提取双色氛围，舞台页全屏渲染、其他页收敛在底部播放胶囊内 |
+| `DockTooltipPlugin` | 左侧 Dock 悬停提示（可选插件）：悬停竖坞图标时在右侧浮现名称胶囊，并在设置 → 外观显示专属选项 |
 
 约束：
 
@@ -125,8 +129,10 @@ class MyChatServerPlugin : ServerPlugin {
 | 类型 | 作用 |
 |---|---|
 | `ServerPlugin` | 入口：`id`/`name`/`version`/`description` + `onLoad(context)` |
-| `ServerPluginContext` | `serverVersion`、`dataDir`、`log(message)`、`registerRoomChat(handler)` |
-| `RoomChatHandler` | `onChat`、`history`、`onJoin`、`onLeave`、`onRoomClosed`；`RoomChatHandlerAdapter` 是空实现 |
+| `ServerPluginContext` | `serverVersion`、`dataDir`、`log(message)`、`registerRoomChat`、`registerRoomExtension`、`registerHttpHandler` |
+| `RoomChatHandler` | `onChat`、`history`、`exportHistory`、`onJoin`、`onLeave`、`onRoomClosed`；`RoomChatHandlerAdapter` 是空实现 |
+| `ServerRoomExtension` | **推荐给所有新服务端插件**：接入通用 `type = "plugin"` WebSocket 房间消息总线与进离房/关房生命周期，通过 `RoomPluginHost` 广播或单发消息，无需修改服务端主程序 |
+| `ServerPluginHttpHandler` | 注册插件专属 HTTP 接口（自动挂载到 `/api/plugin/<pluginId>/*`），适合导出、查询、配置等需求 |
 | `RoomChatEvent` | `room` / `sender` / `message` 三个只读快照 |
 | `RoomChatMessage` | `id` / `fromId` / `from` / `text` / `at` / `system`；`id`、`at` 留空时宿主补齐 |
 

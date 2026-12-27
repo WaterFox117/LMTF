@@ -1,12 +1,20 @@
 package app.listentogether.ui.pages
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -49,14 +57,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import app.listentogether.core.Page
 import app.listentogether.core.RepeatMode
 import app.listentogether.core.formatDuration
@@ -108,6 +122,16 @@ fun StagePage() {
             EmptyStage()
             return@BoxWithConstraints
         }
+        val coverScale by animateFloatAsState(
+            targetValue = if (state.playing) 1f else 0.945f,
+            animationSpec = spring(stiffness = 280f, dampingRatio = 0.78f),
+            label = "stageCoverBreath",
+        )
+        val shadowStrength by animateFloatAsState(
+            targetValue = if (state.playing) 1f else 0.55f,
+            animationSpec = tween(260),
+            label = "stageCoverShadow",
+        )
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Row(Modifier.width(contentWidth).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
             // 左：封面 + 进度 + 控制
@@ -116,16 +140,20 @@ fun StagePage() {
                     Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
+                        .graphicsLayer {
+                            scaleX = coverScale
+                            scaleY = coverScale
+                        }
                         // 投影自己画，不用 Modifier.shadow：它会为阴影单开一个矩形图层，
                         // 在某些合成路径下圆角之外会露出一个小方块（浅色主题下最明显）。
                         // 这里用几层由外到内的圆角矩形叠出柔和感，形状全部是圆的。
                         .drawBehind {
                             val radius = 30.dp.toPx()
-                            val spread = 16.dp.toPx()
+                            val spread = 16.dp.toPx() * shadowStrength
                             for (layer in 6 downTo 1) {
                                 val s = spread * layer / 6f
                                 drawRoundRect(
-                                    color = Color.Black.copy(alpha = 0.032f),
+                                    color = Color.Black.copy(alpha = 0.032f * shadowStrength),
                                     topLeft = Offset(-s * 0.35f, s * 0.45f),
                                     size = Size(size.width + s * 0.7f, size.height + s * 0.55f),
                                     cornerRadius = CornerRadius(radius + s * 0.25f),
@@ -240,23 +268,43 @@ fun StagePage() {
                             fontSize = 14.sp,
                         )
                     } else {
-                        LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            itemsIndexed(lyrics.lines) { index, line ->
-                                val isActive = index == active
-                                Text(
-                                    line.text.ifBlank { "…" },
-                                    color = if (isActive) AppColors.text else AppColors.textFaint,
-                                    fontSize = if (isActive) 22.sp else 18.sp,
-                                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
-                                    lineHeight = if (isActive) 34.sp else 30.sp,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(if (isActive) AppColors.hover else Color.Transparent)
-                                        .clickable { app.player.seekTo(line.timeMs) }
-                                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                                )
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                // 上下柔和羽化遮罩：彻底消除歌词滚动时被区域边界硬刀截断的生硬感。
+                                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                                .drawWithContent {
+                                    drawContent()
+                                    val topFade = (34.dp.toPx() / size.height).coerceIn(0.04f, 0.16f)
+                                    val bottomFade = (54.dp.toPx() / size.height).coerceIn(0.06f, 0.24f)
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            0f to Color.Transparent,
+                                            topFade to Color.Black,
+                                            (1f - bottomFade) to Color.Black,
+                                            1f to Color.Transparent,
+                                        ),
+                                        blendMode = BlendMode.DstIn,
+                                    )
+                                },
+                        ) {
+                            LazyColumn(
+                                Modifier.fillMaxSize(),
+                                state = listState,
+                                contentPadding = PaddingValues(top = 20.dp, bottom = 52.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                itemsIndexed(lyrics.lines) { index, line ->
+                                    StageLyricLine(
+                                        text = line.text.ifBlank { "…" },
+                                        isActive = index == active,
+                                        distance = if (active >= 0) abs(index - active) else 2,
+                                        showActiveBox = app.config.highlightActiveLyricBox,
+                                        onClick = { app.player.seekTo(line.timeMs) },
+                                    )
+                                }
                             }
-                            item { Spacer(Modifier.height(40.dp)) }
                         }
                     }
                     val next = state.queue.getOrNull(state.index + 1)
@@ -278,6 +326,59 @@ fun StagePage() {
 }
 
 @Composable
+private fun StageLyricLine(
+    text: String,
+    isActive: Boolean,
+    distance: Int,
+    showActiveBox: Boolean,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val targetAlpha = when {
+        isActive -> 1f
+        hovered -> 0.88f
+        distance == 1 -> 0.60f
+        distance == 2 -> 0.42f
+        else -> 0.28f
+    }
+    val alpha by animateFloatAsState(
+        targetValue = targetAlpha,
+        animationSpec = tween(220),
+        label = "lyricAlpha",
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (isActive) AppColors.text else AppColors.textDim,
+        animationSpec = tween(200),
+        label = "lyricColor",
+    )
+    val boxBg by animateColorAsState(
+        targetValue = when {
+            isActive && showActiveBox -> AppColors.hover
+            hovered -> AppColors.hover
+            else -> Color.Transparent
+        },
+        animationSpec = tween(160),
+        label = "lyricBoxBg",
+    )
+    // 直接使用 22sp / 18sp 自然排版（不做外溢 graphicsLayer 缩放），确保圆角底框始终严丝合缝包裹文字不裁边。
+    Text(
+        text = text,
+        color = textColor,
+        fontSize = if (isActive) 22.sp else 18.sp,
+        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+        lineHeight = if (isActive) 34.sp else 30.sp,
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(boxBg)
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .graphicsLayer { this.alpha = alpha },
+    )
+}
+
+@Composable
 private fun PlayOrb(buffering: Boolean, playing: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
@@ -290,14 +391,14 @@ private fun PlayOrb(buffering: Boolean, playing: Boolean, onClick: () -> Unit) {
         if (buffering) {
             androidx.compose.material3.CircularProgressIndicator(
                 modifier = Modifier.size(26.dp),
-                color = Color(0xFF23101A),
+                color = AppColors.onAccent,
                 strokeWidth = 2.6.dp,
             )
         } else {
             Icon(
                 if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 contentDescription = if (playing) "暂停" else "播放",
-                tint = Color(0xFF23101A),
+                tint = AppColors.onAccent,
                 modifier = Modifier.size(30.dp),
             )
         }

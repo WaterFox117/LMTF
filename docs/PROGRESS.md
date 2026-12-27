@@ -2,7 +2,7 @@
 
 > 目的：新会话不必翻聊天记录就能接上进度。这里只记「现状 / 为什么 / 下一步」，
 > 设计层面的硬规则在 [DESIGN.md](DESIGN.md)，分层与协议在 [ARCHITECTURE.md](ARCHITECTURE.md)。
-> 最近更新：2026-12-26，版本 1.7.1。
+> 最近更新：2026-12-28，版本 1.8.0。
 
 ## 一、现在长什么样
 
@@ -441,3 +441,24 @@ adb install -r build/outputs/apk/debug/listentogether-debug.apk
   便携 zip 自动带上它；MSI 通过 `packaging/wix/chat-plugin.wxs` 把插件装到安装根目录；
   服务端 zip 自带 `plugins/room-chat-plugin.jar`。
 - `package-msi.ps1` 只把 `main.wxs` / `ui.wxf` 交给 jpackage，插件片段单独编译后参与 light 链接。
+
+## 二十二、2026-12-28 1.8.0
+
+- **房间聊天体验与持久化升级**：
+  - `RoomChatContent` 重塑聊天气泡、系统消息浅色配色与一体化输入栏；预设短语改为仅在鼠标悬停输入框时弹性浮现于上方，随鼠标灵动微动，且当鼠标朝某颗气泡移动时立刻刹停等待点击（仅真正悬停气泡上才亮悬停态）；
+  - 新增 `ChatHistoryStore`（`commonMain`），按「服务器 + 房间口令」将聊天记录持久化到 `chat_history.json`，退出重进或重启不再丢失，自动去重合并；
+  - 修复 `RoomChatServerPlugin` 在公共 / 常驻房间无人时误清历史的问题；服务端新增 `GET /api/rooms/{code}/chat/export` 与 Web 控制台一键导出 `.txt`（带 UTF-8 BOM）。
+- **服务端通用插件底座（零改服务端扩展）**：
+  - 服务端新增通用 `type = "plugin"` WebSocket 房间消息总线（`ServerRoomExtension` + `RoomPluginHost`，未装服务端插件时透明中继）以及插件专属 HTTP 路由 `/api/plugin/<pluginId>/*`（`ServerPluginHttpHandler`）；后续开发新插件只需放 jar 进 `plugins/`，无需修改服务端核心。
+- **三个全新第一方插件模块**：
+  - `room-interact-plugin`（双端默认打包）：基于通用插件通道实现，右键自己的房间成员胶囊展开二级菜单，向全房触发送爱心 ❤️ / 点赞 👍 / 泼墨水特效；会话级记录已播事件彻底避免切页重播；
+  - `mood-backdrop-plugin`（客户端默认打包）：HSV 色相分桶提取封面情绪双色，**仅在舞台页全屏沉浸，其他页面收敛在底部播放胶囊内**，保护浏览页固定视觉搭配；可在设置 → 外观开关与调浓度；
+  - `dock-tooltip-plugin`（客户端可选插件，输出到 `dist/optional-plugins/`）：安装后悬停左侧竖坞在右侧弹出名称胶囊，并在设置 → 外观出现开关与延迟项。
+- **界面美学与易用性打磨**：
+  - 美化 `RoomCardSwitcher`、`MemberPill` 与 `QualitySelector` 弹出菜单；新增 `AppColors.onAccent` 提亮浅色主题主按钮与图标，清除浅色下残留透明白 hover；
+  - 舞台页封面加入播放/暂停呼吸缩放，歌词区加入上下柔和羽化遮罩并在 设置 → 外观 → 歌词 新增「当前进度歌词常驻显示灰底方框」开关；
+  - `QueueDrawer` 改为标题栏下方 24dp 圆角悬浮岛，不再遮挡右上角窗口控制按钮；
+  - 设置 → 外观 新增 **一式（旧版，默认）/ 二式（新版）** 页面转场一键切换；
+  - 灵动岛精雕：纯深底 + 极淡内层封面微光、取消本体悬停提亮、保留三根对称音浪、信息卡去进度线（歌手名可在设置中开启）、控制台精调主题粉播放键与 2.5dp 精致进度线；
+  - 设置 → 账号卡片底部新增「用户头像来源（网易云 / QQ 音乐）」切换并同步至房间成员胶囊；
+  - 发现音乐页右上角改为网易云 ↔ QQ 音乐一键切换发现页，补齐 QQ 音乐推荐歌单与 6 大热榜。

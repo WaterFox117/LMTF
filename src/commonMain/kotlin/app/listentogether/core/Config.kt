@@ -29,6 +29,10 @@ data class AppConfig(
     /** QQ 扫码登录的续期凭证（JSON）；旧版手动 Cookie 登录时为空。 */
     val qqRenewal: String = "",
     val lastSource: String = "NETEASE",
+    /** 发现音乐页当前展示的音源：NETEASE / QQ。 */
+    val homeSource: String = "NETEASE",
+    /** 用户头像来源：NETEASE（网易云）/ QQ（QQ 音乐）。 */
+    val avatarSource: String = "NETEASE",
     val roomPort: Int = 25888,
     val nickname: String = "",
     val accent: String = "pink",
@@ -36,6 +40,16 @@ data class AppConfig(
     val theme: String = "LIGHT",
     /** 界面字体家族名；空 = 默认 Sans Serif。 */
     val fontFamily: String = "",
+    /** 页面转场样式：STYLE_1 = 一式（旧版，默认），STYLE_2 = 二式（新版空间纵深转场）。 */
+    val pageTransition: String = "STYLE_1",
+    /** 舞台页当前播放到的歌词是否常驻显示灰底方框（默认开启）。 */
+    val highlightActiveLyricBox: Boolean = true,
+    /** 左侧 Dock 悬停提示插件设置（仅安装 dock-tooltip-plugin 后生效）。 */
+    val dockTooltipEnabled: Boolean = true,
+    val dockTooltipDelayMs: Int = 180,
+    /** 音乐情绪沉浸插件设置（仅安装 mood-backdrop-plugin 后生效）。 */
+    val moodBackdropEnabled: Boolean = true,
+    val moodBackdropIntensity: Float = 1.0f,
     val quality: String = "exhigh",
     /** 设置页上次停留的分组（账号/播放/外观/一起听/关于）。 */
     val settingsSection: Int = 0,
@@ -47,7 +61,9 @@ data class AppConfig(
     /** 灵动岛背景：glass（半透明深色玻璃）/ black（纯黑）。 */
     val islandBackground: String = "glass",
     /** 玻璃背景的不透明度 0.4–1；纯黑背景时忽略。 */
-    val islandOpacity: Float = 0.8f,
+    val islandOpacity: Float = 0.90f,
+    /** 信息卡展开态是否在歌名下方显示歌手名（默认关，控制台始终不显示）。 */
+    val islandInfoShowArtist: Boolean = false,
     /** 点击穿透：开启后鼠标直接落到灵动岛后面的窗口。 */
     val islandClickThrough: Boolean = false,
     /** 灵动岛整体缩放，0.8–1.4。 */

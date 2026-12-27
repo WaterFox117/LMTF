@@ -14,6 +14,8 @@ class ServerPluginManager {
     private val lock = Any()
     private val loaded = mutableListOf<ServerPluginInfo>()
     private var chat: ChatRegistration? = null
+    private val roomExtensions = LinkedHashMap<String, ServerRoomExtension>()
+    private val httpHandlers = LinkedHashMap<String, ServerPluginHttpHandler>()
 
     private data class ChatRegistration(val pluginId: String, val handler: RoomChatHandler)
 
@@ -28,6 +30,9 @@ class ServerPluginManager {
 
     val hasRoomChat: Boolean
         get() = synchronized(lock) { chat != null }
+
+    val roomExtensionIds: List<String>
+        get() = synchronized(lock) { roomExtensions.keys.toList() }
 
     fun register(plugin: ServerPlugin, dataDir: String, serverVersion: String): Boolean {
         val pluginId = plugin.id
@@ -46,9 +51,11 @@ class ServerPluginManager {
             false
         }
         if (!loadedOk) {
-            // onLoad 里已经注册了聊天扩展、然后又抛异常：把这次注册回滚，别留下半启用状态。
+            // onLoad 里已经注册了扩展、然后又抛异常：把这次注册回滚，别留下半启用状态。
             synchronized(lock) {
                 if (chat !== previousChat && chat?.pluginId == pluginId) chat = previousChat
+                roomExtensions.remove(pluginId)
+                httpHandlers.remove(pluginId)
             }
             return false
         }
@@ -84,6 +91,16 @@ class ServerPluginManager {
         }
     }
 
+    fun exportHistory(room: RoomInfo): List<RoomChatMessage>? {
+        val registration = synchronized(lock) { chat } ?: return null
+        return try {
+            registration.handler.exportHistory(room)
+        } catch (error: Throwable) {
+            logger.warn("server plugin [{}] exportHistory 失败", registration.pluginId, error)
+            null
+        }
+    }
+
     fun onJoin(room: RoomInfo, member: RoomMember): List<RoomChatMessage> {
         val registration = synchronized(lock) { chat } ?: return emptyList()
         return try {
@@ -105,11 +122,83 @@ class ServerPluginManager {
     }
 
     fun onRoomClosed(room: RoomInfo) {
-        val registration = synchronized(lock) { chat } ?: return
-        try {
-            registration.handler.onRoomClosed(room)
+        val chatReg = synchronized(lock) { chat }
+        if (chatReg != null) {
+            try {
+                chatReg.handler.onRoomClosed(room)
+            } catch (error: Throwable) {
+                logger.warn("server plugin [{}] onRoomClosed 失败", chatReg.pluginId, error)
+            }
+        }
+        val extensions = synchronized(lock) { roomExtensions.entries.map { it.key to it.value } }
+        for ((pluginId, extension) in extensions) {
+            try {
+                extension.onRoomClosed(room)
+            } catch (error: Throwable) {
+                logger.warn("server plugin [{}] extension.onRoomClosed 失败", pluginId, error)
+            }
+        }
+    }
+
+    suspend fun dispatchPluginMessage(
+        pluginId: String,
+        message: RoomPluginMessage,
+        hostFactory: (String) -> RoomPluginHost,
+    ): Boolean {
+        val extension = synchronized(lock) { roomExtensions[pluginId] } ?: return false
+        return try {
+            extension.onMessage(message, hostFactory(pluginId))
+            true
         } catch (error: Throwable) {
-            logger.warn("server plugin [{}] onRoomClosed 失败", registration.pluginId, error)
+            logger.warn("server plugin [{}] onMessage({}) 失败", pluginId, message.action, error)
+            false
+        }
+    }
+
+    suspend fun dispatchExtensionJoin(
+        room: RoomInfo,
+        member: RoomMember,
+        hostFactory: (String) -> RoomPluginHost,
+    ) {
+        val extensions = synchronized(lock) { roomExtensions.entries.map { it.key to it.value } }
+        for ((pluginId, extension) in extensions) {
+            try {
+                extension.onJoin(room, member, hostFactory(pluginId))
+            } catch (error: Throwable) {
+                logger.warn("server plugin [{}] extension.onJoin 失败", pluginId, error)
+            }
+        }
+    }
+
+    suspend fun dispatchExtensionLeave(
+        room: RoomInfo,
+        member: RoomMember,
+        hostFactory: (String) -> RoomPluginHost,
+    ) {
+        val extensions = synchronized(lock) { roomExtensions.entries.map { it.key to it.value } }
+        for ((pluginId, extension) in extensions) {
+            try {
+                extension.onLeave(room, member, hostFactory(pluginId))
+            } catch (error: Throwable) {
+                logger.warn("server plugin [{}] extension.onLeave 失败", pluginId, error)
+            }
+        }
+    }
+
+    suspend fun handleHttp(
+        pluginId: String,
+        request: PluginHttpRequest,
+        hostFactory: (String) -> RoomPluginHost,
+    ): PluginHttpResponse? {
+        val handler = synchronized(lock) { httpHandlers[pluginId] } ?: return null
+        return try {
+            handler.handle(request, hostFactory(pluginId))
+        } catch (error: Throwable) {
+            logger.warn("server plugin [{}] http {} {} 失败", pluginId, request.method, request.path, error)
+            PluginHttpResponse(
+                status = 500,
+                body = """{"ok":false,"error":"插件处理请求失败"}""".toByteArray(Charsets.UTF_8),
+            )
         }
     }
 
@@ -134,6 +223,16 @@ class ServerPluginManager {
                 chat = ChatRegistration(pluginId, handler)
             }
             logger.info("server plugin [{}] 注册房间聊天", pluginId)
+        }
+
+        override fun registerRoomExtension(extension: ServerRoomExtension) {
+            synchronized(lock) { roomExtensions[pluginId] = extension }
+            logger.info("server plugin [{}] 注册通用房间扩展", pluginId)
+        }
+
+        override fun registerHttpHandler(handler: ServerPluginHttpHandler) {
+            synchronized(lock) { httpHandlers[pluginId] = handler }
+            logger.info("server plugin [{}] 注册 HTTP 路由 /api/plugin/{}/*", pluginId, pluginId)
         }
     }
 }

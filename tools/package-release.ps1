@@ -1,4 +1,4 @@
-# 一起听 · 新版完整打包入口
+﻿# 一起听 · 新版完整打包入口
 #
 # 用法（仓库根目录）：
 #   pwsh tools/package-release.ps1
@@ -31,6 +31,15 @@ if (-not $SkipServer) {
     & (Join-Path $PSScriptRoot 'package-server.ps1')
     if ($LASTEXITCODE -ne 0) { throw "服务端打包失败（$LASTEXITCODE）" }
 }
+
+Write-Step '构建可选客户端插件（输出到 dist\optional-plugins\）'
+$optArgs = @('--console=plain', ':dock-tooltip-plugin:jar')
+if (Test-Path (Join-Path $root '.gradle-home')) { $optArgs = @('-g', '.gradle-home') + $optArgs }
+& (Join-Path $root 'gradlew.bat') @optArgs
+if ($LASTEXITCODE -ne 0) { throw "可选插件构建失败（$LASTEXITCODE）" }
+$optDir = Join-Path $distDir 'optional-plugins'
+New-Item -ItemType Directory -Force -Path $optDir | Out-Null
+Copy-Item -LiteralPath (Join-Path $root 'dock-tooltip-plugin\build\libs\dock-tooltip-plugin.jar') -Destination $optDir -Force
 
 Write-Step '同步 dist 文档'
 Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination (Join-Path $distDir 'README.md') -Force
@@ -108,7 +117,8 @@ if (Test-Path -LiteralPath $serverExtracted) {
         @((Join-Path $root 'server\Dockerfile'), 'Dockerfile'),
         @((Join-Path $root 'server\docker-compose.yml'), 'docker-compose.yml'),
         @((Join-Path $root 'server\plugins\README.txt'), 'plugins\README.txt'),
-        @((Join-Path $root 'room-chat-plugin\build\libs\room-chat-plugin.jar'), 'plugins\room-chat-plugin.jar')
+        @((Join-Path $root 'room-chat-plugin\build\libs\room-chat-plugin.jar'), 'plugins\room-chat-plugin.jar'),
+        @((Join-Path $root 'room-interact-plugin\build\libs\room-interact-plugin.jar'), 'plugins\room-interact-plugin.jar')
     )
     foreach ($pair in $serverFiles) {
         if (Test-Path -LiteralPath $pair[0]) {

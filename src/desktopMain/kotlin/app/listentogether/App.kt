@@ -1,10 +1,18 @@
 package app.listentogether
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -229,7 +237,7 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, uiScale:
                 // 圆角只由窗口形状负责（SetWindowRgn + Win11 DWM 圆角）。这里再 clip 一层会和
                 // 系统圆角半径不一致，两层曲线之间会露出一圈黑色/透明白边。
                 Box(Modifier.fillMaxSize()) {
-                    Backdrop(cover, windowTransparent, acrylicOn)
+                    Backdrop(cover, windowTransparent, acrylicOn, allowMood = onStage)
                     Column(Modifier.fillMaxSize()) {
                         TitleBar(window, windowState, onExit, sidebarWidth)
                         Row(
@@ -239,14 +247,47 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, uiScale:
                                 .padding(start = contentStart, end = 18.dp),
                         ) {
                             Box(Modifier.weight(1f).fillMaxHeight()) {
-                                Crossfade(app.page, label = "page") { page ->
-                                    when (page) {
-                                        is Page.Stage -> StagePage()
-                                        is Page.Home -> HomePage()
-                                        is Page.Search -> SearchPage()
-                                        is Page.Party -> PartyPage()
-                                        is Page.Settings -> SettingsPage()
-                                        is Page.PlaylistDetail -> PlaylistPage(page.playlist)
+                                if (app.config.pageTransition == "STYLE_2") {
+                                    // 二式（新版）：区分平级导航轻滑与歌单/舞台钻取纵深缩放。
+                                    AnimatedContent(
+                                        targetState = app.page,
+                                        transitionSpec = {
+                                            val targetIsDetail = targetState is Page.Stage || targetState is Page.PlaylistDetail
+                                            val initialIsDetail = initialState is Page.Stage || initialState is Page.PlaylistDetail
+                                            when {
+                                                targetIsDetail && !initialIsDetail -> {
+                                                    (fadeIn(tween(240, easing = LinearOutSlowInEasing)) +
+                                                        scaleIn(tween(260, easing = LinearOutSlowInEasing), initialScale = 0.965f)) togetherWith
+                                                        (fadeOut(tween(160, easing = FastOutLinearInEasing)) +
+                                                            scaleOut(tween(180, easing = FastOutLinearInEasing), targetScale = 1.02f))
+                                                }
+                                                !targetIsDetail && initialIsDetail -> {
+                                                    (fadeIn(tween(230, easing = LinearOutSlowInEasing)) +
+                                                        scaleIn(tween(240, easing = LinearOutSlowInEasing), initialScale = 1.02f)) togetherWith
+                                                        (fadeOut(tween(160, easing = FastOutLinearInEasing)) +
+                                                            scaleOut(tween(180, easing = FastOutLinearInEasing), targetScale = 0.965f))
+                                                }
+                                                else -> {
+                                                    val dir = if (pageOrder(targetState) >= pageOrder(initialState)) 1 else -1
+                                                    (fadeIn(tween(210, easing = LinearOutSlowInEasing)) +
+                                                        slideInVertically(tween(230, easing = LinearOutSlowInEasing)) {
+                                                            dir * (it / 32).coerceIn(10, 24)
+                                                        }) togetherWith
+                                                        (fadeOut(tween(150, easing = FastOutLinearInEasing)) +
+                                                            slideOutVertically(tween(160, easing = FastOutLinearInEasing)) {
+                                                                -dir * (it / 40).coerceIn(8, 18)
+                                                            })
+                                                }
+                                            }
+                                        },
+                                        label = "page-style-2",
+                                    ) { page ->
+                                        PageHost(page)
+                                    }
+                                } else {
+                                    // 一式（旧版，默认）：原汁原味柔和 Crossfade。
+                                    Crossfade(app.page, label = "page") { page ->
+                                        PageHost(page)
                                     }
                                 }
                             }
@@ -526,5 +567,26 @@ private fun BoxScope.ResizeHandles(window: ComposeWindow) {
                 }
             },
     )
+}
+
+@Composable
+private fun PageHost(page: Page) {
+    when (page) {
+        is Page.Stage -> StagePage()
+        is Page.Home -> HomePage()
+        is Page.Search -> SearchPage()
+        is Page.Party -> PartyPage()
+        is Page.Settings -> SettingsPage()
+        is Page.PlaylistDetail -> PlaylistPage(page.playlist)
+    }
+}
+
+private fun pageOrder(page: Page): Int = when (page) {
+    is Page.Stage -> 0
+    is Page.Home -> 1
+    is Page.Search -> 2
+    is Page.Party -> 3
+    is Page.Settings -> 4
+    is Page.PlaylistDetail -> 5
 }
 

@@ -1,5 +1,8 @@
 package app.listentogether.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -19,61 +22,179 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import app.listentogether.core.Log
+import app.listentogether.core.plugin.BackdropMoodPalette
+import app.listentogether.ui.LocalApp
 import app.listentogether.ui.LocalImageLoader
 import app.listentogether.ui.theme.AppColors
 import app.listentogether.ui.theme.AppTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-/**
- * 全窗口背景。
- *
- * 液态玻璃 / 浅色：**不盖不透明底**，只铺一层薄薄的色纱，让 DWM 的亚克力（桌面模糊）透上来。
- * 三种状态：
- *  - transparent + acrylic：薄纱 + 桌面模糊，真正的液态玻璃；
- *  - transparent + 无 acrylic（JNA/DWM 失败）：压到接近不透明的磨砂，绝不把锐利的桌面漏出来；
- *  - 窗口本身不透明（非 D3D 渲染）：退回“封闭”的深色 / 米白底 + 模糊封面。
- * 深色：不透明底色 + 当前封面重度模糊，走“封闭”的暗色氛围。
- */
+/** 由情绪插件提取并缓存好的封面氛围数据，供舞台页全屏背景和底部播放胶囊共享。 */
+data class CoverMoodState(
+    val bitmap: ImageBitmap? = null,
+    val palette: BackdropMoodPalette? = null,
+    val active: Boolean = false,
+    val intensity: Float = 1f,
+)
+
+private object CoverMoodCache {
+    private val cache = LinkedHashMap<String, BackdropMoodPalette>()
+    private const val MAX = 24
+
+    fun get(key: String): BackdropMoodPalette? = cache[key]
+
+    fun put(key: String, value: BackdropMoodPalette) {
+        cache[key] = value
+        while (cache.size > MAX) {
+            val oldest = cache.keys.firstOrNull() ?: break
+            cache.remove(oldest)
+        }
+    }
+}
+
+/** 共享读取当前封面的音乐情绪氛围：同首歌切页时命中缓存，零重复采样。 */
 @Composable
-fun Backdrop(coverUrl: String, transparent: Boolean = false, acrylic: Boolean = false) {
+fun rememberCoverMood(coverUrl: String, enabled: Boolean): CoverMoodState {
+    val app = LocalApp.current
     val loader = LocalImageLoader.current
-    val theme = AppColors.theme
+    val isLight = AppColors.isLight
+    val moodPlugin = app.plugins.backdropMood
+    val active = enabled && moodPlugin != null && app.config.moodBackdropEnabled
+    val intensity = app.config.moodBackdropIntensity.coerceIn(0.4f, 1.6f)
+
     val bitmap by produceState<ImageBitmap?>(initialValue = null, coverUrl) {
         value = if (coverUrl.isBlank()) null else runCatching { loader.load(coverUrl) }.getOrNull()
     }
 
+    val palette by produceState<BackdropMoodPalette?>(
+        initialValue = null,
+        coverUrl,
+        bitmap,
+        moodPlugin,
+        active,
+        isLight,
+    ) {
+        val image = bitmap
+        val plugin = moodPlugin
+        if (!active || image == null || plugin == null) {
+            value = null
+            return@produceState
+        }
+        val cacheKey = "$coverUrl|$isLight|${plugin::class.qualifiedName}"
+        CoverMoodCache.get(cacheKey)?.let {
+            value = it
+            return@produceState
+        }
+        value = withContext(Dispatchers.Default) {
+            runCatching {
+                val (pixels, sw, sh) = sampleBitmapGrid(image, gridSize = 20)
+                plugin.extractMood(pixels, sw, sh, isLight)?.also { extracted ->
+                    CoverMoodCache.put(cacheKey, extracted)
+                }
+            }.onFailure { error ->
+                Log.e("backdrop mood plugin 提取氛围色失败", error)
+            }.getOrNull()
+        }
+    }
+
+    return CoverMoodState(
+        bitmap = bitmap,
+        palette = palette,
+        active = active,
+        intensity = intensity,
+    )
+}
+
+/**
+ * 全窗口背景。
+ *
+ * - 当 `allowMood = true`（仅「正在播放」舞台页）且安装了音乐情绪插件时，整屏流转专辑封面氛围色温；
+ * - 当 `allowMood = false`（曲库 / 搜索 / 歌单 / 一起听 / 设置等浏览页）时，整屏严格保持纯净可控的固定主题配色，
+ *   音乐情绪改由底部播放胶囊 `PlayerBar` 内部承载，不干扰主内容区视觉设计。
+ */
+@Composable
+fun Backdrop(
+    coverUrl: String,
+    transparent: Boolean = false,
+    acrylic: Boolean = false,
+    allowMood: Boolean = false,
+) {
+    val theme = AppColors.theme
+    val isLight = theme == AppTheme.LIGHT
+    val mood = rememberCoverMood(coverUrl, enabled = allowMood)
+    val moodActive = mood.active && mood.palette != null
+    val bitmap = mood.bitmap
+
+    val targetPrimary = if (moodActive) Color(mood.palette!!.primaryArgb) else AppColors.accent
+    val targetSecondary = if (moodActive) Color(mood.palette!!.secondaryArgb) else AppColors.violet
+    val glowPrimary by animateColorAsState(
+        targetValue = targetPrimary,
+        animationSpec = tween(520),
+        label = "moodPrimary",
+    )
+    val glowSecondary by animateColorAsState(
+        targetValue = targetSecondary,
+        animationSpec = tween(520),
+        label = "moodSecondary",
+    )
+    val glowBoost by animateFloatAsState(
+        targetValue = if (moodActive) (mood.palette!!.glowBoost * mood.intensity).coerceIn(0.45f, 1.85f) else 1f,
+        animationSpec = tween(520),
+        label = "moodBoost",
+    )
+    val lightCoverAlpha by animateFloatAsState(
+        targetValue = if (isLight && moodActive && bitmap != null) {
+            (mood.palette!!.lightCoverAlpha * mood.intensity).coerceIn(0f, 0.20f)
+        } else {
+            0f
+        },
+        animationSpec = tween(480),
+        label = "lightMoodCoverAlpha",
+    )
+
     when (theme) {
         AppTheme.DARK -> {
             Box(Modifier.fillMaxSize().background(AppColors.bg)) {
-                val image = bitmap
-                if (image != null) {
+                if (bitmap != null && allowMood) {
                     Image(
-                        bitmap = image,
+                        bitmap = bitmap,
                         contentDescription = null,
                         modifier = Modifier
                             .fillMaxSize()
                             .scale(1.35f)
                             .blur(120.dp)
-                            .alpha(0.22f),
+                            .alpha((0.22f * if (moodActive) mood.intensity.coerceIn(0.75f, 1.35f) else 1f).coerceIn(0.12f, 0.34f)),
                         contentScale = ContentScale.Crop,
                     )
                 }
-                Glow(accent = 0.16f, violet = 0.12f)
+                Glow(
+                    primary = glowPrimary,
+                    secondary = glowSecondary,
+                    primaryAlpha = (0.16f * glowBoost).coerceIn(0.06f, 0.32f),
+                    secondaryAlpha = (0.12f * glowBoost).coerceIn(0.05f, 0.26f),
+                    blend = BlendMode.Screen,
+                )
             }
         }
 
         AppTheme.GLASS -> {
             if (transparent && acrylic) {
-                // 亚克力负责桌面模糊，这里只补一层薄暗纱，保证文字对比度。
                 Box(Modifier.fillMaxSize().background(Color(0x550B0912))) {
-                    Glow(accent = 0.14f, violet = 0.10f)
+                    Glow(
+                        primary = glowPrimary,
+                        secondary = glowSecondary,
+                        primaryAlpha = (0.14f * glowBoost).coerceIn(0.06f, 0.28f),
+                        secondaryAlpha = (0.10f * glowBoost).coerceIn(0.05f, 0.22f),
+                        blend = BlendMode.Screen,
+                    )
                 }
             } else if (transparent) {
-                // 透明但没拿到桌面模糊：加深到几乎不透明的磨砂，避免露出锐利桌面。
                 Box(Modifier.fillMaxSize().background(Color(0xE60B0912))) {
-                    val image = bitmap
-                    if (image != null) {
+                    if (bitmap != null && allowMood) {
                         Image(
-                            bitmap = image,
+                            bitmap = bitmap,
                             contentDescription = null,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -83,15 +204,19 @@ fun Backdrop(coverUrl: String, transparent: Boolean = false, acrylic: Boolean = 
                             contentScale = ContentScale.Crop,
                         )
                     }
-                    Glow(accent = 0.14f, violet = 0.10f)
+                    Glow(
+                        primary = glowPrimary,
+                        secondary = glowSecondary,
+                        primaryAlpha = (0.14f * glowBoost).coerceIn(0.06f, 0.28f),
+                        secondaryAlpha = (0.10f * glowBoost).coerceIn(0.05f, 0.22f),
+                        blend = BlendMode.Screen,
+                    )
                 }
             } else {
-                // 窗口本身不透明：用不透明底 + 模糊封面撑住暗色氛围。
                 Box(Modifier.fillMaxSize().background(AppColors.bg)) {
-                    val image = bitmap
-                    if (image != null) {
+                    if (bitmap != null && allowMood) {
                         Image(
-                            bitmap = image,
+                            bitmap = bitmap,
                             contentDescription = null,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -101,51 +226,100 @@ fun Backdrop(coverUrl: String, transparent: Boolean = false, acrylic: Boolean = 
                             contentScale = ContentScale.Crop,
                         )
                     }
-                    Glow(accent = 0.14f, violet = 0.10f)
+                    Glow(
+                        primary = glowPrimary,
+                        secondary = glowSecondary,
+                        primaryAlpha = (0.14f * glowBoost).coerceIn(0.06f, 0.28f),
+                        secondaryAlpha = (0.10f * glowBoost).coerceIn(0.05f, 0.22f),
+                        blend = BlendMode.Screen,
+                    )
                 }
             }
         }
 
         AppTheme.LIGHT -> {
-            // 浅色主题的“玻璃”本来就是磨砂白：有亚克力就半透，没有就接近不透明的米白。
             val fill = when {
                 transparent && acrylic -> Color(0x4DFFFFFF)
                 transparent -> Color(0xF2F2EFF7)
                 else -> AppColors.bg
             }
             Box(Modifier.fillMaxSize().background(fill)) {
-                Glow(accent = 0.07f, violet = 0.05f)
+                if (bitmap != null && lightCoverAlpha > 0.005f) {
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .scale(1.35f)
+                            .blur(110.dp)
+                            .alpha(lightCoverAlpha),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
+                Glow(
+                    primary = glowPrimary,
+                    secondary = glowSecondary,
+                    primaryAlpha = (if (moodActive) 0.13f * glowBoost else 0.07f).coerceIn(0.04f, 0.24f),
+                    secondaryAlpha = (if (moodActive) 0.10f * glowBoost else 0.05f).coerceIn(0.03f, 0.20f),
+                    blend = if (moodActive) BlendMode.SrcOver else BlendMode.Screen,
+                )
             }
         }
     }
 }
 
-/** 两团很淡的柔光，只用来打破纯色，不做整屏渐变。 */
+/** 均匀降采样封面像素到小网格，避免给插件传递整张 800×800 大数组。 */
+private fun sampleBitmapGrid(bitmap: ImageBitmap, gridSize: Int): Triple<IntArray, Int, Int> {
+    val w = bitmap.width
+    val h = bitmap.height
+    if (w <= 0 || h <= 0) return Triple(IntArray(0), 0, 0)
+    val cols = minOf(gridSize, w)
+    val rows = minOf(gridSize, h)
+    val result = IntArray(cols * rows)
+    val single = IntArray(1)
+    var idx = 0
+    for (gy in 0 until rows) {
+        val py = ((gy + 0.5f) * h / rows).toInt().coerceIn(0, h - 1)
+        for (gx in 0 until cols) {
+            val px = ((gx + 0.5f) * w / cols).toInt().coerceIn(0, w - 1)
+            bitmap.readPixels(single, startX = px, startY = py, width = 1, height = 1)
+            result[idx++] = single[0]
+        }
+    }
+    return Triple(result, cols, rows)
+}
+
+/** 两团柔和环境光，只用来打破纯色平面，不做生硬整屏渐变。 */
 @Composable
-private fun Glow(accent: Float, violet: Float) {
+private fun Glow(
+    primary: Color,
+    secondary: Color,
+    primaryAlpha: Float,
+    secondaryAlpha: Float,
+    blend: BlendMode,
+) {
     Canvas(Modifier.fillMaxSize()) {
         val r1 = size.width * 0.62f
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(AppColors.accent.copy(alpha = accent), Color.Transparent),
+                colors = listOf(primary.copy(alpha = primaryAlpha), Color.Transparent),
                 center = Offset(size.width * 0.12f, -size.height * 0.1f),
                 radius = r1,
             ),
             radius = r1,
             center = Offset(size.width * 0.12f, -size.height * 0.1f),
-            blendMode = BlendMode.Screen,
+            blendMode = blend,
         )
         val r2 = size.width * 0.58f
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(AppColors.violet.copy(alpha = violet), Color.Transparent),
+                colors = listOf(secondary.copy(alpha = secondaryAlpha), Color.Transparent),
                 center = Offset(size.width * 0.95f, size.height * 1.02f),
                 radius = r2,
             ),
             radius = r2,
             center = Offset(size.width * 0.95f, size.height * 1.02f),
-            blendMode = BlendMode.Screen,
+            blendMode = blend,
         )
     }
 }
-

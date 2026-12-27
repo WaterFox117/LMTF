@@ -4,12 +4,14 @@ import app.listentogether.core.Log
 import app.listentogether.core.MusicSource
 import app.listentogether.core.Storage
 import app.listentogether.core.Track
+import app.listentogether.core.party.ChatHistoryStore
 import app.listentogether.core.party.CloudRequest
 import app.listentogether.core.party.CloudState
 import app.listentogether.core.party.PartyChatMessage
 import app.listentogether.core.party.PartyCommand
 import app.listentogether.core.party.PartyCommandKind
 import app.listentogether.core.party.PartyDefaults
+import app.listentogether.core.party.PartyInteractionEvent
 import app.listentogether.core.party.PartyMember
 import app.listentogether.core.party.PartyNotice
 import app.listentogether.core.party.PartyNoticeMode
@@ -97,6 +99,7 @@ class ServerPartyService(private val storage: Storage) : PartyService {
     private var lastPingAt = 0L
     private val noticeDownloads = mutableSetOf<String>()
     private val totpVault = TotpVault(storage)
+    private val chatHistory = ChatHistoryStore(storage)
     private var usedCachedSecret = false
 
     override fun attach(playback: PartyPlayback) {
@@ -133,6 +136,7 @@ class ServerPartyService(private val storage: Storage) : PartyService {
         roomCode = code.trim()
         uid = localUid()
         val cachedSecret = totpVault.get(totpScope())
+        val savedChats = chatHistory.load(chatScope())
         usedCachedSecret = totp.isBlank() && !cachedSecret.isNullOrBlank()
         val codeToSend = totp.trim().ifBlank {
             cachedSecret?.takeIf { it.isNotBlank() }?.let { totpCode(it) }.orEmpty()
@@ -150,7 +154,8 @@ class ServerPartyService(private val storage: Storage) : PartyService {
                 error = null,
                 status = "正在连接服务器…",
                 members = emptyList(),
-                chats = emptyList(),
+                chats = savedChats,
+                interactions = emptyList(),
                 snapshot = null,
                 notice = PartyNotice(),
             )
@@ -329,6 +334,8 @@ class ServerPartyService(private val storage: Storage) : PartyService {
 
     private fun totpScope(): String = "${serverCacheKey()}:$roomCode"
 
+    private fun chatScope(): String = "${serverCacheKey()}:$roomCode"
+
     private fun serverCacheKey(): String {
         val authority = httpBase().substringAfter("://").trimEnd('/')
         return buildString {
@@ -420,7 +427,34 @@ class ServerPartyService(private val storage: Storage) : PartyService {
                     timeMs = obj["at"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis(),
                     system = obj["system"]?.jsonPrimitive?.content?.toBoolean() ?: false,
                 )
-                _state.update { it.copy(chats = (it.chats + message).takeLast(200)) }
+                val merged = chatHistory.append(chatScope(), message)
+                _state.update { it.copy(chats = merged) }
+            }
+            "plugin" -> {
+                val pluginId = obj["plugin"]?.jsonPrimitive?.content.orEmpty()
+                val action = obj["action"]?.jsonPrimitive?.content.orEmpty()
+                val dataObj = obj["data"] as? JsonObject
+                if (pluginId == "lmtf.room-interact" && action == "trigger") {
+                    val actionId = dataObj?.get("action")?.jsonPrimitive?.content.orEmpty()
+                    if (actionId.isNotBlank()) {
+                        val event = PartyInteractionEvent(
+                            id = dataObj?.get("id")?.jsonPrimitive?.content.orEmpty()
+                                .ifBlank { "act-${System.currentTimeMillis()}-${Random.nextInt(1000, 9999)}" },
+                            actionId = actionId,
+                            fromId = dataObj?.get("fromId")?.jsonPrimitive?.content.orEmpty()
+                                .ifBlank { obj["fromId"]?.jsonPrimitive?.content.orEmpty() },
+                            fromName = dataObj?.get("fromName")?.jsonPrimitive?.content.orEmpty()
+                                .ifBlank { obj["fromName"]?.jsonPrimitive?.content.orEmpty() },
+                            emoji = dataObj?.get("emoji")?.jsonPrimitive?.content.orEmpty(),
+                            label = dataObj?.get("label")?.jsonPrimitive?.content.orEmpty(),
+                            text = dataObj?.get("text")?.jsonPrimitive?.content.orEmpty(),
+                            timeMs = dataObj?.get("at")?.jsonPrimitive?.longOrNull
+                                ?: obj["at"]?.jsonPrimitive?.longOrNull
+                                ?: System.currentTimeMillis(),
+                        )
+                        _state.update { it.copy(interactions = (it.interactions + event).takeLast(20)) }
+                    }
+                }
             }
             "pong" -> {
                 val sent = obj["t"]?.jsonPrimitive?.longOrNull ?: 0L
@@ -584,6 +618,38 @@ class ServerPartyService(private val storage: Storage) : PartyService {
         scope.launch {
             runCatching {
                 socket.send(Frame.Text(buildJsonObject { put("type", "chat"); put("text", clean) }.toString()))
+            }
+        }
+    }
+
+    override fun clearChatHistory() {
+        val scopeKey = chatScope()
+        if (roomCode.isNotBlank()) chatHistory.clear(scopeKey)
+        _state.update { it.copy(chats = emptyList()) }
+    }
+
+    override fun sendRoomInteraction(actionId: String) {
+        val cleanAction = actionId.trim().take(40)
+        if (cleanAction.isEmpty()) return
+        val data = buildJsonObject { put("action", cleanAction) }.toString()
+        sendPluginMessage("lmtf.room-interact", "trigger", data)
+    }
+
+    override fun sendPluginMessage(pluginId: String, action: String, dataJson: String) {
+        val cleanPlugin = pluginId.trim().take(80)
+        val cleanAction = action.trim().take(80)
+        if (cleanPlugin.isEmpty() || cleanAction.isEmpty()) return
+        val socket = socket ?: return
+        scope.launch {
+            runCatching {
+                val dataElement = runCatching { json.parseToJsonElement(dataJson) }.getOrNull() ?: JsonObject(emptyMap())
+                val payload = buildJsonObject {
+                    put("type", "plugin")
+                    put("plugin", cleanPlugin)
+                    put("action", cleanAction)
+                    put("data", dataElement)
+                }
+                socket.send(Frame.Text(payload.toString()))
             }
         }
     }

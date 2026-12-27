@@ -1,10 +1,14 @@
 package app.listentogether.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -48,10 +53,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,17 +87,92 @@ fun PlayerBar(modifier: Modifier = Modifier, compact: Boolean = false) {
     val duration = if (state.durationMs > 0) state.durationMs else track?.durationMs ?: 0L
     val progress = if (duration > 0) (state.positionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
     var lastVolume by remember { mutableFloatStateOf(0.8f) }
+    val mood = rememberCoverMood(track?.coverUrl.orEmpty(), enabled = track != null)
+    val moodActive = mood.active && mood.palette != null
+    val moodPrimary by animateColorAsState(
+        targetValue = if (moodActive) Color(mood.palette!!.primaryArgb) else Color.Transparent,
+        animationSpec = tween(560),
+        label = "barMoodPrimary",
+    )
+    val moodSecondary by animateColorAsState(
+        targetValue = if (moodActive) Color(mood.palette!!.secondaryArgb) else Color.Transparent,
+        animationSpec = tween(560),
+        label = "barMoodSecondary",
+    )
+    val moodCoverAlpha by animateFloatAsState(
+        targetValue = if (moodActive && mood.bitmap != null) {
+            if (AppColors.isLight) {
+                (mood.palette!!.lightCoverAlpha * 0.95f * mood.intensity).coerceIn(0f, 0.16f)
+            } else {
+                (0.16f * mood.intensity).coerceIn(0.06f, 0.26f)
+            }
+        } else {
+            0f
+        },
+        animationSpec = tween(560),
+        label = "barMoodCoverAlpha",
+    )
+    val capsuleShape = RoundedCornerShape(28.dp)
 
-    Column(
+    Box(
         modifier
             .fillMaxWidth()
             .height(PlayerBarHeight)
-            .shadow(18.dp, RoundedCornerShape(28.dp), clip = false, ambientColor = AppColors.panelShadow, spotColor = AppColors.panelShadow)
-            .clip(RoundedCornerShape(28.dp))
+            .shadow(18.dp, capsuleShape, clip = false, ambientColor = AppColors.panelShadow, spotColor = AppColors.panelShadow)
+            .clip(capsuleShape)
             .background(AppColors.panelFill)
-            .border(1.dp, AppColors.panelBorder, RoundedCornerShape(28.dp))
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .border(1.dp, AppColors.panelBorder, capsuleShape),
     ) {
+        // 非舞台页时，音乐情绪沉浸严格收敛在播放胶囊内部，绝不污染整页浏览区的固定美学配色。
+        if (mood.bitmap != null && moodCoverAlpha > 0.005f) {
+            Image(
+                bitmap = mood.bitmap,
+                contentDescription = null,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .scale(1.4f)
+                    .blur(48.dp)
+                    .alpha(moodCoverAlpha),
+                contentScale = ContentScale.Crop,
+            )
+        }
+        if (moodActive) {
+            val isLight = AppColors.isLight
+            val boost = (mood.palette!!.glowBoost * mood.intensity).coerceIn(0.5f, 1.6f)
+            Canvas(Modifier.fillMaxSize()) {
+                val r1 = size.width * 0.36f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            moodPrimary.copy(alpha = ((if (isLight) 0.16f else 0.20f) * boost).coerceIn(0.05f, 0.30f)),
+                            Color.Transparent,
+                        ),
+                        center = Offset(size.width * 0.08f, size.height * 0.5f),
+                        radius = r1,
+                    ),
+                    radius = r1,
+                    center = Offset(size.width * 0.08f, size.height * 0.5f),
+                )
+                val r2 = size.width * 0.32f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            moodSecondary.copy(alpha = ((if (isLight) 0.11f else 0.15f) * boost).coerceIn(0.04f, 0.24f)),
+                            Color.Transparent,
+                        ),
+                        center = Offset(size.width * 0.88f, size.height * 0.5f),
+                        radius = r2,
+                    ),
+                    radius = r2,
+                    center = Offset(size.width * 0.88f, size.height * 0.5f),
+                )
+            }
+        }
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+        ) {
         Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
             // 左：歌曲信息
             Row(Modifier.width(if (compact) 232.dp else 330.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -168,14 +253,14 @@ fun PlayerBar(modifier: Modifier = Modifier, compact: Boolean = false) {
                             if (mode == "buffering") {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(22.dp),
-                                    color = Color(0xFF1A0710),
+                                    color = AppColors.onAccent,
                                     strokeWidth = 2.4.dp,
                                 )
                             } else {
                                 Icon(
                                     if (mode == "playing") Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                     contentDescription = if (mode == "playing") "暂停" else "播放",
-                                    tint = Color(0xFF1A0710),
+                                    tint = AppColors.onAccent,
                                     modifier = Modifier.size(24.dp),
                                 )
                             }
@@ -271,6 +356,7 @@ fun PlayerBar(modifier: Modifier = Modifier, compact: Boolean = false) {
                 }
                 PlayerIcon(Icons.Rounded.QueueMusic, size = 18.dp) { app.queueOpen = !app.queueOpen }
             }
+        }
         }
     }
 }

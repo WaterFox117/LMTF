@@ -46,6 +46,36 @@ enum class PartyTab { PUBLIC, PRIVATE }
 /** 房间左侧主内容卡：待播放队列 / 聊天（聊天需要客户端安装聊天插件）。 */
 enum class RoomCard { QUEUE, CHAT }
 
+/** 房间互动动作定义（由客户端互动插件提供，右键自己的成员胶囊展开菜单向全房触发）。 */
+data class RoomInteractionAction(
+    val id: String,
+    val label: String,
+    val emoji: String = "",
+    val description: String = "",
+)
+
+/** 一次房间互动广播事件（面向整个房间触发动效与轻提示）。 */
+data class PartyInteractionEvent(
+    val id: String,
+    val actionId: String,
+    val fromId: String,
+    val fromName: String,
+    val emoji: String = "",
+    val label: String = "",
+    val text: String = "",
+    val timeMs: Long = 0L,
+)
+
+/** 通用插件信封消息（客户端与服务端插件之间按 pluginId + action 透传，宿主不耦合业务）。 */
+data class PartyPluginMessage(
+    val pluginId: String,
+    val action: String,
+    val dataJson: String = "{}",
+    val fromId: String = "",
+    val fromName: String = "",
+    val timeMs: Long = 0L,
+)
+
 /** 服务端下发的公告图片。hash 是图片内容的 SHA-256，path 是本地缓存路径（空 = 还没下载）。 */
 data class PartyNoticeImage(
     val hash: String,
@@ -75,6 +105,7 @@ data class PartyUiState(
     val myId: String = "",
     val members: List<PartyMember> = emptyList(),
     val chats: List<PartyChatMessage> = emptyList(),
+    val interactions: List<PartyInteractionEvent> = emptyList(),
     val snapshot: PartySnapshot? = null,
     val allowGuestControl: Boolean = true,
     val allowGuestAddToQueue: Boolean = true,
@@ -136,6 +167,15 @@ interface PartyService {
     fun requestPrevious()
 
     fun sendChat(text: String)
+
+    /** 清空当前房间的客户端本地聊天记录（不影响服务端或其它房间）。 */
+    fun clearChatHistory() {}
+
+    /** 向整个房间触发一个互动动作（走通用 `plugin` 通道，服务端无需针对互动写死逻辑）。 */
+    fun sendRoomInteraction(actionId: String) {}
+
+    /** 发送一条通用插件消息（面向后续所有新插件，服务端无需改动即可中继或交由同名服务端插件处理）。 */
+    fun sendPluginMessage(pluginId: String, action: String, dataJson: String = "{}") {}
 
     fun setAllowGuestControl(allow: Boolean)
 

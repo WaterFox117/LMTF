@@ -1,4 +1,4 @@
-# 一起听 · Windows MSI 打包脚本
+﻿# 一起听 · Windows MSI 打包脚本
 #
 # 为什么不用 `gradlew packageMsi`：
 #   jpackage 调 light.exe 时会执行 ICE 校验（ICE05/06/07/09），这些校验要通过 Windows
@@ -121,13 +121,21 @@ $config = Join-Path $tmp 'config'
 
 # 插件 jar 放在安装根目录 plugins/ 下（客户端只扫描程序根目录的 plugins/）。
 $pluginJar = Join-Path $root 'room-chat-plugin\build\libs\room-chat-plugin.jar'
+$interactPluginJar = Join-Path $root 'room-interact-plugin\build\libs\room-interact-plugin.jar'
+$moodPluginJar = Join-Path $root 'mood-backdrop-plugin\build\libs\mood-backdrop-plugin.jar'
 if (-not (Test-Path $pluginJar)) { throw "找不到插件 jar：$pluginJar（createDistributable 应已构建 room-chat-plugin）" }
+if (-not (Test-Path $interactPluginJar)) { throw "找不到插件 jar：$interactPluginJar（createDistributable 应已构建 room-interact-plugin）" }
+if (-not (Test-Path $moodPluginJar)) { throw "找不到插件 jar：$moodPluginJar（createDistributable 应已构建 mood-backdrop-plugin）" }
 $imagePlugins = Join-Path $imageDir 'plugins'
 New-Item -ItemType Directory -Force -Path $imagePlugins | Out-Null
 Copy-Item $pluginJar $imagePlugins -Force
+Copy-Item $interactPluginJar $imagePlugins -Force
+Copy-Item $moodPluginJar $imagePlugins -Force
 $pluginWixobj = Join-Path $wixobj 'chat-plugin.wixobj'
 & (Join-Path $wix 'candle.exe') -nologo -arch x64 `
     "-dRoomChatPluginJar=$pluginJar" `
+    "-dRoomInteractPluginJar=$interactPluginJar" `
+    "-dMoodBackdropPluginJar=$moodPluginJar" `
     -out $pluginWixobj (Join-Path $customWix 'chat-plugin.wxs')
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $pluginWixobj)) { throw "插件 WiX 片段编译失败（$LASTEXITCODE）" }
 

@@ -55,6 +55,9 @@ object AppColors {
         private set
     var accentSoft by mutableStateOf(Color(0xFFFFA7C4))
         private set
+    /** 实心强调色按钮上的文字 / 图标颜色：浅色主题用纯白，深色 / 玻璃用深黑紫。 */
+    var onAccent by mutableStateOf(Color(0xFF1A0710))
+        private set
     var violet by mutableStateOf(Color(0xFF9B7BFF))
         private set
     var cyan by mutableStateOf(Color(0xFF67E8F9))
@@ -122,6 +125,7 @@ object AppColors {
         textFaint = Color(0xFF7A7492)
         accent = Color(0xFFFF6B9D)
         accentSoft = Color(0xFFFFA7C4)
+        onAccent = Color(0xFF1A0710)
         violet = Color(0xFF9B7BFF)
         cyan = Color(0xFF67E8F9)
         panelFill = Color(0x1CFFFFFF)
@@ -145,6 +149,7 @@ object AppColors {
         textFaint = Color(0xFF6A6480)
         accent = Color(0xFFFF6B9D)
         accentSoft = Color(0xFFFFA7C4)
+        onAccent = Color(0xFF1A0710)
         violet = Color(0xFF9B7BFF)
         cyan = Color(0xFF67E8F9)
         panelFill = Color(0xFF17141F)
@@ -168,6 +173,7 @@ object AppColors {
         textFaint = Color(0xFF8A84A0)
         accent = Color(0xFFE24E86)
         accentSoft = Color(0xFFC23A6E)
+        onAccent = Color.White
         violet = Color(0xFF7C5CE0)
         cyan = Color(0xFF0E9DB5)
         panelFill = Color(0xB3FFFFFF)

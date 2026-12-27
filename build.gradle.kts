@@ -9,7 +9,7 @@ plugins {
 }
 
 group = "app.listentogether"
-version = "1.7.1"
+version = "1.8.0"
 
 kotlin {
     jvm("desktop") {
@@ -73,7 +73,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb)
             packageName = "ListenTogether"
-            packageVersion = "1.7.1"
+            packageVersion = "1.8.0"
             description = "一起听 - 网易云 / QQ 音乐桌面播放器"
             vendor = "ListenTogether"
             modules("java.desktop", "java.net.http", "jdk.unsupported")
@@ -93,23 +93,26 @@ compose.desktop {
     }
 }
 
-/** 把 ASIO 原生库和第一方房间聊天插件放进 app image；createDistributable 生成后执行。 */
+/** 把 ASIO 原生库和默认内置第一方插件放进 app image；createDistributable 生成后执行。 */
 tasks.matching { it.name == "createDistributable" }.configureEach {
-    dependsOn(":room-chat-plugin:jar")
-    val pluginJarPath = rootProject.layout.projectDirectory.file("room-chat-plugin/build/libs/room-chat-plugin.jar")
+    dependsOn(":room-chat-plugin:jar", ":room-interact-plugin:jar", ":mood-backdrop-plugin:jar")
+    val chatPluginJarPath = rootProject.layout.projectDirectory.file("room-chat-plugin/build/libs/room-chat-plugin.jar")
+    val interactPluginJarPath = rootProject.layout.projectDirectory.file("room-interact-plugin/build/libs/room-interact-plugin.jar")
+    val moodPluginJarPath = rootProject.layout.projectDirectory.file("mood-backdrop-plugin/build/libs/mood-backdrop-plugin.jar")
     // 插件单独改了也要让 app image 重新组装（否则 createDistributable 可能 UP-TO-DATE，插件不会刷新）。
-    inputs.file(pluginJarPath)
+    inputs.files(chatPluginJarPath, interactPluginJarPath, moodPluginJarPath)
     doLast {
         val imageDir = layout.buildDirectory.dir("compose/binaries/main/app/ListenTogether").get().asFile
         val appDir = File(imageDir, "app")
         appDir.mkdirs()
         rootProject.file("libs/jasiohost64.dll").copyTo(File(appDir, "jasiohost64.dll"), overwrite = true)
 
-        val pluginJar = pluginJarPath.asFile
-        if (!pluginJar.isFile) error("找不到房间聊天插件：$pluginJar")
         val pluginsDir = File(imageDir, "plugins")
         pluginsDir.mkdirs()
-        pluginJar.copyTo(File(pluginsDir, pluginJar.name), overwrite = true)
+        listOf(chatPluginJarPath.asFile, interactPluginJarPath.asFile, moodPluginJarPath.asFile).forEach { pluginJar ->
+            if (!pluginJar.isFile) error("找不到第一方插件：$pluginJar")
+            pluginJar.copyTo(File(pluginsDir, pluginJar.name), overwrite = true)
+        }
     }
 }
 

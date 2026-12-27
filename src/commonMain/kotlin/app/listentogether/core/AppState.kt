@@ -104,7 +104,11 @@ class AppState(
         _page = target
     }
 
-    var home by mutableStateOf(HomeUiState())
+    var home by mutableStateOf(
+        HomeUiState(
+            source = runCatching { MusicSource.valueOf(initialConfig.homeSource) }.getOrDefault(MusicSource.NETEASE),
+        ),
+    )
     var search by mutableStateOf(SearchUiState(source = initialConfig.sourceOrDefault()))
     var playlistUi by mutableStateOf(PlaylistUiState())
     var userPlaylists by mutableStateOf<List<Playlist>>(emptyList())
@@ -116,6 +120,8 @@ class AppState(
     var roomCard by mutableStateOf(RoomCard.QUEUE)
     /** 聊天输入框草稿：切到队列卡再切回来不会丢。 */
     var roomChatDraft by mutableStateOf("")
+    /** 已经播放过的房间互动事件 id（挂在会话级，切到其他页面再切回房间不会重播旧特效）。 */
+    val seenInteractionIds: LinkedHashSet<String> = LinkedHashSet()
     var loginOpen by mutableStateOf(false)
     var loginTab by mutableStateOf(0) // 0 = 网易云扫码，1 = QQ 扫码
     /** 主题 key：GLASS / DARK / LIGHT */
@@ -431,6 +437,47 @@ class AppState(
         saveConfig()
     }
 
+    /** 切换页面转场风格：STYLE_1 = 一式（旧版，默认），STYLE_2 = 二式（新版）。 */
+    fun setPageTransition(style: String) {
+        val next = if (style == "STYLE_2") "STYLE_2" else "STYLE_1"
+        if (config.pageTransition == next) return
+        config = config.copy(pageTransition = next)
+        saveConfigNow()
+    }
+
+    /** 舞台页当前播放到的歌词行是否常驻显示圆角灰底方框。 */
+    fun setHighlightActiveLyricBox(show: Boolean) {
+        if (config.highlightActiveLyricBox == show) return
+        config = config.copy(highlightActiveLyricBox = show)
+        saveConfig()
+    }
+
+    fun setDockTooltipEnabled(enabled: Boolean) {
+        if (config.dockTooltipEnabled == enabled) return
+        config = config.copy(dockTooltipEnabled = enabled)
+        saveConfig()
+    }
+
+    fun setDockTooltipDelayMs(delayMs: Int) {
+        val clamped = delayMs.coerceIn(0, 1000)
+        if (config.dockTooltipDelayMs == clamped) return
+        config = config.copy(dockTooltipDelayMs = clamped)
+        saveConfig()
+    }
+
+    fun setMoodBackdropEnabled(enabled: Boolean) {
+        if (config.moodBackdropEnabled == enabled) return
+        config = config.copy(moodBackdropEnabled = enabled)
+        saveConfig()
+    }
+
+    fun setMoodBackdropIntensity(intensity: Float) {
+        val clamped = intensity.coerceIn(0.4f, 1.6f)
+        if (kotlin.math.abs(config.moodBackdropIntensity - clamped) < 0.01f) return
+        config = config.copy(moodBackdropIntensity = clamped)
+        saveConfig()
+    }
+
     /** 播放时最小化窗口是否显示灵动岛。桌面端窗口层直接读 config，改完立刻生效。 */
     fun setIslandOnMinimize(enabled: Boolean) {
         if (config.islandOnMinimize == enabled) return
@@ -456,19 +503,51 @@ class AppState(
 
     // ---------------------------------------------------------------- 首页
 
-    fun loadHome() {
-        // 刷新时取消上一次请求：即使它卡在网络里，按钮也不会被 loading 永久锁死。
+    /** 按用户在「设置 → 账号」中选定的平台返回当前用户头像 URL。 */
+    val currentAvatarUrl: String
+        get() = if (config.avatarSource.equals("QQ", ignoreCase = true)) {
+            if (qqLoggedIn) config.qqAvatar else ""
+        } else {
+            if (neteaseLoggedIn) config.neteaseAvatar else ""
+        }
+
+    fun setAvatarSource(source: String) {
+        val next = if (source.equals("QQ", ignoreCase = true)) "QQ" else "NETEASE"
+        if (config.avatarSource.equals(next, ignoreCase = true)) return
+        config = config.copy(avatarSource = next)
+        saveConfigNow()
+    }
+
+    fun toggleHomeSource() {
+        val next = if (home.source == MusicSource.NETEASE) MusicSource.QQ else MusicSource.NETEASE
+        config = config.copy(homeSource = next.name)
+        saveConfigNow()
+        loadHome(next)
+    }
+
+    fun loadHome(source: MusicSource = home.source) {
+        // 切换或刷新时取消上一次请求：即使它卡在网络里，按钮也不会被 loading 永久锁死。
         homeJob?.cancel()
-        home = home.copy(loading = true, error = null)
+        home = home.copy(source = source, loading = true, error = null)
         homeJob = scope.launch {
             val result = runCatching {
-                val recommended = netease.recommendPlaylists(12)
-                val neteaseTops = netease.toplists().take(6)
-                recommended to (neteaseTops + qq.toplists())
+                when (source) {
+                    MusicSource.NETEASE -> {
+                        val recommended = netease.recommendPlaylists(12)
+                        val neteaseTops = netease.toplists().take(6)
+                        recommended to neteaseTops
+                    }
+                    MusicSource.QQ -> {
+                        val recommended = qq.recommendPlaylists(12)
+                        val qqTops = qq.toplists()
+                        recommended to qqTops
+                    }
+                }
             }
             home = result.fold(
                 onSuccess = { (rec, tops) ->
                     HomeUiState(
+                        source = source,
                         playlists = rec,
                         toplists = tops,
                         loading = false,
@@ -477,6 +556,7 @@ class AppState(
                 },
                 onFailure = { e ->
                     HomeUiState(
+                        source = source,
                         loading = false,
                         error = e.message ?: "加载失败，请检查网络",
                     )
@@ -907,6 +987,7 @@ class AppState(
     fun hostRoom(port: Int, nickname: String, code: String) {
         roomCard = RoomCard.QUEUE
         roomChatDraft = ""
+        seenInteractionIds.clear()
         scope.launch {
             val result = party.host(port, nickname.ifBlank { config.nickname }, code)
             result.onSuccess { address ->
@@ -929,6 +1010,7 @@ class AppState(
         }
         roomCard = RoomCard.QUEUE
         roomChatDraft = ""
+        seenInteractionIds.clear()
         scope.launch {
             val result = party.join(address, nickname.ifBlank { config.nickname }, code, cleanTotp)
             result.onSuccess {
@@ -943,6 +1025,7 @@ class AppState(
     fun joinPublicRoom(nickname: String) {
         roomCard = RoomCard.QUEUE
         roomChatDraft = ""
+        seenInteractionIds.clear()
         scope.launch {
             val result = party.joinPublic(nickname.ifBlank { config.nickname })
             result.onSuccess {
@@ -956,6 +1039,7 @@ class AppState(
     fun leaveRoom() {
         roomCard = RoomCard.QUEUE
         roomChatDraft = ""
+        seenInteractionIds.clear()
         party.leave()
         toast("已离开房间", ToastKind.INFO)
     }

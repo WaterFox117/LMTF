@@ -6,9 +6,13 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +41,7 @@ import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -56,20 +61,26 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.listentogether.core.AppState
 import app.listentogether.core.ToastKind
+import app.listentogether.core.party.PartyMember
 import app.listentogether.core.party.PartyNoticeMode
 import app.listentogether.core.party.PartyTab
 import app.listentogether.core.party.PartyUiState
 import app.listentogether.core.party.RoomCard
+import app.listentogether.core.party.RoomInteractionAction
 import app.listentogether.ui.LocalApp
 import app.listentogether.ui.components.CoverArt
 import app.listentogether.ui.LocalIsCompact
@@ -79,8 +90,12 @@ import app.listentogether.ui.components.PrimaryPill
 import app.listentogether.ui.components.RoomCardOption
 import app.listentogether.ui.components.RoomCardSwitcher
 import app.listentogether.ui.components.RoomChatContent
+import app.listentogether.ui.components.RoomHeaderActionPill
+import app.listentogether.ui.components.RoomInteractionOverlay
 import app.listentogether.ui.components.SyncImageCarousel
 import app.listentogether.ui.components.TagChip
+import app.listentogether.ui.components.interactionAccentColor
+import app.listentogether.ui.components.interactionIcon
 import app.listentogether.ui.theme.AppColors
 
 @Composable
@@ -462,6 +477,15 @@ private fun Room(app: AppState, party: PartyUiState) {
     val isPublic = party.isPublic
     val compact = LocalIsCompact.current
     val chatPlugin = app.plugins.roomChat
+    val interactionPlugin = app.plugins.roomInteraction
+    val interactionActions = remember(interactionPlugin) {
+        interactionPlugin?.let { plugin ->
+            runCatching { plugin.actions() }.getOrDefault(emptyList()).filter { it.id.isNotBlank() }.take(8)
+        }.orEmpty()
+    }
+    val interactionTitle = remember(interactionPlugin) {
+        interactionPlugin?.let { plugin -> runCatching { plugin.title }.getOrDefault("房间互动") } ?: "房间互动"
+    }
     val chatTitle = remember(chatPlugin) {
         chatPlugin?.let { runCatching { it.title }.getOrDefault("聊天") } ?: "聊天"
     }
@@ -479,6 +503,7 @@ private fun Room(app: AppState, party: PartyUiState) {
         if (chatPlugin == null && app.roomCard == RoomCard.CHAT) app.roomCard = RoomCard.QUEUE
     }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(horizontal = if (compact) 20.dp else 30.dp, vertical = 20.dp)) {
         GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
             Column(Modifier.padding(22.dp)) {
@@ -570,46 +595,23 @@ private fun Room(app: AppState, party: PartyUiState) {
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    party.members.forEach { member ->
-                        Row(
-                            Modifier
-                                .padding(end = 8.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(Color.White.copy(alpha = 0.055f))
-                                .border(1.dp, AppColors.hover, RoundedCornerShape(50))
-                                .padding(horizontal = 9.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                Modifier
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(
-                                                if (member.isHost) AppColors.accent else AppColors.violet,
-                                                AppColors.cyan.copy(alpha = 0.8f),
-                                            ),
-                                        ),
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    member.name.take(1),
-                                    color = Color(0xFF1A0710),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                            Spacer(Modifier.width(7.dp))
-                            Text(member.name, color = AppColors.text, fontSize = 11.sp)
-                            if (member.isHost) {
-                                Spacer(Modifier.width(5.dp))
-                                Text("房主", color = AppColors.accent, fontSize = 9.sp)
-                            }
+                    Row(
+                        Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        party.members.forEach { member ->
+                            val isMe = member.id == party.myId
+                            MemberPill(
+                                member = member,
+                                avatarUrl = if (isMe) app.currentAvatarUrl else "",
+                                menuTitle = interactionTitle,
+                                actions = if (isMe) interactionActions else emptyList(),
+                                onInteract = { action -> app.party.sendRoomInteraction(action.id) },
+                            )
                         }
                     }
-                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.width(12.dp))
                     if (party.isHost) {
                         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             PermissionSwitch("允许成员控制播放", party.allowGuestControl) {
@@ -646,10 +648,16 @@ private fun Room(app: AppState, party: PartyUiState) {
                         Column(Modifier.fillMaxSize().padding(16.dp)) {
                             RoomCardHeader(
                                 title = chatTitle,
+                                subtitle = if (party.chats.isEmpty()) "" else "${party.chats.size} 条",
                                 options = cardOptions,
                                 current = currentCard,
                                 onSelect = { app.roomCard = it },
                                 compact = compact,
+                                trailing = if (party.chats.isNotEmpty()) {
+                                    { RoomHeaderActionPill("清空", { app.party.clearChatHistory() }, compact = compact) }
+                                } else {
+                                    null
+                                },
                             )
                             Spacer(Modifier.height(10.dp))
                             RoomChatContent(Modifier.weight(1f).fillMaxWidth())
@@ -664,7 +672,7 @@ private fun Room(app: AppState, party: PartyUiState) {
                                 onSelect = { app.roomCard = it },
                                 compact = compact,
                                 trailing = if (party.isHost && upcoming.isNotEmpty()) {
-                                    { GhostPill("清空", { app.player.clearQueue() }) }
+                                    { RoomHeaderActionPill("清空", { app.player.clearQueue() }, compact = compact) }
                                 } else {
                                     null
                                 },
@@ -742,6 +750,189 @@ private fun Room(app: AppState, party: PartyUiState) {
                             fontSize = 12.sp,
                             lineHeight = 20.sp,
                         )
+                    }
+                }
+            }
+        }
+    }
+    if (interactionPlugin != null) {
+        RoomInteractionOverlay(
+            events = party.interactions,
+            myId = party.myId,
+            plugin = interactionPlugin,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+    }
+}
+
+@Composable
+private fun MemberPill(
+    member: PartyMember,
+    avatarUrl: String,
+    menuTitle: String,
+    actions: List<RoomInteractionAction>,
+    onInteract: (RoomInteractionAction) -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val canInteract = actions.isNotEmpty()
+    val pillShape = RoundedCornerShape(50)
+    val pillBg = when {
+        menuOpen -> AppColors.accent.copy(alpha = if (AppColors.isLight) 0.10f else 0.18f)
+        hovered && canInteract -> if (AppColors.isLight) AppColors.surface else AppColors.surfaceHigh
+        AppColors.isLight -> AppColors.surface.copy(alpha = 0.86f)
+        else -> Color.White.copy(alpha = 0.055f)
+    }
+    val pillBorder = when {
+        menuOpen -> AppColors.accent.copy(alpha = 0.45f)
+        hovered && canInteract -> AppColors.accent.copy(alpha = 0.28f)
+        AppColors.isLight -> AppColors.panelBorder
+        else -> AppColors.hover
+    }
+
+    Box {
+        Row(
+            Modifier
+                .clip(pillShape)
+                .background(pillBg)
+                .border(1.dp, pillBorder, pillShape)
+                .hoverable(interaction)
+                .then(
+                    if (canInteract) {
+                        Modifier.pointerInput(member.id, actions) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+                                        menuOpen = true
+                                        event.changes.forEach { it.consume() }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(horizontal = 9.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (avatarUrl.isNotBlank()) {
+                CoverArt(avatarUrl, Modifier.size(22.dp), corner = 11.dp, showIcon = false, thumbnail = true)
+            } else {
+                Box(
+                    Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    if (member.isHost) AppColors.accent else AppColors.violet,
+                                    AppColors.cyan.copy(alpha = 0.8f),
+                                ),
+                            ),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        member.name.take(1),
+                        color = Color(0xFF1A0710),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+            Spacer(Modifier.width(7.dp))
+            Text(member.name, color = AppColors.text, fontSize = 11.sp)
+            if (member.isHost) {
+                Spacer(Modifier.width(5.dp))
+                Text("房主", color = AppColors.accent, fontSize = 9.sp)
+            }
+        }
+
+        if (canInteract) {
+            DropdownMenu(
+                expanded = menuOpen,
+                onDismissRequest = { menuOpen = false },
+                offset = DpOffset(0.dp, 6.dp),
+                shape = RoundedCornerShape(16.dp),
+                containerColor = AppColors.surface,
+                tonalElevation = 0.dp,
+                shadowElevation = 12.dp,
+                border = BorderStroke(1.dp, if (AppColors.isLight) AppColors.panelBorder else AppColors.border),
+                modifier = Modifier.width(196.dp),
+            ) {
+                Column(
+                    Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        menuTitle,
+                        color = AppColors.textFaint,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                    actions.forEach { action ->
+                        val itemInteraction = remember(action.id) { MutableInteractionSource() }
+                        val itemHovered by itemInteraction.collectIsHoveredAsState()
+                        val tint = interactionAccentColor(action.id)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (itemHovered) {
+                                        tint.copy(alpha = if (AppColors.isLight) 0.10f else 0.16f)
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                )
+                                .hoverable(itemInteraction)
+                                .clickable {
+                                    menuOpen = false
+                                    onInteract(action)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(tint.copy(alpha = if (AppColors.isLight) 0.13f else 0.20f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    interactionIcon(action.id),
+                                    contentDescription = null,
+                                    tint = tint,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    action.label,
+                                    color = if (itemHovered) AppColors.text else AppColors.text.copy(alpha = 0.92f),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                if (action.description.isNotBlank()) {
+                                    Text(
+                                        action.description,
+                                        color = AppColors.textFaint,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

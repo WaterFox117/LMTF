@@ -748,10 +748,56 @@ class QqApi(private val http: Http) {
 
     // ---------------------------------------------------------------- 榜单 / 歌单
 
+    /**
+     * QQ 音乐发现页推荐歌单：优先拉取官方热门歌单广场，若接口限流或返回空则自动回退到精选歌单搜索，
+     * 保证发现页切到 QQ 音乐时总能稳定展示高清封面歌单。
+     */
+    suspend fun recommendPlaylists(limit: Int = 12): List<Playlist> {
+        val fromSquare = runCatching {
+            val payload = buildJsonObject {
+                put("comm", buildJsonObject {
+                    put("ct", 24)
+                    put("cv", 0)
+                })
+                put("recomPlaylist", buildJsonObject {
+                    put("module", "playlist.HotRecommendServer")
+                    put("method", "get_new_hot_recommend")
+                    put("param", buildJsonObject {
+                        put("async", 1)
+                        put("cmd", 2)
+                    })
+                })
+            }
+            val text = http.postJson("https://u.y.qq.com/cgi-bin/musicu.fcg", payload.toString(), headers())
+            val root = Json.parseToJsonElement(text).jsonObject
+            val list = root.obj("recomPlaylist")?.obj("data")?.arr("v_hot")?.objects().orEmpty()
+            list.mapNotNull { item ->
+                val id = item.str("content_id").ifBlank { item.long("content_id").takeIf { it > 0L }?.toString().orEmpty() }
+                if (id.isBlank()) return@mapNotNull null
+                val rawCover = item.str("cover")
+                Playlist(
+                    source = MusicSource.QQ,
+                    id = id,
+                    name = item.str("title"),
+                    coverUrl = if (rawCover.startsWith("http://")) "https://" + rawCover.removePrefix("http://") else rawCover,
+                    trackCount = item.int("listen_num").let { 0 },
+                    creator = item.str("username").ifBlank { "QQ 音乐" },
+                )
+            }.take(limit)
+        }.getOrDefault(emptyList())
+        if (fromSquare.isNotEmpty()) return fromSquare
+
+        val fallback = searchPlaylists("热歌精选", limit).ifEmpty { searchPlaylists("流行", limit) }
+        return fallback.take(limit)
+    }
+
     suspend fun toplists(): List<Playlist> = listOf(
         Playlist(MusicSource.QQ, "top:26", "QQ 热歌榜", trackCount = 100, creator = "QQ 音乐"),
         Playlist(MusicSource.QQ, "top:4", "QQ 新歌榜", trackCount = 100, creator = "QQ 音乐"),
         Playlist(MusicSource.QQ, "top:62", "QQ 飙升榜", trackCount = 100, creator = "QQ 音乐"),
+        Playlist(MusicSource.QQ, "top:27", "QQ 流行指数榜", trackCount = 100, creator = "QQ 音乐"),
+        Playlist(MusicSource.QQ, "top:5", "QQ 内地榜", trackCount = 100, creator = "QQ 音乐"),
+        Playlist(MusicSource.QQ, "top:60", "QQ 抖音排行榜", trackCount = 100, creator = "QQ 音乐"),
     )
 
     suspend fun topTracks(topId: String): List<Track> {

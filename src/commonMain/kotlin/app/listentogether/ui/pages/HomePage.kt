@@ -35,8 +35,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -73,6 +73,7 @@ import app.listentogether.ui.components.LoadingState
 import app.listentogether.ui.components.PrimaryPill
 import app.listentogether.ui.components.SectionTitle
 import app.listentogether.ui.components.SourceBadge
+import app.listentogether.ui.components.sourceColor
 import app.listentogether.ui.theme.AppColors
 
 @Composable
@@ -108,26 +109,56 @@ fun HomePage() {
                 Column(Modifier.weight(1f)) {
                     Text("发现音乐", style = MaterialTheme.typography.headlineLarge, color = AppColors.text)
                     Spacer(Modifier.height(5.dp))
+                    val greetName = app.config.nickname.trim()
                     Text(
-                        "你好，${app.config.nickname}。今天想和朋友们一起听点什么？",
+                        if (greetName.isEmpty()) "你好，今天想和朋友们一起听点什么？" else "你好，$greetName。今天想和朋友们一起听点什么？",
                         color = AppColors.textDim,
                         fontSize = 13.sp,
                     )
                 }
-                Box(
+                val isQq = home.source == MusicSource.QQ
+                val switchInteraction = remember { MutableInteractionSource() }
+                val switchHovered by switchInteraction.collectIsHoveredAsState()
+                val switchShape = RoundedCornerShape(999.dp)
+                val badgeTint = sourceColor(if (isQq) MusicSource.NETEASE else MusicSource.QQ)
+                Row(
                     Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(AppColors.hover)
-                        .clickable { app.loadHome() },
-                    contentAlignment = Alignment.Center,
+                        .clip(switchShape)
+                        .background(
+                            when {
+                                switchHovered -> if (AppColors.isLight) AppColors.surface else AppColors.surfaceHigh
+                                else -> if (AppColors.isLight) AppColors.surface.copy(alpha = 0.85f) else AppColors.hover
+                            },
+                        )
+                        .border(
+                            1.dp,
+                            if (switchHovered) badgeTint.copy(alpha = 0.45f) else if (AppColors.isLight) AppColors.panelBorder else AppColors.borderSoft,
+                            switchShape,
+                        )
+                        .hoverable(switchInteraction)
+                        .clickable(interactionSource = switchInteraction, indication = null) { app.toggleHomeSource() }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
+                    Box(
+                        Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(badgeTint),
+                    )
+                    Text(
+                        if (isQq) "切到网易云" else "切到 QQ 音乐",
+                        color = AppColors.text,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
                     Icon(
-                        Icons.Rounded.Refresh,
-                        "刷新",
+                        Icons.Rounded.SwapHoriz,
+                        if (isQq) "切换到网易云发现页" else "切换到 QQ 音乐发现页",
                         tint = AppColors.textDim,
                         modifier = Modifier
-                            .size(16.dp)
+                            .size(15.dp)
                             .rotate(if (home.loading) refreshAngle else 0f),
                     )
                 }
@@ -144,8 +175,13 @@ fun HomePage() {
             item {
                 SectionTitle(
                     "推荐歌单",
-                    "根据你的口味挑选",
-                    trailing = { Text("${home.playlists.size} 个", color = AppColors.textFaint, fontSize = 12.sp) },
+                    if (home.source == MusicSource.QQ) "QQ 音乐热门精选歌单" else "根据你的口味挑选",
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SourceBadge(home.source)
+                            Text("${home.playlists.size} 个", color = AppColors.textFaint, fontSize = 12.sp)
+                        }
+                    },
                 )
             }
             item {
