@@ -43,8 +43,8 @@
 
     <Media Id="1" Cabinet="Data.cab" EmbedCab="yes" />
 
-    <!-- 用户数据目录：安装时可改，默认 %APPDATA%\ListenTogether（运行时按当前用户展开）。 -->
-    <Property Id="USERDATADIR" Value="%APPDATA%\ListenTogether" />
+    <!-- 用户数据目录：安装时可改，默认 %APPDATA%\ResonantFennec（运行时按当前用户展开）。 -->
+    <Property Id="USERDATADIR" Value="%APPDATA%\ResonantFennec" />
 
     <Upgrade Id="$(var.JpProductUpgradeCode)">
       <UpgradeVersion

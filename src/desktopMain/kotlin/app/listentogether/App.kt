@@ -13,6 +13,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -58,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -171,7 +174,7 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, uiScale:
                                 "2. 取消“替代高 DPI 缩放行为”，或把它改为“应用程序”；\n" +
                                 "3. Windows 设置 → 系统 → 显示 → 高级缩放设置 → 关闭“修复应用缩放问题”。\n\n" +
                                 "改完重新打开程序即可。",
-                            "一起听 · DPI 缩放异常",
+                            "同聆屿 · DPI 缩放异常",
                             javax.swing.JOptionPane.WARNING_MESSAGE,
                         )
                     }
@@ -391,23 +394,39 @@ private fun TitleBar(window: ComposeWindow, windowState: WindowState, onExit: ()
             .background(AppColors.panelFill),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val brandIcon = remember {
+            runCatching {
+                Thread.currentThread().contextClassLoader
+                    ?.getResourceAsStream("icon.png")
+                    ?.use { javax.imageio.ImageIO.read(it) }
+                    ?.toComposeImageBitmap()
+            }.getOrNull()
+        }
         Row(
-            Modifier.width(sidebarWidth).padding(start = 16.dp),
+            Modifier.widthIn(min = sidebarWidth).padding(start = 16.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier
-                    .size(26.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(AppColors.accent),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.MusicNote, null, tint = Color(0xFF1A0710), modifier = Modifier.size(15.dp))
+            if (brandIcon != null) {
+                Image(
+                    bitmap = brandIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)),
+                )
+            } else {
+                Box(
+                    Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(AppColors.accent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.MusicNote, null, tint = Color(0xFF1A0710), modifier = Modifier.size(15.dp))
+                }
             }
             Spacer(Modifier.width(9.dp))
-            Text("一起听", color = AppColors.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.width(6.dp))
-            Text("LISTEN TOGETHER", color = AppColors.textFaint, fontSize = 8.sp, letterSpacing = 1.sp)
+            Text("同聆屿", color = AppColors.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(7.dp))
+            Text("RESONANT FENNEC", color = AppColors.textFaint, fontSize = 8.sp, letterSpacing = 1.sp)
         }
 
         Box(

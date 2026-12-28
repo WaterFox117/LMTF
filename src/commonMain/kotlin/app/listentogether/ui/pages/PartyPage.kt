@@ -538,9 +538,9 @@ private fun Room(app: AppState, party: PartyUiState) {
                         clipboard.setText(
                             AnnotatedString(
                                 if (isPublic) {
-                                    "一起听公共房间：${party.address}（打开「一起听 → 公共房间」输入昵称即可加入）"
+                                    "同聆屿公共房间：${party.address}（打开「一起听 → 公共房间」输入昵称即可加入）"
                                 } else {
-                                    "一起听房间：${party.address}  口令：${party.roomCode}"
+                                    "同聆屿房间：${party.address}  口令：${party.roomCode}"
                                 },
                             ),
                         )

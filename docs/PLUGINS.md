@@ -1,4 +1,4 @@
-# 插件开发（LMTF Plugin API v1）
+# 插件开发（同聆屿 · Resonant Fennec Plugin API v1）
 
 > 状态：v1，接口在 `app.listentogether.core.plugin`（客户端）和
 > `app.listentogether.server.plugin`（服务端）包里，随程序一起发布。
@@ -18,7 +18,7 @@
 
 1. 实现 `app.listentogether.core.plugin.LmtfPlugin`；
 2. 在 `META-INF/services/app.listentogether.core.plugin.LmtfPlugin` 里写上实现类的全名；
-3. 放进**程序根目录**的 `plugins/` 文件夹（和 `ListenTogether.exe` 同级；便携版就是解压目录下的 `plugins/`，首次启动会自动创建，设置 → 关于 → 插件 里能看到实际路径），重启程序。
+3. 放进**程序根目录**的 `plugins/` 文件夹（和 `ResonantFennec.exe` 同级；便携版就是解压目录下的 `plugins/`，首次启动会自动创建，设置 → 关于 → 插件 里能看到实际路径），重启程序。
 
 ```java
 // 纯 Java 也能写，不强制 Kotlin
@@ -102,8 +102,8 @@ class MyChatPlugin : LmtfPlugin {
 
 ### 服务端一半
 
-服务端插件 jar 放到**服务端启动目录**的 `plugins/` 下（也可以用环境变量 `LMTF_PLUGINS`
-或 `-Dlmtf.plugins=<目录>` 指定）；目录不存在时服务端第一次启动会自动创建，日志里会打印
+服务端插件 jar 放到**服务端启动目录**的 `plugins/` 下（也可以用环境变量 `RF_PLUGINS` / `LMTF_PLUGINS`
+或 `-Drf.plugins=<目录>` / `-Dlmtf.plugins=<目录>` 指定）；目录不存在时服务端第一次启动会自动创建，日志里会打印
 每个插件的加载结果。单个 jar 失败只记日志，不影响服务和其它插件。
 
 ```kotlin
@@ -171,7 +171,7 @@ class MyChatServerPlugin : ServerPlugin {
 
 官方发布包已经自带这个 jar；只在自行构建或想手动启用时执行：
 
-1. 把同一个 `room-chat-plugin.jar` 复制到**客户端程序根目录**的 `plugins/`（与 `ListenTogether.exe` 同级）；
+1. 把同一个 `room-chat-plugin.jar` 复制到**客户端程序根目录**的 `plugins/`（与 `ResonantFennec.exe` 同级）；
 2. 再复制到**服务端启动目录**的 `plugins/`；
 3. 重启客户端和服务端。客户端日志出现 `plugin [lmtf.room-chat] 注册房间聊天 房间聊天`，
    服务端日志出现 `server plugin [lmtf.room-chat] 注册房间聊天`，房间左侧卡片右上角就有切换按钮。

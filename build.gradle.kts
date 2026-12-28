@@ -72,20 +72,20 @@ compose.desktop {
 
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb)
-            packageName = "ListenTogether"
+            packageName = "ResonantFennec"
             packageVersion = "1.8.0"
-            description = "一起听 - 网易云 / QQ 音乐桌面播放器"
-            vendor = "ListenTogether"
+            description = "同聆屿 · Resonant Fennec - 网易云 / QQ 音乐桌面播放器"
+            vendor = "Resonant Fennec"
             modules("java.desktop", "java.net.http", "jdk.unsupported")
 
             windows {
                 iconFile.set(project.file("src/desktopMain/resources/icon.ico"))
-                menuGroup = "一起听"
+                menuGroup = "同聆屿"
                 shortcut = true
                 dirChooser = true
             }
             linux {
-                packageName = "listentogether"
+                packageName = "resonant-fennec"
                 menuGroup = "Audio"
                 shortcut = true
             }
@@ -102,7 +102,7 @@ tasks.matching { it.name == "createDistributable" }.configureEach {
     // 插件单独改了也要让 app image 重新组装（否则 createDistributable 可能 UP-TO-DATE，插件不会刷新）。
     inputs.files(chatPluginJarPath, interactPluginJarPath, moodPluginJarPath)
     doLast {
-        val imageDir = layout.buildDirectory.dir("compose/binaries/main/app/ListenTogether").get().asFile
+        val imageDir = layout.buildDirectory.dir("compose/binaries/main/app/ResonantFennec").get().asFile
         val appDir = File(imageDir, "app")
         appDir.mkdirs()
         rootProject.file("libs/jasiohost64.dll").copyTo(File(appDir, "jasiohost64.dll"), overwrite = true)

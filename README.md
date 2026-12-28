@@ -1,11 +1,11 @@
-# LMTF · 一起听（Listen to Music Together Fox）
+# 同聆屿 · Resonant Fennec
 
 > 想听歌的时候，先别纠结开哪个 App：网易云和 QQ 音乐的歌都在同一个搜索框里，点一下就能听。
 > 想和朋友一起听，进同一个公共房间，或者把 6 位口令发过去，大家就同步到同一秒——不用同一个网络，也不用共享账号。
 >
 > 用你自己的账号听你自己的歌，它只负责两件事：**把歌放好**，和**把“在听什么、听到哪儿”告诉朋友**。
 >
-> **LMTF** = **L**isten to **M**usic **T**ogether, **F**ox —— 项目代号，作者自称 Fox。
+> **同聆屿 · Resonant Fennec**（前代项目代号 `LMTF`）—— 一座与同好共振听歌的静谧小岛。
 
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7F52FF?logo=kotlin)](https://kotlinlang.org/)
 [![Compose](https://img.shields.io/badge/Compose%20Multiplatform-1.8-4285F4)](https://www.jetbrains.com/lp/compose-multiplatform/)
@@ -17,9 +17,9 @@
 
 到 [Releases](https://github.com/WaterFox117/LMTF/releases) 下载，第一次用建议装 MSI，装完从开始菜单就能打开：
 
-- `ListenTogether-1.8.0.msi`：Windows 安装包（推荐）；
-- `ListenTogether-windows-x64-1.8.0.zip`：免安装版，解压后双击 `ListenTogether.exe`（Windows x64）；
-- `lmtf-server-1.8.0.zip`：一起听房间服务端（自建服务器用；Windows / Linux / macOS / Docker 都可跑）；
+- `ResonantFennec-1.8.0.msi`：Windows 安装包（推荐）；
+- `ResonantFennec-windows-x64-1.8.0.zip`：免安装版，解压后双击 `ResonantFennec.exe`（Windows x64）；
+- `resonant-fennec-server-1.8.0.zip`：同聆屿房间服务端（自建服务器用；Windows / Linux / macOS / Docker 都可跑）；
 - `dock-tooltip-plugin.jar`：可选客户端插件（放进客户端根目录 `plugins/` 启用左侧 Dock 悬停名称提示）；
 - `SHA256SUMS.txt`：校验值，介意完整性可以核一下。
 
@@ -54,7 +54,7 @@
 - **和朋友一起听**（主方案是自建服务器）：
   - **一个服务端，所有平台共用**：Windows / Linux / Android 连的是同一台服务器、同一批房间，跨平台也能进同一个口令房间；默认地址固定在 `core/party/PartyDefaults.kt`，部署后改一处重新打包即可；
   - **公共房间**：服务端启动时自带一个公共房间，客户端保存服务器地址后，进「一起听」填个昵称就能加入，不需要口令；第一个进入的人自动成为房主，房主离开时下一位成员接管；
-  - **私人房间**：在一台常开的电脑 / 云主机上跑 `gradlew :server:run`（或直接用发布包里的 `lmtf-server.jar` / Docker），创建 / 加入 6 位口令房间；服务端自带 Web 控制台（`http://<服务器>:8848/`），可以在服务端创建常驻房间、一键导出任意房间的聊天记录为 `.txt`；
+  - **私人房间**：在一台常开的电脑 / 云主机上跑 `gradlew :server:run`（或直接用发布包里的 `resonant-fennec-server.jar` / Docker），创建 / 加入 6 位口令房间；服务端自带 Web 控制台（`http://<服务器>:8848/`），可以在服务端创建常驻房间、一键导出任意房间的聊天记录为 `.txt`；
   - **聊天与房间互动插件**：内置 `room-chat-plugin`（可切换聊天卡片、悬停输入框浮现动态追踪预设气泡、客户端本地持久化聊天记录）与 `room-interact-plugin`（右键自己的房间胶囊触发全房送爱心 / 点赞 / 泼墨水特效）；服务端提供通用插件通道与插件 HTTP 路由，后续增删插件无需改动服务端；
   - **每个人用自己的账号取流**，服务器只转发“第几首、第几秒”。不共享 Cookie，音频也不经过服务器。
 - **账号可以带在身上**：网易云和 QQ 音乐都支持扫码登录；设置 → 账号支持自由选择使用网易云还是 QQ 音乐头像作为房间展示头像；设置里一键复制 / 导入登录状态，换台电脑不用重新扫码。
@@ -85,15 +85,15 @@ gradlew.bat run
 
 ## 使用已构建的 Windows 版本
 
-Release 里的 Windows x64 便携版是一个 zip，解压后得到 `ListenTogether-windows-x64/`：
+Release 里的 Windows x64 便携版是一个 zip，解压后得到 `ResonantFennec-windows-x64/`：
 
-- `ListenTogether-windows-x64-1.8.0.zip`：免安装版，解压后双击 `ListenTogether.exe`；
-- `ListenTogether-1.8.0.msi`：系统级安装包，安装/卸载会弹 UAC 管理员确认；
+- `ResonantFennec-windows-x64-1.8.0.zip`：免安装版，解压后双击 `ResonantFennec.exe`；
+- `ResonantFennec-1.8.0.msi`：系统级安装包，安装/卸载会弹 UAC 管理员确认；
 - 需要自己打包时，便携版用 `pwsh tools/package-portable.ps1`，安装包用 `pwsh tools/package-msi.ps1`。
 
-整个 `ListenTogether-windows-x64` 文件夹可以拷贝到其他 Windows 电脑直接运行，不需要安装 JDK。
+整个 `ResonantFennec-windows-x64` 文件夹可以拷贝到其他 Windows 电脑直接运行，不需要安装 JDK。
 
-> **数据目录**：安装版默认把账号、缓存和日志放在 `%APPDATA%\ListenTogether`，安装时可以选择其他目录；zip 便携版固定在解压目录的 `userdata/`。登录状态不会被打进安装包，卸载或删除便携版 `userdata` 后需要重新登录。
+> **数据目录**：安装版默认把账号、缓存和日志放在 `%APPDATA%\ResonantFennec`（首次从旧版 `ListenTogether` 升级时会自动平滑迁移配置与本地聊天记录），安装时可以选择其他目录；zip 便携版固定在解压目录的 `userdata/`。登录状态不会被打进安装包，卸载或删除便携版 `userdata` 后需要重新登录。
 
 
 ### 构建 Windows 便携版
@@ -102,7 +102,7 @@ Release 里的 Windows x64 便携版是一个 zip，解压后得到 `ListenToget
 gradlew.bat createDistributable
 ```
 
-输出：`build/compose/binaries/main/app/ListenTogether/ListenTogether.exe`。整个 `ListenTogether` 文件夹可以直接拷贝到其他 Windows 电脑运行（需要 x64）。
+输出：`build/compose/binaries/main/app/ResonantFennec/ResonantFennec.exe`。整个 `ResonantFennec` 文件夹可以直接拷贝到其他 Windows 电脑运行（需要 x64）。
 
 ### 构建 Linux 版本
 
@@ -112,7 +112,7 @@ sudo apt install -y fakeroot dpkg-dev   # Debian / Ubuntu
 ./gradlew packageDeb                    # .deb 安装包
 ```
 
-`createDistributable` 输出：`build/compose/binaries/main/app/ListenTogether/bin/ListenTogether`。
+`createDistributable` 输出：`build/compose/binaries/main/app/ResonantFennec/bin/ResonantFennec`。
 
 ### 构建安装包
 
@@ -173,7 +173,7 @@ Cookie 只保存在本机配置目录，不会上传，也不会在“一起听�
    ./gradlew :server:run
    ```
 
-   默认监听 `0.0.0.0:8848`；想换端口用 `LMTF_PORT=9000 ./gradlew :server:run`。
+   默认监听 `0.0.0.0:8848`；想换端口用 `RF_PORT=9000 ./gradlew :server:run`（旧变量 `LMTF_PORT` 依然兼容）。
    发布包里的 `server.conf` 可以直接指定 Java 路径、端口和 JVM 参数，`java=` 留空默认用系统 PATH 里的 java。
    详细部署、协议和安全说明见 [docs/SERVER.md](docs/SERVER.md)。
 

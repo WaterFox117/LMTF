@@ -1,17 +1,17 @@
-# 一起听 · 房间服务端（Docker Compose）
+# 同聆屿 · Resonant Fennec 房间服务端（Docker Compose）
 #
 #   docker compose -f server/docker-compose.yml up -d --build
 #
 # 客户端填 ws://<这台机器的 IP>:8848。
 services:
-  lmtf-server:
+  resonant-fennec-server:
     build: .
-    container_name: lmtf-server
+    container_name: resonant-fennec-server
     ports:
       - "8848:8848"
     environment:
-      LMTF_PORT: "8848"
-      LMTF_HOST: "0.0.0.0"
+      RF_PORT: "8848"
+      RF_HOST: "0.0.0.0"
     volumes:
       - ./plugins:/app/plugins
     restart: unless-stopped

@@ -90,7 +90,7 @@ fun NowPlayingOverlay() {
                 Spacer(Modifier.width(14.dp))
                 Column {
                     Text("正在播放", color = AppColors.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text(track?.album.orEmpty().ifBlank { "一起听 · Listen Together" }, color = AppColors.textFaint, fontSize = 11.sp)
+                    Text(track?.album.orEmpty().ifBlank { "同聆屿 · Resonant Fennec" }, color = AppColors.textFaint, fontSize = 11.sp)
                 }
                 Spacer(Modifier.weight(1f))
                 if (track != null) {

@@ -22,7 +22,7 @@ object JnaBootstrap {
         val candidates = buildList {
             // 正常情况下就用系统 TEMP，不往程序目录里写东西
             System.getProperty("java.io.tmpdir")?.let { add(File(it)) }
-            add(File(System.getProperty("user.home") ?: ".", ".listentogether/jnatmp"))
+            add(File(System.getProperty("user.home") ?: ".", ".resonant-fennec/jnatmp"))
             val appPath = System.getProperty("jpackage.app-path")
             if (!appPath.isNullOrBlank()) {
                 File(appPath).parentFile?.let { add(File(it, "jnatmp")) }

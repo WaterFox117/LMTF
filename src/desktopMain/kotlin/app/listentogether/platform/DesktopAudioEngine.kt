@@ -512,7 +512,7 @@ class DesktopAudioEngine : AudioEngine {
         private val durationMs: Long,
         /** 非空 = 边下边播：读的是还在增长的文件，读到底要等下载线程继续写。 */
         private val source: GrowingSource? = null,
-    ) : Thread("ListenTogether-Audio") {
+    ) : Thread("ResonantFennec-Audio") {
 
         private val autoPlayInitially: Boolean = initialAutoPlay
 

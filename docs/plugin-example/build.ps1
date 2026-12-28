@@ -1,8 +1,8 @@
-# 一键编译示例插件（在项目根目录执行）
+﻿# 一键编译示例插件（在项目根目录执行）
 #   .\docs\plugin-example\build.ps1
-#   .\docs\plugin-example\build.ps1 -Jar build\compose\jars\ListenTogether-windows-x64-1.5.3.jar
+#   .\docs\plugin-example\build.ps1 -Jar build\compose\jars\ResonantFennec-windows-x64-1.8.0.jar
 param(
-    [string]$Jar = "build/compose/jars/ListenTogether-windows-x64-1.5.3.jar",
+    [string]$Jar = "build/compose/jars/ResonantFennec-windows-x64-1.8.0.jar",
     [string]$JavaHome = $env:JAVA_HOME
 )
 
@@ -28,7 +28,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "jar 失败" }
 
     Write-Host "已生成 $pluginJar"
-    Write-Host "把它复制到 <程序根目录>/plugins/（与 ListenTogether.exe 同级）后重启程序即可（设置 → 关于 → 插件 里能看到）。"
+    Write-Host "把它复制到 <程序根目录>/plugins/（与 ResonantFennec.exe 同级）后重启程序即可（设置 → 关于 → 插件 里能看到）。"
 } finally {
     Pop-Location
 }

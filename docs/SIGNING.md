@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-LMTF 的 Windows 构建**正在申请** [SignPath Foundation](https://signpath.org/) 的免费开源代码签名。
+同聆屿（Resonant Fennec，原 LMTF）的 Windows 构建**正在申请** [SignPath Foundation](https://signpath.org/) 的免费开源代码签名。
 
 - 已签名的构建会在 Release 说明里标注；
 - 在此之前发布的构建未签名，Windows SmartScreen 可能提示「未知发布者」，点「更多信息 → 仍要运行」即可（同一个 exe 只需放行一次）。
@@ -58,9 +58,9 @@ LMTF 的 Windows 构建**正在申请** [SignPath Foundation](https://signpath.o
 下载后可以在 PowerShell 里检查签名：
 
 ```powershell
-Get-AuthenticodeSignature .\ListenTogether.exe | Format-List Status, SignerCertificate
+Get-AuthenticodeSignature .\ResonantFennec.exe | Format-List Status, SignerCertificate
 # 或
-signtool verify /pa /v .\ListenTogether.exe
+signtool verify /pa /v .\ResonantFennec.exe
 ```
 
 签名者为 **SignPath Foundation**。

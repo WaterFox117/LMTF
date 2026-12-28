@@ -3,9 +3,9 @@ chcp 65001 >nul
 setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0"
 
-if not exist "lmtf-server.jar" (
-  echo [错误] 找不到 lmtf-server.jar
-  echo 请把 start.bat、server.conf 和 lmtf-server.jar 放在同一个文件夹里再运行。
+if not exist "resonant-fennec-server.jar" (
+  echo [错误] 找不到 resonant-fennec-server.jar
+  echo 请把 start.bat、server.conf 和 resonant-fennec-server.jar 放在同一个文件夹里再运行。
   echo.
   pause
   exit /b 1
@@ -69,9 +69,10 @@ if not defined CFG_JVM_ARGS set "CFG_JVM_ARGS=-Xms64m -Xmx256m"
 set "PORT_SHOWN=8848"
 if defined CFG_PORT set "PORT_SHOWN=!CFG_PORT!"
 if defined LMTF_PORT set "PORT_SHOWN=!LMTF_PORT!"
+if defined RF_PORT set "PORT_SHOWN=!RF_PORT!"
 
 echo ============================================
-echo   一起听 · 房间服务端
+echo   同聆屿 · 房间服务端 (Resonant Fennec)
 echo ============================================
 echo   配置 : %CFG_FILE%
 echo   Java : "!JAVA_EXE!"  [!JAVA_SOURCE!]
@@ -81,7 +82,7 @@ echo   停止 : 按 Ctrl+C
 echo.
 
 set "CODE=0"
-"!JAVA_EXE!" !CFG_JVM_ARGS! -jar "lmtf-server.jar" %*
+"!JAVA_EXE!" !CFG_JVM_ARGS! -jar "resonant-fennec-server.jar" %*
 set "CODE=!ERRORLEVEL!"
 
 echo.

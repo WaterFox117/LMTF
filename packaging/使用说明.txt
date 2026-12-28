@@ -1,6 +1,6 @@
-直接双击 ListenTogether-windows-x64\ListenTogether.exe 运行。
+直接双击 ResonantFennec-windows-x64\ResonantFennec.exe 运行（同聆屿 · Resonant Fennec）。
 详细说明见 README.md。
 
-插件 jar 放在 ListenTogether.exe 同级的 plugins\ 文件夹里；发布包已自带房间聊天插件。
-网易云登录状态保存在数据目录的 config.json 与 netease_cookie.txt，重启不需要重新扫码。
-一起听需要先在设置里填写服务器地址（默认指向服务端发布包的 8848 端口）。
+插件 jar 放在 ResonantFennec.exe 同级的 plugins\ 文件夹里；发布包已自带房间聊天、房间互动与音乐情绪沉浸插件。
+网易云 / QQ 音乐登录状态保存在数据目录的 config.json，重启不需要重新扫码。
+一起听功能可直接在设置 → 一起听里配置房间服务器地址（默认指向服务端发布包的 8848 端口）。

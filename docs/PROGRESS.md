@@ -462,3 +462,13 @@ adb install -r build/outputs/apk/debug/listentogether-debug.apk
   - 灵动岛精雕：纯深底 + 极淡内层封面微光、取消本体悬停提亮、保留三根对称音浪、信息卡去进度线（歌手名可在设置中开启）、控制台精调主题粉播放键与 2.5dp 精致进度线；
   - 设置 → 账号卡片底部新增「用户头像来源（网易云 / QQ 音乐）」切换并同步至房间成员胶囊；
   - 发现音乐页右上角改为网易云 ↔ QQ 音乐一键切换发现页，补齐 QQ 音乐推荐歌单与 6 大热榜。
+
+
+## 二十二、2026-12-28 品牌升级为「同聆屿 · Resonant Fennec」+ 暮月听屿新版图标
+
+- **品牌全套更名**：中文名升级为 **同聆屿**，英文名升级为 **Resonant Fennec**（前代项目代号 `LMTF`）。
+  - 客户端主窗口标题、左上角标题栏、关于页、字体预览、房间邀请文案及灵动岛窗口标题全部换装；顶部标题栏左上角嵌入新版 `icon.png`。
+  - 数据目录升级为 `%APPDATA%\ResonantFennec` / `~/.resonant-fennec`，首次启动若检测到旧目录 `ListenTogether` 存在配置或插件本地聊天记录，自动做一次非破坏性迁移并保留旧目录回退读取，升级零丢数据。
+  - 服务端可执行包与 Docker 镜像升级为 `resonant-fennec-server.jar` / `resonant-fennec-server`，Web 控制台标题、月牙音符 SVG favicon、TOTP 标签及聊天记录导出 `.txt` 同步更新；环境变量和 JVM 属性保持新旧双兼容（`RF_PORT`/`LMTF_PORT`、`RF_HOST`/`LMTF_HOST`、`RF_PLUGINS`/`LMTF_PLUGINS`、`-Drf.config`/`-Dlmtf.config`）。
+  - 构建产物与安装器升级为 `ResonantFennec.exe`、`ResonantFennec-<ver>.msi`、`ResonantFennec-windows-x64-<ver>.zip`、`resonant-fennec-server-<ver>.zip`；保留 `app.listentogether` 底层包名与 `LmtfPlugin` / `ServerPlugin` 接口兼容。
+- **新版 App 图标（暮月听屿 · Moonlit Isle）**：导出 512×512 无损 `icon.png` 与 7 帧多分辨率 `icon.ico`（16/24/32/48/64/128/256）。

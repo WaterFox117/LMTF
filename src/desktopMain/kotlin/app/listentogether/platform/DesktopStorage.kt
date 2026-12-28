@@ -69,7 +69,7 @@ class DesktopStorage : Storage {
             dir
         }.getOrElse { error ->
             Log.e("cache dir 不可写，改用临时目录", error)
-            val dir = Path.of(System.getProperty("java.io.tmpdir"), "ListenTogether", "cache")
+            val dir = Path.of(System.getProperty("java.io.tmpdir"), "ResonantFennec", "cache")
             Files.createDirectories(dir)
             dir
         }
@@ -133,11 +133,45 @@ class DesktopStorage : Storage {
             val error = probeError(candidate)
             if (error == null) {
                 if (candidate != candidates.first()) probeNotes.add("使用备用目录 $candidate")
+                migrateLegacyDataIfNeeded(candidate)
                 return candidate
             }
             probeNotes.add("跳过 $candidate（$error）")
         }
         return candidates.first()
+    }
+
+    /** 首次升级到 ResonantFennec 目录时，从旧 ListenTogether 目录非破坏性地拷贝配置与插件数据，不丢登录态和聊天记录。 */
+    private fun migrateLegacyDataIfNeeded(target: Path) {
+        if (Files.isRegularFile(target.resolve("config.json"))) return
+        val legacySource = legacyCandidateRoots().firstOrNull { legacy ->
+            legacy != target && (Files.isRegularFile(legacy.resolve("config.json")) || Files.isDirectory(legacy.resolve("plugins")))
+        } ?: return
+        runCatching {
+            val oldConfig = legacySource.resolve("config.json")
+            if (Files.isRegularFile(oldConfig) && !Files.exists(target.resolve("config.json"))) {
+                Files.copy(oldConfig, target.resolve("config.json"))
+            }
+            val oldPlugins = legacySource.resolve("plugins")
+            val newPlugins = target.resolve("plugins")
+            if (Files.isDirectory(oldPlugins) && !Files.exists(newPlugins)) {
+                Files.walk(oldPlugins).use { stream ->
+                    stream.forEach { src ->
+                        val rel = oldPlugins.relativize(src)
+                        val dst = newPlugins.resolve(rel)
+                        if (Files.isDirectory(src)) {
+                            Files.createDirectories(dst)
+                        } else if (Files.isRegularFile(src) && !Files.exists(dst)) {
+                            Files.createDirectories(dst.parent)
+                            Files.copy(src, dst)
+                        }
+                    }
+                }
+            }
+            probeNotes.add("已从旧目录平滑迁移用户数据：$legacySource -> $target")
+        }.onFailure { err ->
+            probeNotes.add("旧目录迁移跳过（${err.message}），读取时仍会自动回退")
+        }
     }
 
     private fun expandEnv(raw: String): String {
@@ -161,13 +195,26 @@ class DesktopStorage : Storage {
     private fun candidateRoots(): List<Path> {
         val home = System.getProperty("user.home")
         val list = mutableListOf<Path>()
-        // 优先用户目录：这样即使重新解压 zip / 覆盖程序目录，登录态和缓存也不会被一起删掉。
+        // 优先新品牌用户目录：这样即使重新解压 zip / 覆盖程序目录，登录态和缓存也不会被一起删掉。
+        System.getenv("APPDATA")?.takeIf { it.isNotBlank() }?.let { list.add(Path.of(it, "ResonantFennec")) }
+        System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }?.let { list.add(Path.of(it, "ResonantFennec")) }
+        list.add(Path.of(home, ".resonant-fennec"))
+        // 便携模式兜底：放在程序目录的上一级，重新解压覆盖 ResonantFennec-windows-x64 时不会被删。
+        exeSideRoot()?.let { list.add(it) }
+        exeDirRoot()?.let { list.add(it) }
+        System.getenv("TEMP")?.takeIf { it.isNotBlank() }?.let { list.add(Path.of(it, "ResonantFennec")) }
+        list.add(Path.of(System.getProperty("java.io.tmpdir"), "ResonantFennec"))
+        // 兼容旧版本 ListenTogether 目录（自动回退读取）
+        list.addAll(legacyCandidateRoots())
+        return list.distinct()
+    }
+
+    private fun legacyCandidateRoots(): List<Path> {
+        val home = System.getProperty("user.home")
+        val list = mutableListOf<Path>()
         System.getenv("APPDATA")?.takeIf { it.isNotBlank() }?.let { list.add(Path.of(it, "ListenTogether")) }
         System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }?.let { list.add(Path.of(it, "ListenTogether")) }
         list.add(Path.of(home, ".listentogether"))
-        // 便携模式兜底：放在程序目录的上一级，重新解压覆盖 ListenTogether-windows-x64 时不会被删。
-        exeSideRoot()?.let { list.add(it) }
-        exeDirRoot()?.let { list.add(it) }
         System.getenv("TEMP")?.takeIf { it.isNotBlank() }?.let { list.add(Path.of(it, "ListenTogether")) }
         list.add(Path.of(System.getProperty("java.io.tmpdir"), "ListenTogether"))
         return list.distinct()
@@ -207,7 +254,7 @@ class DesktopStorage : Storage {
         }
         // 临时目录再写一份，方便找不到数据目录时也能拿到日志
         runCatching {
-            val tmp = Path.of(System.getProperty("java.io.tmpdir"), "listentogether.log")
+            val tmp = Path.of(System.getProperty("java.io.tmpdir"), "resonant-fennec.log")
             Files.writeString(tmp, line + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND)
         }
         println(line)

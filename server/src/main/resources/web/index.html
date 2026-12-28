@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>一起听 · 房间服务端</title>
+  <title>同聆屿 · 房间服务端</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%231d153a'/%3E%3Cstop offset='.55' stop-color='%236c2e74'/%3E%3Cstop offset='1' stop-color='%23eb6295'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M29 14a18 18 0 1 0 21 28 15 15 0 1 1-21-28z' fill='%23ffe6f1'/%3E%3Ccircle cx='35' cy='34' r='4.5' fill='%23fff'/%3E%3Cpath d='M38.5 34V21l7 2.5v4.5l-4.5-1.6V34z' fill='%23fff'/%3E%3C/svg%3E">
   <style>
     :root {
       --font-sans: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
@@ -247,7 +248,7 @@
     <div class="brand">
       <div class="brand-mark">♪</div>
       <div>
-        <h1>一起听 · 房间服务端</h1>
+        <h1>同聆屿 · 房间服务端</h1>
         <div class="sub">房间由服务端创建并常驻，第一个通过验证的成员会成为房主。</div>
       </div>
     </div>
@@ -366,7 +367,8 @@
   $('#serverAddr').textContent = serverAddr;
 
   // ------------------------------------------------------------ 主题
-  const THEME_KEY = 'lmtf-server-theme';
+  const THEME_KEY = 'rf-server-theme';
+  const LEGACY_THEME_KEY = 'lmtf-server-theme';
   function applyTheme(theme) {
     const next = ['suprematism', 'light', 'dark'].includes(theme) ? theme : 'dark';
     document.documentElement.dataset.theme = next;
@@ -378,7 +380,7 @@
   document.querySelectorAll('[data-theme-btn]').forEach((btn) => {
     btn.addEventListener('click', () => applyTheme(btn.dataset.themeBtn));
   });
-  applyTheme(new URLSearchParams(location.search).get('theme') || localStorage.getItem(THEME_KEY) || 'dark');
+  applyTheme(new URLSearchParams(location.search).get('theme') || localStorage.getItem(THEME_KEY) || localStorage.getItem(LEGACY_THEME_KEY) || 'dark');
 
   let currentTotp = null;
 
@@ -707,7 +709,7 @@
       const blob = await res.blob();
       const cd = res.headers.get('Content-Disposition') || '';
       const match = cd.match(/filename="?([^";]+)"?/i);
-      const filename = match ? match[1] : `lmtf-chat-${code}.txt`;
+      const filename = match ? match[1] : `resonant-fennec-chat-${code}.txt`;
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;

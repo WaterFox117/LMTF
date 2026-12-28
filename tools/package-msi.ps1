@@ -1,4 +1,4 @@
-﻿# 一起听 · Windows MSI 打包脚本
+﻿# 同聆屿 · Resonant Fennec Windows MSI 打包脚本
 #
 # 为什么不用 `gradlew packageMsi`：
 #   jpackage 调 light.exe 时会执行 ICE 校验（ICE05/06/07/09），这些校验要通过 Windows
@@ -52,11 +52,11 @@ if (Test-Path (Join-Path $root '.gradle-home')) { $gradleArgs = @('-g', '.gradle
 & (Join-Path $root 'gradlew.bat') @gradleArgs
 if ($LASTEXITCODE -ne 0) { throw "createDistributable 失败（$LASTEXITCODE）" }
 
-$appDir = Join-Path $root 'build\compose\binaries\main\app\ListenTogether\app'
-$mainJar = Get-ChildItem $appDir -Filter "listentogether-desktop-$version-*.jar" | Select-Object -First 1
+$appDir = Join-Path $root 'build\compose\binaries\main\app\ResonantFennec\app'
+$mainJar = Get-ChildItem $appDir -Filter "resonant-fennec-desktop-$version-*.jar" | Select-Object -First 1
 if (-not $mainJar) { throw "找不到主 jar：$appDir" }
 
-# 自定义 WiX：安装时选择用户数据目录，默认 %APPDATA%\ListenTogether。
+# 自定义 WiX：安装时选择用户数据目录，默认 %APPDATA%\ResonantFennec。
 $customWix = Join-Path $root 'packaging\wix'
 $resourceDir = Join-Path $root 'build\compose\tmp\resources'
 if (Test-Path $customWix) {
@@ -66,10 +66,11 @@ if (Test-Path $customWix) {
     Copy-Item (Join-Path $customWix 'ui.wxf') $resourceDir -Force
 }
 
-# jpackage 的 --input 里不能再有它自己生成的 ListenTogether.cfg，否则会撞文件名
+# jpackage 的 --input 里不能再有它自己生成的 ResonantFennec.cfg，否则会撞文件名
 if (Test-Path $input) { Remove-Item $input -Recurse -Force }
 New-Item -ItemType Directory -Force $input | Out-Null
 Copy-Item (Join-Path $appDir '*') $input -Recurse -Force
+Remove-Item (Join-Path $input 'ResonantFennec.cfg') -Force -ErrorAction SilentlyContinue
 Remove-Item (Join-Path $input 'ListenTogether.cfg') -Force -ErrorAction SilentlyContinue
 Remove-Item (Join-Path $input '.jpackage.xml') -Force -ErrorAction SilentlyContinue
 
@@ -94,13 +95,13 @@ $argsFile = Join-Path $work 'jpackage.args.txt'
     '--java-options', '"''-Dcompose.application.configure.swing.globals=true''"',
     '--java-options', '"''-Dskiko.library.path=$APPDIR''"',
     '--win-dir-chooser', '--win-shortcut', '--win-menu',
-    '--win-menu-group', '"一起听"',
+    '--win-menu-group', '"同聆屿"',
     '--type', '"msi"',
     '--dest', (Q $outDir),
-    '--name', '"ListenTogether"',
-    '--description', '"一起听 - 网易云 / QQ 音乐桌面播放器"',
+    '--name', '"ResonantFennec"',
+    '--description', '"同聆屿 · Resonant Fennec - 网易云 / QQ 音乐桌面播放器"',
     '--app-version', ('"' + $version + '"'),
-    '--vendor', '"ListenTogether"',
+    '--vendor', '"Resonant Fennec"',
     # --temp 保留中间产物：jpackage 的 light 一定会在 ICE 校验挂掉，后面要复用 wixobj
     '--temp', (Q $tmp)
 ) | Set-Content -Path $argsFile -Encoding UTF8
@@ -113,10 +114,10 @@ $wixobj = Join-Path $tmp 'wixobj'
 if (-not (Test-Path (Join-Path $wixobj 'main.wixobj'))) { throw 'jpackage 没有留下 wixobj，无法继续' }
 
 # ---------------------------------------------------------------- 手工链 MSI（跳过 ICE）
-$msi = Join-Path $outDir "ListenTogether-$version.msi"
+$msi = Join-Path $outDir "ResonantFennec-$version.msi"
 if (Test-Path $msi) { Remove-Item $msi -Force }
 Write-Step 'light -sval 链接 MSI'
-$imageDir = Join-Path $tmp 'images\win-msi.image\ListenTogether'
+$imageDir = Join-Path $tmp 'images\win-msi.image\ResonantFennec'
 $config = Join-Path $tmp 'config'
 
 # 插件 jar 放在安装根目录 plugins/ 下（客户端只扫描程序根目录的 plugins/）。

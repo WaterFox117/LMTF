@@ -13,11 +13,13 @@ import java.util.ServiceLoader
  */
 object ServerPluginLoader {
 
-    private val log = LoggerFactory.getLogger("LMTF-Server")
+    private val log = LoggerFactory.getLogger("ResonantFennec-Server")
 
-    /** 插件目录：`-Dlmtf.plugins=` > `LMTF_PLUGINS` > 相对启动目录的 `plugins/`。 */
+    /** 插件目录：`-Drf.plugins=` > `-Dlmtf.plugins=` > `RF_PLUGINS` > `LMTF_PLUGINS` > 相对启动目录的 `plugins/`。 */
     fun pluginsDir(): File {
-        val configured = System.getProperty("lmtf.plugins")?.takeIf { it.isNotBlank() }
+        val configured = System.getProperty("rf.plugins")?.takeIf { it.isNotBlank() }
+            ?: System.getProperty("lmtf.plugins")?.takeIf { it.isNotBlank() }
+            ?: System.getenv("RF_PLUGINS")?.takeIf { it.isNotBlank() }
             ?: System.getenv("LMTF_PLUGINS")?.takeIf { it.isNotBlank() }
         return if (configured != null) File(configured) else File("plugins")
     }

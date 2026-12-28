@@ -1,4 +1,4 @@
-# 一起听 · 房间服务端
+# 同聆屿 · Resonant Fennec 房间服务端
 
 > 一起听只有自建服务器这一套：一条 WebSocket，房间在服务端内存里，只转发“第几首、第几秒”。
 > 客户端只连自建服务器，不再提供托管数据库或局域网直连方案。
@@ -34,14 +34,14 @@
 ```bash
 # 1) 打成单文件 jar（Windows / Linux / macOS 通用）
 ./gradlew :server:fatJar
-# 产物：server/build/libs/lmtf-server.jar（约 15 MB，含全部依赖）
+# 产物：server/build/libs/resonant-fennec-server.jar（约 15 MB，含全部依赖）
 
 # 2) 有 Java 17+ 的机器直接跑
-java -jar server/build/libs/lmtf-server.jar
+java -jar server/build/libs/resonant-fennec-server.jar
 
-# 换端口 / 只监听本机
-LMTF_PORT=9000 java -jar server/build/libs/lmtf-server.jar
-LMTF_HOST=127.0.0.1 java -jar server/build/libs/lmtf-server.jar
+# 换端口 / 只监听本机（旧变量 LMTF_PORT / LMTF_HOST 同样兼容）
+RF_PORT=9000 java -jar server/build/libs/resonant-fennec-server.jar
+RF_HOST=127.0.0.1 java -jar server/build/libs/resonant-fennec-server.jar
 ```
 
 Windows 上如果 `java` 指向的是很老的版本（`C:\Program Files\Common Files\Oracle\Java\javapath`
@@ -50,16 +50,16 @@ Windows 上如果 `java` 指向的是很老的版本（`C:\Program Files\Common 
 
 ### 配置文件 server.conf（推荐）
 
-发布包根目录的 `server.conf` 和 `lmtf-server.jar` 放在一起，改完重启即可：
+发布包根目录的 `server.conf` 和 `resonant-fennec-server.jar` 放在一起，改完重启即可：
 
 ```ini
 # Java：填 java.exe 的完整路径，或 JDK/JRE 目录；留空 = 用系统 PATH 里的 java
 java=
 
-# 端口：命令行参数 > 环境变量 LMTF_PORT > 这里 > 8848
+# 端口：命令行参数 > 环境变量 RF_PORT（兼容 LMTF_PORT）> 这里 > 8848
 port=8848
 
-# 监听地址：环境变量 LMTF_HOST > 这里 > 0.0.0.0
+# 监听地址：环境变量 RF_HOST（兼容 LMTF_HOST）> 这里 > 0.0.0.0
 host=0.0.0.0
 
 # 启动 jar 时的 JVM 参数
@@ -69,9 +69,9 @@ jvm_args=-Xms64m -Xmx256m
 - `java=` 留空时默认用系统 `PATH` 里的 java；PATH 里的 java 起不来时自动退回 `JAVA_HOME`；
 - 想固定版本就填路径，目录和可执行文件都行：
   `java=C:\Program Files\Java\jdk-21`、`java=/usr/lib/jvm/java-21-openjdk-amd64`；
-- `start.bat` / `start.sh` 读这份文件；直接 `java -jar lmtf-server.jar` 时，服务端也会从
+- `start.bat` / `start.sh` 读这份文件；直接 `java -jar resonant-fennec-server.jar` 时，服务端也会从
   jar 同目录或当前目录读 `server.conf`（`port` / `host` 生效，`java` / `jvm_args` 只对启动脚本有效）；
-- 也可以用 `-Dlmtf.config=<路径>` 指定另一份配置文件；Docker 镜像没有这份文件，继续用环境变量。
+- 也可以用 `-Drf.config=<路径>`（兼容 `-Dlmtf.config=<路径>`）指定另一份配置文件；Docker 镜像没有这份文件，继续用环境变量。
 
 ### 公共房间
 
@@ -152,8 +152,8 @@ Web 控制台和浏览器访问的 HTTP 接口没有鉴权；它只负责房间�
 
 ```bash
 ./gradlew :server:fatJar
-docker build -t lmtf-server ./server
-docker run -d --name lmtf-server -p 8848:8848 --restart unless-stopped lmtf-server
+docker build -t resonant-fennec-server ./server
+docker run -d --name resonant-fennec-server -p 8848:8848 --restart unless-stopped resonant-fennec-server
 ```
 
 或者用 compose：
@@ -180,7 +180,7 @@ curl http://127.0.0.1:8848/health
 ### 服务端插件（房间聊天）
 
 服务端启动时会扫描**启动目录**下的 `plugins/*.jar`（目录不存在时第一次启动会自动创建；
-可用环境变量 `LMTF_PLUGINS` 或 `-Dlmtf.plugins=<目录>` 改目录），用 `ServiceLoader` 加载实现
+可用环境变量 `RF_PLUGINS` / `LMTF_PLUGINS` 或 `-Drf.plugins=<目录>` / `-Dlmtf.plugins=<目录>` 改目录），用 `ServiceLoader` 加载实现
 `app.listentogether.server.plugin.ServerPlugin` 的插件；插件数据目录是
 `plugins/data/<插件 id>/`。单个插件失败只记日志，不影响服务和其它插件。接口说明、示例和
 客户端那一半见 [PLUGINS.md](PLUGINS.md)。

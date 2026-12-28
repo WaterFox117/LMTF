@@ -73,7 +73,6 @@ import app.listentogether.ui.components.LoadingState
 import app.listentogether.ui.components.PrimaryPill
 import app.listentogether.ui.components.SectionTitle
 import app.listentogether.ui.components.SourceBadge
-import app.listentogether.ui.components.sourceColor
 import app.listentogether.ui.theme.AppColors
 
 @Composable
@@ -117,48 +116,20 @@ fun HomePage() {
                     )
                 }
                 val isQq = home.source == MusicSource.QQ
-                val switchInteraction = remember { MutableInteractionSource() }
-                val switchHovered by switchInteraction.collectIsHoveredAsState()
-                val switchShape = RoundedCornerShape(999.dp)
-                val badgeTint = sourceColor(if (isQq) MusicSource.NETEASE else MusicSource.QQ)
-                Row(
+                Box(
                     Modifier
-                        .clip(switchShape)
-                        .background(
-                            when {
-                                switchHovered -> if (AppColors.isLight) AppColors.surface else AppColors.surfaceHigh
-                                else -> if (AppColors.isLight) AppColors.surface.copy(alpha = 0.85f) else AppColors.hover
-                            },
-                        )
-                        .border(
-                            1.dp,
-                            if (switchHovered) badgeTint.copy(alpha = 0.45f) else if (AppColors.isLight) AppColors.panelBorder else AppColors.borderSoft,
-                            switchShape,
-                        )
-                        .hoverable(switchInteraction)
-                        .clickable(interactionSource = switchInteraction, indication = null) { app.toggleHomeSource() }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(AppColors.hover)
+                        .clickable { app.toggleHomeSource() },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(badgeTint),
-                    )
-                    Text(
-                        if (isQq) "切到网易云" else "切到 QQ 音乐",
-                        color = AppColors.text,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
                     Icon(
                         Icons.Rounded.SwapHoriz,
                         if (isQq) "切换到网易云发现页" else "切换到 QQ 音乐发现页",
                         tint = AppColors.textDim,
                         modifier = Modifier
-                            .size(15.dp)
+                            .size(16.dp)
                             .rotate(if (home.loading) refreshAngle else 0f),
                     )
                 }

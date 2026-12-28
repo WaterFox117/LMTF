@@ -187,7 +187,7 @@ fun DynamicIslandWindow(
         onCloseRequest = {},
         state = windowState,
         visible = windowVisible,
-        title = "ListenTogetherIsland",
+        title = "ResonantFennecIsland",
         undecorated = true,
         transparent = true,
         resizable = false,

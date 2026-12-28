@@ -29,7 +29,7 @@
 | 接口 | 桌面实现 | Android 规划 |
 |---|---|---|
 | `AudioEngine` | JLayer + jFLAC + `SourceDataLine` | Media3 ExoPlayer |
-| `Storage` | 安装版默认 `%APPDATA%\ListenTogether`（安装时可改 `data_dir.txt`）/ 便携版 `userdata/` + `java.nio` | `Context.filesDir` / DataStore |
+| `Storage` | 安装版默认 `%APPDATA%\ResonantFennec`（兼容旧 `%APPDATA%\ListenTogether`，安装时可改 `data_dir.txt`）/ 便携版 `userdata/` + `java.nio` | `Context.filesDir` / DataStore |
 | `ImageLoader` | Ktor + Skia `Image.makeFromEncoded` | Coil |
 | `QrRenderer` | ZXing + Compose Canvas（不依赖 ImageIO） | ZXing Android Embedded |
 | `Platform` | `System.currentTimeMillis` / `Desktop.browse` / 网卡枚举 | Android 对应 API |

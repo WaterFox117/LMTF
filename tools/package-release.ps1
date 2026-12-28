@@ -1,4 +1,4 @@
-﻿# 一起听 · 新版完整打包入口
+﻿# 同聆屿 · Resonant Fennec 新版完整打包入口
 #
 # 用法（仓库根目录）：
 #   pwsh tools/package-release.ps1
@@ -55,9 +55,9 @@ foreach ($name in @('ARCHITECTURE.md', 'DESIGN.md', 'PLUGINS.md', 'PROGRESS.md',
 
 Write-Step '更新 SHA256SUMS.txt'
 $artifacts = @(
-    "ListenTogether-$version.msi",
-    "ListenTogether-windows-x64-$version.zip",
-    "lmtf-server-$version.zip"
+    "ResonantFennec-$version.msi",
+    "ResonantFennec-windows-x64-$version.zip",
+    "resonant-fennec-server-$version.zip"
 )
 $lines = foreach ($name in $artifacts) {
     $path = Join-Path $distDir $name
@@ -88,8 +88,8 @@ function Try-CopyFile([string]$src, [string]$dst, [string]$label) {
     }
 }
 
-$clientExtracted = Join-Path $distDir "ListenTogether-windows-x64-$version\ListenTogether-windows-x64"
-$clientImage = Join-Path $root 'build\compose\binaries\main\app\ListenTogether'
+$clientExtracted = Join-Path $distDir "ResonantFennec-windows-x64-$version\ResonantFennec-windows-x64"
+$clientImage = Join-Path $root 'build\compose\binaries\main\app\ResonantFennec'
 if ((Test-Path -LiteralPath $clientExtracted) -and (Test-Path -LiteralPath $clientImage)) {
     foreach ($file in Get-ChildItem -LiteralPath (Join-Path $clientImage 'app') -File) {
         Try-CopyFile $file.FullName (Join-Path $clientExtracted "app\$($file.Name)") "客户端 app\$($file.Name)"
@@ -100,16 +100,16 @@ if ((Test-Path -LiteralPath $clientExtracted) -and (Test-Path -LiteralPath $clie
             Try-CopyFile $file.FullName (Join-Path $clientExtracted "plugins\$($file.Name)") "客户端 plugins\$($file.Name)"
         }
     }
-    $exe = Join-Path $clientImage 'ListenTogether.exe'
+    $exe = Join-Path $clientImage 'ResonantFennec.exe'
     if (Test-Path -LiteralPath $exe) {
-        Try-CopyFile $exe (Join-Path $clientExtracted 'ListenTogether.exe') '客户端 ListenTogether.exe'
+        Try-CopyFile $exe (Join-Path $clientExtracted 'ResonantFennec.exe') '客户端 ResonantFennec.exe'
     }
 }
 
-$serverExtracted = Join-Path $distDir "lmtf-server-$version"
+$serverExtracted = Join-Path $distDir "resonant-fennec-server-$version"
 if (Test-Path -LiteralPath $serverExtracted) {
     $serverFiles = @(
-        @((Join-Path $root 'server\build\libs\lmtf-server.jar'), 'lmtf-server.jar'),
+        @((Join-Path $root 'server\build\libs\resonant-fennec-server.jar'), 'resonant-fennec-server.jar'),
         @((Join-Path $root 'server\launcher\使用说明.txt'), '使用说明.txt'),
         @((Join-Path $root 'server\launcher\server.conf'), 'server.conf'),
         @((Join-Path $root 'server\launcher\start.bat'), 'start.bat'),

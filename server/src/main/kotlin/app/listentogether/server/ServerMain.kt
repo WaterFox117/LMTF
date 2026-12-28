@@ -68,7 +68,7 @@ import javax.imageio.ImageIO
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * 一起听 · 自建房间服务端。
+ * 同聆屿 · Resonant Fennec 自建房间服务端。
  *
  * 设计取舍：
  *  - **只转发身份**：房间状态里只有歌曲身份（source/id/mediaId）、播放位置和 `at` 时间戳；
@@ -83,7 +83,7 @@ import kotlin.time.Duration.Companion.seconds
  * Web 控制台：`http://<host>:<port>/`，可以查看、创建、删除常驻房间。
  * 协议见 docs/SERVER.md。
  */
-private val log = LoggerFactory.getLogger("LMTF-Server")
+private val log = LoggerFactory.getLogger("ResonantFennec-Server")
 private val rooms = ConcurrentHashMap<String, Room>()
 private val roomsFile = File("rooms.json")
 
@@ -128,10 +128,12 @@ private const val PENDING_TOTP_TTL_MS = 10 * 60 * 1000L
 fun main(args: Array<String>) {
     val config = loadServerConfig()
     val port = args.getOrNull(0)?.toIntOrNull()
+        ?: System.getenv("RF_PORT")?.toIntOrNull()
         ?: System.getenv("LMTF_PORT")?.toIntOrNull()
         ?: config["port"]?.toIntOrNull()
         ?: 8848
-    val host = System.getenv("LMTF_HOST")?.takeIf { it.isNotBlank() }
+    val host = System.getenv("RF_HOST")?.takeIf { it.isNotBlank() }
+        ?: System.getenv("LMTF_HOST")?.takeIf { it.isNotBlank() }
         ?: config["host"]?.takeIf { it.isNotBlank() }
         ?: "0.0.0.0"
     loadPersistentRooms()
@@ -139,7 +141,7 @@ fun main(args: Array<String>) {
     ensurePublicRoom()
     loadServerPlugins()
     log.info("Java {}（{}）", System.getProperty("java.version"), System.getProperty("java.home"))
-    log.info("一起听房间服务启动：ws://{}:{}/ws  控制台 http://{}:{}/  （GET /health 自检）", host, port, host, port)
+    log.info("同聆屿房间服务启动：ws://{}:{}/ws  控制台 http://{}:{}/  （GET /health 自检）", host, port, host, port)
     embeddedServer(Netty, port = port, host = host) {
         installServer()
     }.start(wait = true)
@@ -148,8 +150,8 @@ fun main(args: Array<String>) {
 /**
  * 读取 `server.conf`（`key=value`，`#` 开头是注释）。
  *
- * 查找顺序：`-Dlmtf.config=<路径>` > jar 同目录 > 当前工作目录。
- * 这样双击 `start.bat` / `start.sh` 和直接 `java -jar lmtf-server.jar`
+ * 查找顺序：`-Drf.config=<路径>` > `-Dlmtf.config=<路径>` > jar 同目录 > 当前工作目录。
+ * 这样双击 `start.bat` / `start.sh` 和直接 `java -jar resonant-fennec-server.jar`
  * 都能读到发布包里的同一份配置；Docker 镜像里没有这个文件，继续用环境变量。
  *
  * 端口 / 监听地址的优先级：命令行参数 > 环境变量 > 配置文件 > 默认值。
@@ -157,6 +159,7 @@ fun main(args: Array<String>) {
  */
 private fun loadServerConfig(): Map<String, String> {
     val candidates = buildList {
+        System.getProperty("rf.config")?.takeIf { it.isNotBlank() }?.let { add(File(it)) }
         System.getProperty("lmtf.config")?.takeIf { it.isNotBlank() }?.let { add(File(it)) }
         codeSourceDir()?.let { add(File(it, "server.conf")) }
         add(File("server.conf"))
@@ -299,8 +302,8 @@ private fun roomSummary(room: Room): JsonObject {
 }
 
 private fun totpProvisioningUri(roomCode: String, secret: String): String {
-    val label = java.net.URLEncoder.encode("LMTF:$roomCode", "UTF-8").replace("+", "%20")
-    return "otpauth://totp/$label?secret=$secret&issuer=LMTF&algorithm=SHA1&digits=6&period=30"
+    val label = java.net.URLEncoder.encode("ResonantFennec:$roomCode", "UTF-8").replace("+", "%20")
+    return "otpauth://totp/$label?secret=$secret&issuer=ResonantFennec&algorithm=SHA1&digits=6&period=30"
 }
 
 private fun totpQrDataUrl(text: String): String? = runCatching {
@@ -354,7 +357,7 @@ private fun beginTotpBinding(mode: String, code: String, name: String, secret: S
 private val webHtml: String by lazy {
     runCatching {
         object {}.javaClass.getResourceAsStream("/web/index.html")?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-    }.getOrNull() ?: "<h1>一起听房间服务端</h1><p>Web 控制台资源缺失。</p>"
+    }.getOrNull() ?: "<h1>同聆屿 · 房间服务端</h1><p>Web 控制台资源缺失。</p>"
 }
 
 // ---------------------------------------------------------------- 服务器公告（文字 / 服主上传的图片）
@@ -725,7 +728,7 @@ private fun Application.installServer() {
             val txt = formatChatExportTxt(room, messages)
             val safeCode = room.code.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "room" }
             val stamp = exportFileTimeFormatter.format(Instant.now())
-            val fileName = "lmtf-chat-$safeCode-$stamp.txt"
+            val fileName = "resonant-fennec-chat-$safeCode-$stamp.txt"
             call.response.header(
                 HttpHeaders.ContentDisposition,
                 ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, fileName).toString(),
@@ -957,7 +960,7 @@ private fun formatChatExportTxt(room: Room, messages: List<RoomChatMessage>): St
     val exportedAt = chatTimeFormatter.format(Instant.now())
     return buildString {
         appendLine("========================================")
-        appendLine("LMTF 一起听 · 房间聊天记录")
+        appendLine("同聆屿 Resonant Fennec · 房间聊天记录")
         appendLine("房间名称：$displayName")
         appendLine("房间口令：${if (room.publicRoom) "公共房间（public）" else room.code}")
         appendLine("导出时间：$exportedAt")

@@ -1,13 +1,13 @@
 #!/bin/sh
-# 一起听 · 房间服务端（Linux / macOS 启动脚本）
+# 同聆屿 · Resonant Fennec 房间服务端（Linux / macOS 启动脚本）
 # 要求：JRE / JDK 17 或更高版本。
 # Java 路径等配置写在同目录的 server.conf；java= 留空默认用系统 PATH，起不来再退回 JAVA_HOME。
 
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 cd "$DIR" || exit 1
 
-if [ ! -f "lmtf-server.jar" ]; then
-  echo "[错误] 找不到 lmtf-server.jar，请把脚本和 jar 放在同一个目录。"
+if [ ! -f "resonant-fennec-server.jar" ]; then
+  echo "[错误] 找不到 resonant-fennec-server.jar，请把脚本和 jar 放在同一个目录。"
   exit 1
 fi
 
@@ -81,9 +81,9 @@ if [ -z "$CFG_JVM_ARGS" ]; then
   CFG_JVM_ARGS="-Xms64m -Xmx256m"
 fi
 
-PORT_SHOWN=${LMTF_PORT:-${CFG_PORT:-8848}}
+PORT_SHOWN=${RF_PORT:-${LMTF_PORT:-${CFG_PORT:-8848}}}
 echo "============================================"
-echo "  一起听 · 房间服务端"
+echo "  同聆屿 · 房间服务端 (Resonant Fennec)"
 echo "============================================"
 echo "  配置 : $CFG_FILE"
 echo "  Java : $JAVA  [$JAVA_SOURCE]"
@@ -94,7 +94,7 @@ echo ""
 
 # CFG_JVM_ARGS 需要按空格拆成多个参数，故意不加引号
 # shellcheck disable=SC2086
-"$JAVA" $CFG_JVM_ARGS -jar "lmtf-server.jar" "$@"
+"$JAVA" $CFG_JVM_ARGS -jar "resonant-fennec-server.jar" "$@"
 CODE=$?
 
 echo ""

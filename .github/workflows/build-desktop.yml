@@ -51,7 +51,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $ver = (Select-String -Path build.gradle.kts -Pattern '^\s*version = "(.+)"').Matches[0].Groups[1].Value
           New-Item -ItemType Directory -Force -Path build/msi | Out-Null
-          jpackage --type msi --name ListenTogether --app-image build/compose/binaries/main/app/ListenTogether --dest build/msi --app-version $ver --vendor ListenTogether --win-shortcut --win-menu --icon src/desktopMain/resources/icon.ico
+          jpackage --type msi --name ResonantFennec --app-image build/compose/binaries/main/app/ResonantFennec --dest build/msi --app-version $ver --vendor "Resonant Fennec" --win-shortcut --win-menu --win-menu-group "同聆屿" --icon src/desktopMain/resources/icon.ico
           Get-ChildItem build/msi
 
       - name: Dump packaging logs on failure
@@ -66,7 +66,7 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: listentogether-${{ runner.os }}
+          name: resonant-fennec-${{ runner.os }}
           path: |
             build/compose/binaries/main
             build/msi

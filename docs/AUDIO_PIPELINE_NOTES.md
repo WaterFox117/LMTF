@@ -1,7 +1,7 @@
 # 音频解码：foobar2000 的做法与本项目的取舍
 
 > 调研对象：本机 `E:\foobar2000`（foobar2000 v2，x64）。目的是弄清楚它「怎么解码、怎么输出」，
-> 再把能落地、性价比高的部分搬到 LMTF 的 `DesktopAudioEngine` 里。
+> 再把能落地、性价比高的部分搬到同聆屿（Resonant Fennec）的 `DesktopAudioEngine` 里。
 > 只做架构层面的借鉴，不涉及任何 foobar2000 代码。
 
 ## 一、foobar2000 的组成（本机实测）
@@ -39,7 +39,7 @@ output.exclusive.overrides.hardwareBufferMS
 4. **输出走 WASAPI（可选独占）**：事件驱动 + preroll + 可调硬件缓冲；独占模式下绕开系统混音。
 5. **ReplayGain / 无缝播放**在播放核心层统一处理，解码器只负责出 PCM。
 
-## 三、LMTF 现在是什么样
+## 三、同聆屿（Resonant Fennec）现在是什么样
 
 `DesktopAudioEngine`：
 
@@ -50,7 +50,7 @@ output.exclusive.overrides.hardwareBufferMS
 
 ## 四、这次移植什么
 
-| foobar2000 的做法 | LMTF 的落地 | 状态 |
+| foobar2000 的做法 | 同聆屿（Resonant Fennec）的落地 | 状态 |
 |---|---|---|
 | 按采样精确 seek | FLAC 改用 `RandomFileInputStream` + `FLACDecoder.seek(sample)`，落到最近的 seek point（实测目标 120000 → 实际 119808），进度按实际位置算 | ✅ |
 | 预滚（preroll） | 打开输出后先解码写入约 200ms PCM 再 `start()`；短于 200ms 的曲子直接放行 | ✅ |

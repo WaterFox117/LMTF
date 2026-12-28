@@ -10,7 +10,7 @@ import org.slf4j.LoggerFactory
  */
 class ServerPluginManager {
 
-    private val logger = LoggerFactory.getLogger("LMTF-Server")
+    private val logger = LoggerFactory.getLogger("ResonantFennec-Server")
     private val lock = Any()
     private val loaded = mutableListOf<ServerPluginInfo>()
     private var chat: ChatRegistration? = null

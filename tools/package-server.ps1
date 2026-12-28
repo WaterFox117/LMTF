@@ -1,9 +1,9 @@
-﻿# 一起听 · 房间服务端发布包打包脚本
+﻿# 同聆屿 · Resonant Fennec 房间服务端发布包打包脚本
 #
 # 用法（仓库根目录）：
 #   pwsh tools/package-server.ps1
 #
-# 输出：dist\lmtf-server-<version>.zip（zip 根目录直接是 jar / 启动脚本 / plugins/）。
+# 输出：dist\resonant-fennec-server-<version>.zip（zip 根目录直接是 jar / 启动脚本 / plugins/）。
 # 只需要 JDK 21；默认用工程内 .gradle-home 缓存。
 
 $ErrorActionPreference = 'Stop'
@@ -11,8 +11,8 @@ $root = Split-Path -Parent $PSScriptRoot
 $version = (Select-String -Path (Join-Path $root 'server\build.gradle.kts') -Pattern '^version = "(.+)"$').Matches[0].Groups[1].Value
 $distDir = Join-Path $root 'dist'
 $stageRoot = Join-Path $root 'build\server-package-stage'
-$stage = Join-Path $stageRoot 'lmtf-server'
-$zip = Join-Path $distDir "lmtf-server-$version.zip"
+$stage = Join-Path $stageRoot 'resonant-fennec-server'
+$zip = Join-Path $distDir "resonant-fennec-server-$version.zip"
 
 function Write-Step($text) { Write-Host "==> $text" -ForegroundColor Cyan }
 
@@ -22,7 +22,7 @@ if (Test-Path (Join-Path $root '.gradle-home')) { $gradleArgs = @('-g', '.gradle
 & (Join-Path $root 'gradlew.bat') @gradleArgs
 if ($LASTEXITCODE -ne 0) { throw "Gradle 构建失败（$LASTEXITCODE）" }
 
-$jar = Join-Path $root 'server\build\libs\lmtf-server.jar'
+$jar = Join-Path $root 'server\build\libs\resonant-fennec-server.jar'
 if (-not (Test-Path $jar)) { throw "找不到服务端 jar：$jar" }
 $pluginJar = Join-Path $root 'room-chat-plugin\build\libs\room-chat-plugin.jar'
 if (-not (Test-Path $pluginJar)) { throw "找不到插件 jar：$pluginJar" }

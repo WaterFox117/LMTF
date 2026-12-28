@@ -382,7 +382,7 @@ fun SettingsPage() {
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                "启动服务端：在仓库根目录运行 gradlew :server:run（默认监听 0.0.0.0:8848，可用 LMTF_PORT 改端口）。",
+                "启动服务端：在仓库根目录运行 gradlew :server:run（默认监听 0.0.0.0:8848，可用 RF_PORT / LMTF_PORT 改端口）。",
                 color = AppColors.textFaint,
                 fontSize = 11.sp,
                 lineHeight = 17.sp,
@@ -677,7 +677,7 @@ fun SettingsPage() {
                 }
                 Spacer(Modifier.width(14.dp))
                 Column {
-                    Text("一起听 · Listen Together", color = AppColors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("同聆屿 · Resonant Fennec", color = AppColors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Text("版本 ${BuildInfo.VERSION} · Kotlin Multiplatform + Compose", color = AppColors.textFaint, fontSize = 11.sp)
                 }
             }
@@ -886,7 +886,7 @@ private fun FontSettingsCard() {
         Text("预览", color = AppColors.textFaint, fontSize = 10.sp)
         Spacer(Modifier.height(6.dp))
         Text(
-            "一起听 · 喜欢的声音，和喜欢的人。",
+            "同聆屿 · 喜欢的声音，和喜欢的人。",
             color = AppColors.text,
             fontFamily = AppColors.fontFamily,
             fontSize = 16.sp,

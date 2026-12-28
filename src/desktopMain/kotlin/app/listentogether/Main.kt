@@ -128,7 +128,7 @@ fun main() {
                 app.flushConfig()
                 exitApplication()
             },
-            title = "一起听 · Listen Together",
+            title = "同聆屿 · Resonant Fennec",
             icon = appIcon,
             state = windowState,
             undecorated = true,

@@ -1,7 +1,7 @@
-一起听 · 房间服务端（跨平台）
-==============================
+同聆屿 · Resonant Fennec 房间服务端（跨平台）
+=============================================
 
-这个东西是「一起听」的房间服务器：只转发“第几首、第几秒”和聊天，
+这个东西是「同聆屿 · Resonant Fennec」的一起听房间服务器：只转发“第几首、第几秒”和聊天/互动，
 不传音频、不传账号 Cookie。客户端在设置里填 ws://<这台机器的地址>:8848 就能连。
 
 两种跑法，任选一种：
@@ -10,7 +10,7 @@
 --------------------------------------------
 1. 装 JRE 17 或更高（推荐 21）；
 2. Windows 双击 start.bat；Linux / macOS 运行：./start.sh
-   或者直接：java -jar lmtf-server.jar
+   或者直接：java -jar resonant-fennec-server.jar
 3. 浏览器打开 http://127.0.0.1:8848/ ，看到房间控制台就是好了；
    /health 是自检接口，返回 {"ok":true,...}。
 
@@ -41,11 +41,11 @@ Web 控制台与常驻房间
 已有旧常驻房间可以在控制台点「绑定验证器」补上（同样需要扫码并输入验证码确认）。
 客户端原有「创建房间」产生的临时房间仍然在房主离开时关闭。
 
-房间聊天插件（可选）
---------------------
-服务端发布包已自带 plugins/room-chat-plugin.jar，不用手动复制。服务端启动时也会自动在本目录创建
-plugins/ 文件夹，并扫描其中的 *.jar（也可以设 LMTF_PLUGINS 或 -Dlmtf.plugins 指定目录）。
-客户端同样需要在程序根目录（和 ListenTogether.exe 同级）的 plugins/ 下放同一份 jar；官方客户端包
+房间内置插件
+------------
+服务端发布包已自带 plugins/room-chat-plugin.jar 与 plugins/room-interact-plugin.jar，不用手动复制。服务端启动时也会自动在本目录创建
+plugins/ 文件夹，并扫描其中的 *.jar（也可以设 RF_PLUGINS / LMTF_PLUGINS 或 -Drf.plugins / -Dlmtf.plugins 指定目录）。
+客户端同样需要在程序根目录（和 ResonantFennec.exe 同级）的 plugins/ 下放同一份 jar；官方客户端包
 已自带，不要再放 userdata/plugins。房间左侧待播放队列卡片右上角会出现带小三角的切换按钮：
 左键切换卡片，右键展开二级菜单选择「待播放队列 / 房间聊天」。
 插件提供服务端最近 80 条内存历史、进房 / 离房提示、/help、/roll、/clear 和 300ms 防刷；
@@ -54,14 +54,14 @@ plugins/ 文件夹，并扫描其中的 *.jar（也可以设 LMTF_PLUGINS 或 -D
 
 配置文件 server.conf
 --------------------
-和 start.bat / start.sh / lmtf-server.jar 放在同一个文件夹，用记事本打开就能改：
+和 start.bat / start.sh / resonant-fennec-server.jar 放在同一个文件夹，用记事本打开就能改：
 
   java=         Java 路径。留空 = 默认用系统 PATH 里的 java；PATH 里的起不来时自动退回 JAVA_HOME。
                 想固定某个版本就填，例如：
                   java=C:\Program Files\Java\jdk-21
                   java=C:\Program Files\Java\jdk-21\bin\java.exe
                   java=/usr/lib/jvm/java-21-openjdk-amd64
-  port=8848     监听端口；也可以临时用 LMTF_PORT 环境变量覆盖。
+  port=8848     监听端口；也可以临时用 RF_PORT（兼容 LMTF_PORT）环境变量覆盖。
   host=0.0.0.0  监听地址；只给本机 / 挂 Nginx 时填 127.0.0.1。
   jvm_args=     启动 jar 时的 JVM 参数，默认 -Xms64m -Xmx256m。
 
@@ -69,14 +69,14 @@ plugins/ 文件夹，并扫描其中的 *.jar（也可以设 LMTF_PLUGINS 或 -D
 （java= 留空时先用系统 PATH；PATH 里的 java 起不来才退回 JAVA_HOME。）
 
 换端口（不改配置文件时）：
-  Windows  set LMTF_PORT=9000 && start.bat
-  Linux    LMTF_PORT=9000 ./start.sh
-只监听本机（前面挂 Nginx 时）：设 LMTF_HOST=127.0.0.1
+  Windows  set RF_PORT=9000 && start.bat
+  Linux    RF_PORT=9000 ./start.sh
+只监听本机（前面挂 Nginx 时）：设 RF_HOST=127.0.0.1（旧变量 LMTF_PORT / LMTF_HOST 仍兼容）
 
 二、没有 Java，但有 Docker（任何系统都行）
 --------------------------------------------
-  docker build -t lmtf-server .
-  docker run -d --name lmtf-server -p 8848:8848 --restart unless-stopped lmtf-server
+  docker build -t resonant-fennec-server .
+  docker run -d --name resonant-fennec-server -p 8848:8848 --restart unless-stopped resonant-fennec-server
 
 或者在本目录：
   docker compose up -d --build
