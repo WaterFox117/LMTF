@@ -24,4 +24,4 @@
 
 ## 联系方式
 
-通过 GitHub Issues 联系：<https://github.com/WaterFox117/LMTF/issues>
+通过 GitHub Issues 联系：<https://github.com/WaterFox117/ResonantFennec/issues>

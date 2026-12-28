@@ -10,12 +10,12 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7F52FF?logo=kotlin)](https://kotlinlang.org/)
 [![Compose](https://img.shields.io/badge/Compose%20Multiplatform-1.8-4285F4)](https://www.jetbrains.com/lp/compose-multiplatform/)
 [![License](https://img.shields.io/badge/license-GPL--3.0-FF6B9D)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/WaterFox117/LMTF)](https://github.com/WaterFox117/LMTF/releases)
-[![build-desktop](https://github.com/WaterFox117/LMTF/actions/workflows/build-desktop.yml/badge.svg)](https://github.com/WaterFox117/LMTF/actions/workflows/build-desktop.yml)
+[![Release](https://img.shields.io/github/v/release/WaterFox117/ResonantFennec)](https://github.com/WaterFox117/ResonantFennec/releases)
+[![build-desktop](https://github.com/WaterFox117/ResonantFennec/actions/workflows/build-desktop.yml/badge.svg)](https://github.com/WaterFox117/ResonantFennec/actions/workflows/build-desktop.yml)
 
 ## 下载
 
-到 [Releases](https://github.com/WaterFox117/LMTF/releases) 下载，第一次用建议装 MSI，装完从开始菜单就能打开：
+到 [Releases](https://github.com/WaterFox117/ResonantFennec/releases) 下载，第一次用建议装 MSI，装完从开始菜单就能打开：
 
 - `ResonantFennec-1.8.0.msi`：Windows 安装包（推荐）；
 - `ResonantFennec-windows-x64-1.8.0.zip`：免安装版，解压后双击 `ResonantFennec.exe`（Windows x64）；

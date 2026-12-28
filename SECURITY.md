@@ -4,7 +4,7 @@
 
 请**不要**在公开 Issue 里披露安全问题。任选一种方式：
 
-1. GitHub 私密报告：<https://github.com/WaterFox117/LMTF/security/advisories/new>
+1. GitHub 私密报告：<https://github.com/WaterFox117/ResonantFennec/security/advisories/new>
 2. 或发邮件到仓库提交记录里的维护者邮箱。
 
 请在报告里说明：影响版本、复现步骤、影响范围（例如能否读到本机 Cookie、能否被房间内其他人触发）、以及你建议的修复方向。
