@@ -165,20 +165,82 @@ Cookie 只保存在本机配置目录，不会上传，也不会在“一起听�
 
 页面右上角可以在「公共房间」和「私人房间」之间切换，**默认停在公共房间**。两种房间都跑在同一台房间服务器上：先启动服务端，再在「设置 → 房间服务器」填地址即可。
 
-#### 启动房间服务器
+#### 下载与部署房间服务器
 
-1. 在一台常开的电脑或云主机上启动服务端（需要 JDK 21）：
+不需要克隆源码，也不需要装 Gradle —— 直接下载 [Releases](https://github.com/WaterFox117/ResonantFennec/releases) 里的服务端压缩包 `resonant-fennec-server-<版本号>.zip` 即可（仅需 **JRE / JDK 17+**，推荐 **21**）。
+
+##### 方式 A：Linux 云主机部署 + 开机自启（推荐，与下方自动更新脚本配套）
+
+1. **安装 Java 21 与解压工具**：
 
    ```bash
-   ./gradlew :server:run
+   # Ubuntu / Debian
+   sudo apt update && sudo apt install -y openjdk-21-jre-headless wget unzip
+
+   # CentOS / Rocky / AlmaLinux
+   sudo dnf install -y java-21-openjdk-headless wget unzip
    ```
 
-   默认监听 `0.0.0.0:8848`；想换端口用 `RF_PORT=9000 ./gradlew :server:run`（旧变量 `LMTF_PORT` 依然兼容）。
-   发布包里的 `server.conf` 可以直接指定 Java 路径、端口和 JVM 参数，`java=` 留空默认用系统 PATH 里的 java。
-   详细部署、协议和安全说明见 [docs/SERVER.md](docs/SERVER.md)。
+2. **下载并解压最新服务端到 `~/resonant-fennec-server`**：
 
-2. 在播放器“设置 → 一起听 → 房间服务器”填入地址，例如 `ws://1.2.3.4:8848`，点“保存地址”，再点“测试连接”确认能通。
-3. 回到“一起听”页面，服务器探测通过后即可进入公共房间或创建 / 加入私人房间。
+   ```bash
+   mkdir -p ~/resonant-fennec-server
+   wget -O ~/resonant-fennec-server.zip \
+     https://github.com/WaterFox117/ResonantFennec/releases/download/v1.9.1/resonant-fennec-server-1.9.1.zip
+   unzip -q -o ~/resonant-fennec-server.zip -d ~/resonant-fennec-server
+   rm -f ~/resonant-fennec-server.zip
+   sed -i 's/\r$//' ~/resonant-fennec-server/start.sh
+   chmod +x ~/resonant-fennec-server/start.sh
+   ```
+
+3. **首次试跑并自检**（顺便在终端里记下自动生成的初始管理员密码，以及按需设置面板安全口令）：
+
+   ```bash
+   cd ~/resonant-fennec-server && ./start.sh
+   ```
+
+   看到服务启动日志后，可另开终端执行 `curl http://127.0.0.1:8848/health`（返回 `{"ok":true,...}` 即成功），确认无误后按 `Ctrl+C` 停止，准备交给后台服务常驻。
+
+4. **配置 `systemd` 后台常驻与开机自启**（命令会自动填入当前用户名和家目录，直接整段复制运行即可）：
+
+   ```bash
+   sudo tee /etc/systemd/system/resonant-fennec.service > /dev/null << EOF
+   [Unit]
+   Description=Resonant Fennec Room Server
+   After=network-online.target
+   Wants=network-online.target
+
+   [Service]
+   Type=simple
+   User=$(whoami)
+   WorkingDirectory=$HOME/resonant-fennec-server
+   ExecStart=$HOME/resonant-fennec-server/start.sh
+   Restart=always
+   RestartSec=3
+
+   [Install]
+   WantedBy=multi-user.target
+   EOF
+
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now resonant-fennec
+   systemctl status resonant-fennec --no-pager -l
+   ```
+
+   > 别忘了在云主机安全组和系统防火墙放行 **TCP 8848** 端口（若修改了 `server.conf` 中的 `port=` 则放行对应端口）。
+
+##### 方式 B：Windows 本机或 Docker 快速运行
+
+- **Windows**：从 [Releases](https://github.com/WaterFox117/ResonantFennec/releases) 下载 `resonant-fennec-server-1.9.1.zip`，解压后双击 `start.bat` 即可运行（需已安装 JRE 17+，或在同目录 `server.conf` 的 `java=` 中指定 Java 路径）。
+- **Docker**：解压服务端发布包后进入目录，直接运行 `docker compose up -d --build`。
+- **源码本地开发调试**：仅在已克隆本仓库进行开发调试时，才需要在仓库根目录运行 `./gradlew :server:run`。
+
+##### 连接客户端
+
+1. 在播放器 **设置 → 一起听 → 房间服务器** 填入地址，例如 `ws://<服务器 IP 或域名>:8848`，点击 **保存地址**，再点 **测试连接** 确认连通；
+2. 回到 **一起听** 页面，即可进入公共房间或创建 / 加入私人房间。
+
+> 默认监听 `0.0.0.0:8848`，端口、监听地址与 JVM 参数可在同目录 `server.conf` 中修改（也支持环境变量 `RF_PORT` / `RF_HOST`，兼容旧变量 `LMTF_PORT` / `LMTF_HOST`）。更多协议与反代配置见 [docs/SERVER.md](docs/SERVER.md)。
 
 #### Web 控制台安全入口与管理员账号密码
 
@@ -423,7 +485,7 @@ adb install -r build/outputs/apk/debug/listentogether-debug.apk
 - 音频解码支持 MP3 与 FLAC；音质菜单里 MP3 按码率（320k）、FLAC 按采样率（44.1kHz / 48kHz / 96kHz）显示，账号拿不到无损会依次降级。
 - 登录后仍无法播放时：先确认歌曲本身在你的账号下可听（会员 / 版权），再到“设置 → 音频输出”确认没有选到 Steam Streaming / VB-Audio 等虚拟设备；网易云取流走的是 EAPI 加密接口。
 - 网易云播放必须登录；QQ 播放必须登录（扫码登录），会员歌曲需要对应会员。
-- “一起听”的公共房间和私人房间都依赖自己跑的房间服务器（`gradlew :server:run`）；客户端只填一个服务器地址。
+- “一起听”的公共房间和私人房间都依赖自建房间服务器（下载发布包里的 `resonant-fennec-server` 运行即可）；客户端只需填写一个服务器地址。
 - 界面按桌面键鼠设计，暂未适配触摸 / 小屏。
 
 ## 致谢
