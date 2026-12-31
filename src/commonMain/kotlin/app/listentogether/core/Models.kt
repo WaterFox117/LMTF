@@ -30,6 +30,19 @@ data class Track(
     val durationText: String get() = formatDuration(durationMs)
 }
 
+/**
+ * 播放队列中的一条「点歌实例」。
+ * 每次入队分配唯一 [itemId]，不去重，允许同一首歌连续排播。
+ */
+@Serializable
+data class QueueItem(
+    val itemId: String,
+    val track: Track,
+    val addedById: String = "",
+    val addedByName: String = "",
+    val addedAt: Long = 0L,
+)
+
 @Serializable
 data class Playlist(
     val source: MusicSource,
@@ -64,7 +77,8 @@ data class QualityInfo(
 
 data class PlayerState(
     val current: Track? = null,
-    val queue: List<Track> = emptyList(),
+    val currentItemId: String = "",
+    val queue: List<QueueItem> = emptyList(),
     val index: Int = -1,
     val playing: Boolean = false,
     val positionMs: Long = 0L,

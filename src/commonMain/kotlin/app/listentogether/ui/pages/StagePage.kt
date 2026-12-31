@@ -307,7 +307,7 @@ fun StagePage() {
                             }
                         }
                     }
-                    val next = state.queue.getOrNull(state.index + 1)
+                    val next = state.queue.getOrNull(state.index + 1)?.track
                     if (next != null) {
                         Spacer(Modifier.height(10.dp))
                         Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {

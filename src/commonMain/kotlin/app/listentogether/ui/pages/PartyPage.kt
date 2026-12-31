@@ -1,6 +1,8 @@
 package app.listentogether.ui.pages
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,8 +46,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +58,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -138,7 +140,12 @@ private fun Lobby(app: AppState, party: PartyUiState) {
     Column(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = if (compact) 20.dp else 30.dp, vertical = 24.dp),
+            .padding(
+                start = if (compact) 20.dp else 30.dp,
+                end = if (compact) 20.dp else 30.dp,
+                top = 24.dp,
+                bottom = if (compact) 24.dp else 0.dp,
+            ),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -342,6 +349,7 @@ private fun Lobby(app: AppState, party: PartyUiState) {
                 }
             }
             }
+            if (!compact) Spacer(Modifier.height(116.dp))
         }
     }
 }
@@ -464,14 +472,15 @@ private fun ServerStatusLine(ready: Boolean, checking: Boolean) {
 @Composable
 private fun Room(app: AppState, party: PartyUiState) {
     val clipboard = LocalClipboardManager.current
-    // 只订阅「队列 / 当前索引」的变化，不跟着每 200ms 的播放进度重组整张待播放队列。
-    val queueAndIndex by remember(app.player) {
-        app.player.state.map { it.queue to it.index }.distinctUntilChanged()
-    }.collectAsState(initial = app.player.state.value.let { it.queue to it.index })
-    val upcoming = remember(queueAndIndex) {
-        val (queue, index) = queueAndIndex
-        if (queue.isEmpty()) emptyList()
-        else queue.drop((index + 1).coerceIn(0, queue.size))
+    // 只订阅「队列 / 当前实例 / 索引」的变化，不跟着每 200ms 的播放进度重组整张房间队列。
+    val queueSnapshot by remember(app.player) {
+        app.player.state.map { Triple(it.queue, it.currentItemId, it.index) }.distinctUntilChanged()
+    }.collectAsState(initial = app.player.state.value.let { Triple(it.queue, it.currentItemId, it.index) })
+    val (queue, currentItemId, currentIndex) = queueSnapshot
+    val upcomingCount = remember(queue, currentIndex) {
+        if (queue.isEmpty()) 0
+        else if (currentIndex < 0) queue.size
+        else (queue.size - currentIndex - 1).coerceAtLeast(0)
     }
     val port = party.address.substringAfterLast(':', "25888")
     val isPublic = party.isPublic
@@ -491,11 +500,11 @@ private fun Room(app: AppState, party: PartyUiState) {
     }
     val cardOptions = if (chatPlugin != null) {
         listOf(
-            RoomCardOption(RoomCard.QUEUE, "待播放队列"),
+            RoomCardOption(RoomCard.QUEUE, "房间队列"),
             RoomCardOption(RoomCard.CHAT, chatTitle),
         )
     } else {
-        listOf(RoomCardOption(RoomCard.QUEUE, "待播放队列"))
+        listOf(RoomCardOption(RoomCard.QUEUE, "房间队列"))
     }
     val currentCard = if (cardOptions.any { it.card == app.roomCard }) app.roomCard else RoomCard.QUEUE
 
@@ -504,7 +513,16 @@ private fun Room(app: AppState, party: PartyUiState) {
     }
 
     Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().padding(horizontal = if (compact) 20.dp else 30.dp, vertical = 20.dp)) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(
+                start = if (compact) 20.dp else 30.dp,
+                end = if (compact) 20.dp else 30.dp,
+                top = 20.dp,
+                bottom = if (compact) 20.dp else 116.dp,
+            ),
+    ) {
         GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
             Column(Modifier.padding(22.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -613,12 +631,15 @@ private fun Room(app: AppState, party: PartyUiState) {
                     }
                     Spacer(Modifier.width(12.dp))
                     if (party.isHost) {
-                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             PermissionSwitch("允许成员控制播放", party.allowGuestControl) {
                                 app.party.setAllowGuestControl(it)
                             }
                             PermissionSwitch("允许成员添加歌曲", party.allowGuestAddToQueue) {
                                 app.party.setAllowGuestAddToQueue(it)
+                            }
+                            PermissionSwitch("允许成员直接点播", party.allowGuestPlayNow) {
+                                app.party.setAllowGuestPlayNow(it)
                             }
                         }
                     } else {
@@ -632,6 +653,12 @@ private fun Room(app: AppState, party: PartyUiState) {
                             Text(
                                 "添加歌曲：${if (party.allowGuestAddToQueue) "已开放" else "仅房主"}",
                                 color = if (party.allowGuestAddToQueue) AppColors.success else AppColors.warning,
+                                fontSize = 11.sp,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                "直接点播：${if (party.allowGuestPlayNow) "已开放" else "仅房主"}",
+                                color = if (party.allowGuestPlayNow) AppColors.success else AppColors.warning,
                                 fontSize = 11.sp,
                             )
                         }
@@ -665,56 +692,92 @@ private fun Room(app: AppState, party: PartyUiState) {
                     } else {
                         Column(Modifier.fillMaxSize().padding(16.dp)) {
                             RoomCardHeader(
-                                title = "待播放队列",
-                                subtitle = "${upcoming.size} 首",
+                                title = "房间队列",
+                                subtitle = if (queue.isEmpty()) "0 首" else "共 ${queue.size} 首 · 待播 $upcomingCount 首",
                                 options = cardOptions,
                                 current = currentCard,
                                 onSelect = { app.roomCard = it },
                                 compact = compact,
-                                trailing = if (party.isHost && upcoming.isNotEmpty()) {
-                                    { RoomHeaderActionPill("清空", { app.player.clearQueue() }, compact = compact) }
+                                trailing = if (party.isHost && queue.isNotEmpty()) {
+                                    {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            if (upcomingCount > 0) {
+                                                RoomHeaderActionPill("清空待播", { app.player.clearQueue(upcomingOnly = true) }, compact = compact)
+                                            }
+                                            RoomHeaderActionPill("清空", { app.player.clearQueue(upcomingOnly = false) }, compact = compact)
+                                        }
+                                    }
                                 } else {
                                     null
                                 },
                             )
                             Spacer(Modifier.height(10.dp))
                             when {
-                                upcoming.isEmpty() -> Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                                queue.isEmpty() -> Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                                     Text(
-                                        if (party.isHost) "接下来还没排歌" else "房主还没排下一首",
+                                        if (party.isHost) "房间队列里还没有歌" else "房间里还没排歌",
                                         color = AppColors.textDim,
                                         fontSize = 12.sp,
                                     )
                                     Spacer(Modifier.height(6.dp))
                                     Text(
-                                        if (party.isHost) "在歌单或搜索结果里点歌曲右边的「加入队列」，歌就会排到这里，一首接一首放完。"
-                                        else "房主排好歌会自动同步过来；想听什么可以点歌，房主点了就能放。",
+                                        when {
+                                            party.isHost -> "在歌单或搜索结果里点歌，或用歌单的「播放全部」，歌就会排到这里。同一首歌也可以重复点播。"
+                                            party.allowGuestPlayNow && party.allowGuestAddToQueue -> "直接点击搜索或歌单里的歌曲即可插播（不清空队列），点右侧按钮可追加到队尾。"
+                                            party.allowGuestPlayNow -> "直接点击搜索或歌单里的歌曲即可插播（不清空队列），同一首歌也可以重复点播。"
+                                            party.allowGuestAddToQueue -> "直接点击搜索或歌单里的歌曲即可加入待播队尾，同一首歌也可以重复点播。"
+                                            else -> "等待房主排歌，或等房主开放成员点歌权限。"
+                                        },
                                         color = AppColors.textFaint,
                                         fontSize = 11.sp,
                                         lineHeight = 17.sp,
                                     )
                                 }
                                 else -> LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    itemsIndexed(upcoming, key = { _, track -> track.key }) { index, track ->
+                                    itemsIndexed(queue, key = { _, item -> item.itemId }) { index, item ->
+                                        val track = item.track
+                                        val isCurrent = item.itemId == currentItemId
+                                        val isPast = currentIndex >= 0 && index < currentIndex
+                                        val canRemove = party.isHost ||
+                                            (item.addedById == party.myId && (!isCurrent || party.allowGuestControl || party.allowGuestPlayNow))
+                                        val subtitle = listOfNotNull(
+                                            track.artists.takeIf { it.isNotBlank() },
+                                            item.addedByName.takeIf { it.isNotBlank() }?.let { "点播：$it" },
+                                        ).joinToString(" · ")
                                         Row(
-                                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).padding(vertical = 4.dp),
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .alpha(if (isPast) 0.62f else 1f)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(if (isCurrent) AppColors.accent.copy(alpha = 0.10f) else Color.Transparent)
+                                                .clickable { app.player.playQueueItem(item.itemId) }
+                                                .padding(horizontal = 6.dp, vertical = 5.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Text(
-                                                (index + 1).toString().padStart(2, '0'),
-                                                color = AppColors.textFaint,
+                                                if (isCurrent) "▸" else (index + 1).toString().padStart(2, '0'),
+                                                color = if (isCurrent) AppColors.accent else AppColors.textFaint,
                                                 fontSize = 11.sp,
                                                 modifier = Modifier.width(26.dp),
                                             )
                                             CoverArt(track.coverUrl, Modifier.size(34.dp), corner = 8.dp, thumbnail = true)
                                             Spacer(Modifier.width(10.dp))
                                             Column(Modifier.weight(1f)) {
-                                                Text(track.name, color = AppColors.text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                Text(track.artists, color = AppColors.textDim, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(
+                                                    track.name.ifBlank { "正在加载歌曲信息…" },
+                                                    color = if (isCurrent) AppColors.accentSoft else AppColors.text,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                if (subtitle.isNotBlank()) {
+                                                    Text(subtitle, color = AppColors.textDim, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
                                             }
                                             Text(track.durationText, color = AppColors.textFaint, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 8.dp))
-                                            if (party.isHost) {
-                                                GhostPill("移除", { app.player.removeFromQueue(app.player.state.value.index + 1 + index) })
+                                            if (canRemove) {
+                                                GhostPill("移除", { app.player.removeQueueItem(item.itemId) })
                                             }
                                         }
                                     }
@@ -976,19 +1039,53 @@ private fun RoomCardHeader(
 
 @Composable
 private fun PermissionSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = AppColors.textDim, fontSize = 11.sp)
-        Spacer(Modifier.width(8.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = AppColors.accent,
-                uncheckedThumbColor = AppColors.textDim,
-                uncheckedTrackColor = Color.White.copy(alpha = 0.12f),
-            ),
+    val knob by animateDpAsState(
+        targetValue = if (checked) 17.dp else 3.dp,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 900f),
+        label = "permKnob",
+    )
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null) { onChange(!checked) }
+            .padding(vertical = 1.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            color = if (hovered) AppColors.text else AppColors.textDim,
+            fontSize = 11.sp,
         )
+        Spacer(Modifier.width(8.dp))
+        Box(
+            Modifier
+                .size(width = 32.dp, height = 18.dp)
+                .clip(RoundedCornerShape(50))
+                .background(
+                    when {
+                        checked -> AppColors.accent
+                        hovered -> AppColors.selected
+                        else -> AppColors.hover
+                    },
+                )
+                .border(
+                    1.dp,
+                    if (checked) Color.Transparent else AppColors.border,
+                    RoundedCornerShape(50),
+                ),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Box(
+                Modifier
+                    .offset(x = knob)
+                    .size(12.dp)
+                    .clip(CircleShape)
+                    .background(if (checked) Color.White else AppColors.textFaint),
+            )
+        }
     }
 }
 

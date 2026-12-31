@@ -144,8 +144,10 @@ WebSocket 协议：连接参数 `totp`；以房主身份进房时 `welcome` 带 
 - 客户端「私人房间 → 创建房间」产生的临时房间行为不变：房主离开就关闭；
 - `rooms.json` 只保存常驻房间的口令、名称和创建时间；成员、当前播放状态不跨重启保留。
 
-Web 控制台和浏览器访问的 HTTP 接口没有鉴权；它只负责房间管理，不传音频、不读 Cookie。
-公共部署时建议只在内网或反向代理后面开放。
+Web 控制台现已内置**路径安全入口（`/安全口令`）+ 管理员账号/密码**双重保护（密码 PBKDF2-HMAC-SHA256 加盐加密落盘 `admin.json`，含 HttpOnly Session 与防爆破限流）：
+- 首次启动时终端会交互询问是否启用面板 GUI 安全口令（`y/n`）；启用后输入口令（例如 `my-panel`，大写自动转小写，不支持浏览器网址栏特殊字符时会提示重输），直接访问 `http://<地址>:<端口>/` 会被拦截提示需要面板安全口令，必须访问 `http://<地址>:<端口>/<安全口令>` 才能进入管理员登录页；
+- 登录后可在 Web 控制台右上角「安全设置」随时修改账号、密码与路径安全口令；忘记密码或口令时可在 `server.conf`（`admin_user` / `admin_password` / `panel_secret`，`panel_secret=off` 关闭路径入口）或环境变量覆盖后重启重置；
+- 客户端所需的 `/health`、`/api/notice`（只读）、`/room/{code}` 和 `/ws` 保持免登录，不影响正常进房听歌。
 
 
 ### 没有 Java：Docker（任何支持 Docker 的系统）
@@ -220,11 +222,11 @@ ws(s)://host:port/ws?room=<6位口令>&uid=<客户端唯一id>&name=<昵称>&rol
 
 | type | 说明 |
 |---|---|
-| `welcome` | 握手回包：`room`、`uid`、`host`、`memberControl`、`addControl`、`members[]`、可选的 `state` / `queue` / `queueRev` |
-| `members` | 成员、谁在主持、是否允许成员控制播放（`memberControl`）、是否允许成员添加歌曲（`addControl`） |
-| `state` | 房主的播放状态（原样转发，`state.at` 由服务端盖时间戳） |
-| `queue` | 队列（`tracks` 是 `NETEASE\|id\|mediaId` 行格式，只在变化时发） |
-| `req` | 成员发出的播放指令（转给房主） |
+| `welcome` | 握手回包：`room`、`uid`、`host`、`hostId`、`memberControl`、`addControl`、`playNowControl`、`members[]`、`queueRev`、`queueItems[]`、`playback` |
+| `members` | 成员、谁在主持、以及三项权限开关：播放控制（`memberControl`）、添加歌曲（`addControl`）、直接点播（`playNowControl`） |
+| `queue_v2` | 服务端权威队列全量广播：`rev`、`items[]`（每项含服务端生成的全局唯一 `itemId`、`source`/`id`/`mediaId`、`addedById`/`addedByName`/`addedAt`，不去重）以及最新 `playback` |
+| `playback` | 轻量播放游标与进度同步：`currentItemId`、`playSeq`、`playing`、`pos`、`at`、`repeat`、`shuffle`、`queueRev` |
+| `notice` | 服务端针对单条指令的权限/状态提示：`level`（`info` / `error`）+ `message` |
 | `chat` | 聊天：`id` / `fromId` / `from` / `text` / `at`，可选 `system`（系统提示）；带聊天插件时新成员进房会补发历史 |
 | `closed` | 房间关闭（房主离开） |
 | `pong` | 心跳回包（带原样返回的 `t`，客户端算延迟） |
@@ -233,21 +235,19 @@ ws(s)://host:port/ws?room=<6位口令>&uid=<客户端唯一id>&name=<昵称>&rol
 
 | type | 谁能发 | 说明 |
 |---|---|---|
-| `state` | 房主 | 播放状态，服务端把 `state.at` 换成自己的时间后转发 |
-| `queue` | 房主 | `rev` + `tracks`，只在队列变化时发一次 |
-| `req` | 成员 | 播放指令（`CloudRequest` 结构，见 `core/party/CloudModels.kt`） |
+| `room_cmd` | 房主 / 成员（服务端鉴权） | 原子房间队列与播放指令：`ADD_TAIL`（队尾入队，不去重）、`PLAY_NOW`（当前曲后立即插播，不清空队列）、`PLAY_ITEM`（按 `itemId` 跳播）、`REPLACE_QUEUE`（仅房主整表替换）、`REMOVE_ITEM`（房主删任意/成员撤回自己点的歌）、`CLEAR_QUEUE`（仅房主清空全部或待播）、`TOGGLE`、`SEEK`、`NEXT`（支持 `fromItemId` 自动切歌幂等）、`PREV`、`SET_MODE`、`HEARTBEAT`（主房主定时校准进度） |
 | `chat` | 所有人 | `text`，最长 500 字 |
-| `allow` | 房主 | 是否允许成员控制播放 |
-| `allowAdd` | 房主 | 是否允许成员添加待播放歌曲（与播放控制互相独立） |
+| `allow` | 房主 | 是否允许成员控制播放（暂停/继续、拖进度、切歌、播放模式） |
+| `allowAdd` | 房主 | 是否允许成员添加歌曲到待播队尾 |
+| `allowPlayNow` | 房主 | 是否允许成员直接点播/插播切歌；关闭时点击歌曲自动转为加入待播队尾 |
 | `ping` | 所有人 | 心跳 |
 
 ### 省带宽的三条规则
 
-1. **只传身份**：`state` 里只有 `source / nativeId / mediaId / pos / playing / at`，
+1. **只传身份**：`queueItems` 里只有 `itemId / source / id / mediaId` 与点歌人信息，
    歌名、歌手、封面、歌词都不传；接收端查本地缓存，查不到再按 id 回源。
-2. **队列单独发、只在变化时发**：`state` 每几秒一次只有几十字节，队列几 KB 只在换歌单时发一次。
-3. **服务端不理解内容**：`state` / `req` / `queue` 对服务端都是不透明 JSON，只做转发和补时间戳，
-   协议升级不用改服务端。
+2. **队列与播放态分离广播**：队列变更才发 `queue_v2`，平时 4 秒一次的进度校准和暂停/跳转只发轻量 `playback`（约百字节）。
+3. **服务端权威仲裁**：队列实例 ID 与权限全部由服务端统一生成和校验，支持同曲连续点播、多房主幂等切歌，避免客户端本地队列与房间互相覆盖。
 
 ## 房间生命周期
 

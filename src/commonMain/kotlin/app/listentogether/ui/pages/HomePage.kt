@@ -98,8 +98,10 @@ fun HomePage() {
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            horizontal = if (compact) 20.dp else 30.dp,
-            vertical = if (compact) 18.dp else 24.dp,
+            start = if (compact) 20.dp else 30.dp,
+            end = if (compact) 20.dp else 30.dp,
+            top = if (compact) 18.dp else 24.dp,
+            bottom = if (compact) 18.dp else 120.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(if (compact) 20.dp else 26.dp),
     ) {

@@ -95,12 +95,13 @@ compose.desktop {
 
 /** 把 ASIO 原生库和默认内置第一方插件放进 app image；createDistributable 生成后执行。 */
 tasks.matching { it.name == "createDistributable" }.configureEach {
-    dependsOn(":room-chat-plugin:jar", ":room-interact-plugin:jar", ":mood-backdrop-plugin:jar")
+    dependsOn(":room-chat-plugin:jar", ":room-interact-plugin:jar", ":mood-backdrop-plugin:jar", ":season-snow-plugin:jar")
     val chatPluginJarPath = rootProject.layout.projectDirectory.file("room-chat-plugin/build/libs/room-chat-plugin.jar")
     val interactPluginJarPath = rootProject.layout.projectDirectory.file("room-interact-plugin/build/libs/room-interact-plugin.jar")
     val moodPluginJarPath = rootProject.layout.projectDirectory.file("mood-backdrop-plugin/build/libs/mood-backdrop-plugin.jar")
+    val snowPluginJarPath = rootProject.layout.projectDirectory.file("season-snow-plugin/build/libs/season-snow-plugin.jar")
     // 插件单独改了也要让 app image 重新组装（否则 createDistributable 可能 UP-TO-DATE，插件不会刷新）。
-    inputs.files(chatPluginJarPath, interactPluginJarPath, moodPluginJarPath)
+    inputs.files(chatPluginJarPath, interactPluginJarPath, moodPluginJarPath, snowPluginJarPath)
     doLast {
         val imageDir = layout.buildDirectory.dir("compose/binaries/main/app/ResonantFennec").get().asFile
         val appDir = File(imageDir, "app")
@@ -109,7 +110,7 @@ tasks.matching { it.name == "createDistributable" }.configureEach {
 
         val pluginsDir = File(imageDir, "plugins")
         pluginsDir.mkdirs()
-        listOf(chatPluginJarPath.asFile, interactPluginJarPath.asFile, moodPluginJarPath.asFile).forEach { pluginJar ->
+        listOf(chatPluginJarPath.asFile, interactPluginJarPath.asFile, moodPluginJarPath.asFile, snowPluginJarPath.asFile).forEach { pluginJar ->
             if (!pluginJar.isFile) error("找不到第一方插件：$pluginJar")
             pluginJar.copyTo(File(pluginsDir, pluginJar.name), overwrite = true)
         }

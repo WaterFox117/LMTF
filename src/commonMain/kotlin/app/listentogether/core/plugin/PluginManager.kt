@@ -19,10 +19,15 @@ data class PluginFailure(
 )
 
 /**
- * 插件注册表。平台无关：桌面端由 [app.listentogether.platform.DesktopPluginLoader] 负责找 jar 并调用
- * [register]；Android 端以后可以换成别的加载方式，注册逻辑不用变。
+ * 插件注册表。平台无关：支持按 pluginId 动态启用/禁用，无需重启即刻生效。
  */
 class PluginManager {
+
+    private val loadedPlugins = mutableListOf<PluginInfo>()
+    private val disabledIds = mutableSetOf<String>()
+
+    /** 每次插件注册或启停变更时自增，驱动读取扩展点的 Compose UI 立即重组。 */
+    private val _revision = mutableStateOf(0)
 
     private val _plugins = mutableStateOf<List<PluginInfo>>(emptyList())
     val plugins: List<PluginInfo> get() = _plugins.value
@@ -30,7 +35,14 @@ class PluginManager {
     private val _failures = mutableStateOf<List<PluginFailure>>(emptyList())
     val failures: List<PluginFailure> get() = _failures.value
 
-    /** 平台加载器 / 注册流程记录加载失败，设置页显示简短原因，完整堆栈在日志里。 */
+    private val roomChats = mutableListOf<Pair<String, RoomChatPlugin>>()
+    private val roomInteractions = mutableListOf<Pair<String, RoomInteractionPlugin>>()
+    private val dockTooltips = mutableListOf<Pair<String, DockTooltipPlugin>>()
+    private val backdropMoods = mutableListOf<Pair<String, BackdropMoodPlugin>>()
+    private val seasonThemes = mutableListOf<Pair<String, SeasonThemePlugin>>()
+    private val audioProcessorsList = mutableListOf<Pair<String, AudioProcessor>>()
+    private val lyricsProvidersList = mutableListOf<Pair<String, LyricsProvider>>()
+
     fun addFailure(source: String, error: Throwable) {
         val message = (error.message ?: error::class.simpleName ?: "未知错误")
             .lineSequence()
@@ -40,21 +52,58 @@ class PluginManager {
         _failures.value = _failures.value + PluginFailure(source, message)
     }
 
-    /** 当前启用的房间聊天扩展；Compose 读取这个状态来决定房间卡片列表里要不要加「聊天」卡。 */
-    private val _roomChat = mutableStateOf<RoomChatPlugin?>(null)
-    val roomChat: RoomChatPlugin? get() = _roomChat.value
+    @Synchronized
+    fun isEnabled(pluginId: String): Boolean = pluginId !in disabledIds
 
-    /** 当前启用的房间互动扩展；Compose 读取这个状态来决定右键成员胶囊是否展开互动菜单。 */
-    private val _roomInteraction = mutableStateOf<RoomInteractionPlugin?>(null)
-    val roomInteraction: RoomInteractionPlugin? get() = _roomInteraction.value
+    @Synchronized
+    fun setDisabledPlugins(ids: Set<String>) {
+        disabledIds.clear()
+        disabledIds.addAll(ids)
+        refreshSnapshotLocked()
+    }
 
-    /** 当前启用的左侧 Dock 悬停提示扩展。 */
-    private val _dockTooltip = mutableStateOf<DockTooltipPlugin?>(null)
-    val dockTooltip: DockTooltipPlugin? get() = _dockTooltip.value
+    @Synchronized
+    fun setPluginEnabled(pluginId: String, enabled: Boolean) {
+        if (enabled) disabledIds.remove(pluginId) else disabledIds.add(pluginId)
+        refreshSnapshotLocked()
+    }
 
-    /** 当前启用的音乐情绪沉浸背景扩展。 */
-    private val _backdropMood = mutableStateOf<BackdropMoodPlugin?>(null)
-    val backdropMood: BackdropMoodPlugin? get() = _backdropMood.value
+    private fun refreshSnapshotLocked() {
+        _plugins.value = loadedPlugins.map { info ->
+            info.copy(enabled = info.id !in disabledIds)
+        }
+        _revision.value = _revision.value + 1
+    }
+
+    val roomChat: RoomChatPlugin?
+        get() {
+            _revision.value
+            return synchronized(this) { roomChats.firstOrNull { it.first !in disabledIds }?.second }
+        }
+
+    val roomInteraction: RoomInteractionPlugin?
+        get() {
+            _revision.value
+            return synchronized(this) { roomInteractions.firstOrNull { it.first !in disabledIds }?.second }
+        }
+
+    val dockTooltip: DockTooltipPlugin?
+        get() {
+            _revision.value
+            return synchronized(this) { dockTooltips.firstOrNull { it.first !in disabledIds }?.second }
+        }
+
+    val backdropMood: BackdropMoodPlugin?
+        get() {
+            _revision.value
+            return synchronized(this) { backdropMoods.firstOrNull { it.first !in disabledIds }?.second }
+        }
+
+    val seasonTheme: SeasonThemePlugin?
+        get() {
+            _revision.value
+            return synchronized(this) { seasonThemes.firstOrNull { it.first !in disabledIds }?.second }
+        }
 
     /** 实际扫描的插件目录（桌面端放在程序根目录，设置页直接显示这个路径）。 */
     private val _pluginsDir = mutableStateOf("")
@@ -64,40 +113,49 @@ class PluginManager {
         _pluginsDir.value = path
     }
 
-    private val audioProcessors = mutableListOf<AudioProcessor>()
-    private val lyricsProviders = mutableListOf<LyricsProvider>()
+    /** 给播放器用的只读快照（只含当前已启用的插件）。 */
+    @Synchronized
+    fun audioProcessors(): List<AudioProcessor> =
+        audioProcessorsList.filter { it.first !in disabledIds }.map { it.second }
 
-    /** 给播放器用的只读快照（避免并发修改）。 */
-    fun audioProcessors(): List<AudioProcessor> = audioProcessors.toList()
+    @Synchronized
+    fun lyricsProviders(): List<LyricsProvider> =
+        lyricsProvidersList.filter { it.first !in disabledIds }.map { it.second }
 
-    fun lyricsProviders(): List<LyricsProvider> = lyricsProviders.toList()
-
+    @Synchronized
     fun register(plugin: LmtfPlugin, dataDir: String, appVersion: String): Boolean {
-        if (_plugins.value.any { it.id == plugin.id }) {
+        if (loadedPlugins.any { it.id == plugin.id }) {
             Log.i("plugin 跳过重复 id=${plugin.id}")
             return false
         }
         val context = Context(plugin.id, appVersion, dataDir)
-        val chatBefore = _roomChat.value
-        val interactionBefore = _roomInteraction.value
-        val dockTooltipBefore = _dockTooltip.value
-        val backdropMoodBefore = _backdropMood.value
+        val chatSize = roomChats.size
+        val interactSize = roomInteractions.size
+        val dockSize = dockTooltips.size
+        val moodSize = backdropMoods.size
+        val seasonSize = seasonThemes.size
+        val audioSize = audioProcessorsList.size
+        val lyricsSize = lyricsProvidersList.size
         return runCatching {
             plugin.onLoad(context)
-            _plugins.value = _plugins.value + PluginInfo(
+            loadedPlugins += PluginInfo(
                 id = plugin.id,
                 name = plugin.name,
                 version = plugin.version,
                 description = plugin.description,
+                enabled = plugin.id !in disabledIds,
             )
-            Log.i("plugin 已加载 id=${plugin.id} name=${plugin.name} v=${plugin.version}")
+            refreshSnapshotLocked()
+            Log.i("plugin 已加载 id=${plugin.id} name=${plugin.name} v=${plugin.version} enabled=${plugin.id !in disabledIds}")
             true
         }.getOrElse { error ->
-            // onLoad 里可能已经注册了扩展，随后才抛异常：别留下半启用状态。
-            if (_roomChat.value !== chatBefore) _roomChat.value = chatBefore
-            if (_roomInteraction.value !== interactionBefore) _roomInteraction.value = interactionBefore
-            if (_dockTooltip.value !== dockTooltipBefore) _dockTooltip.value = dockTooltipBefore
-            if (_backdropMood.value !== backdropMoodBefore) _backdropMood.value = backdropMoodBefore
+            while (roomChats.size > chatSize) roomChats.removeLast()
+            while (roomInteractions.size > interactSize) roomInteractions.removeLast()
+            while (dockTooltips.size > dockSize) dockTooltips.removeLast()
+            while (backdropMoods.size > moodSize) backdropMoods.removeLast()
+            while (seasonThemes.size > seasonSize) seasonThemes.removeLast()
+            while (audioProcessorsList.size > audioSize) audioProcessorsList.removeLast()
+            while (lyricsProvidersList.size > lyricsSize) lyricsProvidersList.removeLast()
             addFailure(plugin.id, error)
             Log.e("plugin 加载失败 id=${plugin.id}", error)
             false
@@ -116,54 +174,43 @@ class PluginManager {
         }
 
         override fun registerAudioProcessor(processor: AudioProcessor) {
-            audioProcessors += processor
+            audioProcessorsList += pluginId to processor
             Log.i("plugin [$pluginId] 注册音频处理器 ${processor.name}")
         }
 
         override fun registerLyricsProvider(provider: LyricsProvider) {
-            lyricsProviders += provider
+            lyricsProvidersList += pluginId to provider
             Log.i("plugin [$pluginId] 注册歌词源 ${provider.name}")
         }
 
         override fun registerRoomChat(plugin: RoomChatPlugin) {
-            if (_roomChat.value != null) {
-                Log.i("plugin [$pluginId] 房间聊天扩展已被占用，忽略")
-                return
-            }
+            roomChats += pluginId to plugin
             val title = runCatching { plugin.title }.getOrDefault("聊天")
-            _roomChat.value = plugin
             Log.i("plugin [$pluginId] 注册房间聊天 $title")
         }
 
         override fun registerRoomInteraction(plugin: RoomInteractionPlugin) {
-            if (_roomInteraction.value != null) {
-                Log.i("plugin [$pluginId] 房间互动扩展已被占用，忽略")
-                return
-            }
+            roomInteractions += pluginId to plugin
             val title = runCatching { plugin.title }.getOrDefault("互动")
-            _roomInteraction.value = plugin
             Log.i("plugin [$pluginId] 注册房间互动 $title")
         }
 
         override fun registerDockTooltip(plugin: DockTooltipPlugin) {
-            if (_dockTooltip.value != null) {
-                Log.i("plugin [$pluginId] Dock 悬停提示扩展已被占用，忽略")
-                return
-            }
+            dockTooltips += pluginId to plugin
             val title = runCatching { plugin.title }.getOrDefault("左侧 Dock 悬停提示")
-            _dockTooltip.value = plugin
             Log.i("plugin [$pluginId] 注册 Dock 悬停提示 $title")
         }
 
         override fun registerBackdropMood(plugin: BackdropMoodPlugin) {
-            if (_backdropMood.value != null) {
-                Log.i("plugin [$pluginId] 音乐情绪沉浸扩展已被占用，忽略")
-                return
-            }
+            backdropMoods += pluginId to plugin
             val title = runCatching { plugin.title }.getOrDefault("音乐情绪沉浸")
-            _backdropMood.value = plugin
             Log.i("plugin [$pluginId] 注册音乐情绪沉浸 $title")
+        }
+
+        override fun registerSeasonTheme(plugin: SeasonThemePlugin) {
+            seasonThemes += pluginId to plugin
+            val title = runCatching { plugin.title }.getOrDefault("季节主题")
+            Log.i("plugin [$pluginId] 注册季节主题 $title")
         }
     }
 }
-

@@ -18,6 +18,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -59,12 +61,30 @@ fun PlaylistPage(playlist: Playlist) {
     val isPlaying by remember(app.player) {
         app.player.state.map { it.playing }.distinctUntilChanged()
     }.collectAsState(initial = app.player.state.value.playing)
+    // 1 = 房间外（添加下一首播放）；2 = 房间内有直接点播与加歌权限（加入待播队尾）；0 = 隐藏
+    val queueActionMode by remember(app.party) {
+        app.party.state.map { ps ->
+            when {
+                !ps.inRoom -> 1
+                ps.isHost || (ps.allowGuestPlayNow && ps.allowGuestAddToQueue) -> 2
+                else -> 0
+            }
+        }.distinctUntilChanged()
+    }.collectAsState(
+        initial = app.party.state.value.let { ps ->
+            when {
+                !ps.inRoom -> 1
+                ps.isHost || (ps.allowGuestPlayNow && ps.allowGuestAddToQueue) -> 2
+                else -> 0
+            }
+        },
+    )
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 20.dp)) {
+    Column(Modifier.fillMaxSize().padding(start = 30.dp, end = 30.dp, top = 20.dp)) {
         CircleBackLink("歌单", { app.backFromPlaylist() })
         Spacer(Modifier.height(18.dp))
 
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
             item {
                 Row(verticalAlignment = Alignment.Bottom) {
                     CoverArt(playlist.coverUrl, Modifier.size(184.dp), corner = 24.dp)
@@ -110,8 +130,7 @@ fun PlaylistPage(playlist: Playlist) {
                                 {
                                     val tracks = ui.tracks
                                     if (tracks.isNotEmpty()) {
-                                        app.player.toggleShuffle()
-                                        app.player.playTrack(tracks.random(), tracks)
+                                        app.player.playPlaylist(tracks, tracks.indices.random(), shuffle = true)
                                     }
                                 },
                                 icon = Icons.Rounded.Shuffle,
@@ -133,15 +152,16 @@ fun PlaylistPage(playlist: Playlist) {
             when {
                 ui.loading -> item { LoadingState(text = "正在加载歌曲…") }
                 ui.error != null -> item { ErrorState(ui.error) { app.openPlaylist(playlist) } }
-                else -> itemsIndexed(ui.tracks, key = { _, t -> t.key }) { index, track ->
+                else -> itemsIndexed(ui.tracks, key = { index, t -> "${t.key}-$index" }) { index, track ->
                     TrackRow(
                         track = track,
                         index = index,
                         isCurrent = currentKey == track.key,
                         isPlaying = isPlaying,
-                        // 已在待播放列表里 → 列表内切歌；不在才把这一首作为单曲队列。
                         onClick = { app.player.playFromList(track) },
-                        onAddToQueue = { app.player.addToQueue(track) },
+                        onAddToQueue = if (queueActionMode == 0) null else ({ app.player.addToQueue(track) }),
+                        addToQueueIcon = if (queueActionMode == 2) Icons.Rounded.PlaylistAdd else Icons.Rounded.QueuePlayNext,
+                        addToQueueDescription = if (queueActionMode == 2) "加入房间队列" else "添加下一首播放",
                     )
                 }
             }

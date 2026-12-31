@@ -33,13 +33,14 @@ if (-not $SkipServer) {
 }
 
 Write-Step '构建可选客户端插件（输出到 dist\optional-plugins\）'
-$optArgs = @('--console=plain', ':dock-tooltip-plugin:jar')
+$optArgs = @('--console=plain', ':dock-tooltip-plugin:jar', ':season-snow-plugin:jar')
 if (Test-Path (Join-Path $root '.gradle-home')) { $optArgs = @('-g', '.gradle-home') + $optArgs }
 & (Join-Path $root 'gradlew.bat') @optArgs
 if ($LASTEXITCODE -ne 0) { throw "可选插件构建失败（$LASTEXITCODE）" }
 $optDir = Join-Path $distDir 'optional-plugins'
 New-Item -ItemType Directory -Force -Path $optDir | Out-Null
 Copy-Item -LiteralPath (Join-Path $root 'dock-tooltip-plugin\build\libs\dock-tooltip-plugin.jar') -Destination $optDir -Force
+Copy-Item -LiteralPath (Join-Path $root 'season-snow-plugin\build\libs\season-snow-plugin.jar') -Destination $optDir -Force
 
 Write-Step '同步 dist 文档'
 Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination (Join-Path $distDir 'README.md') -Force

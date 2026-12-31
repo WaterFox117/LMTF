@@ -56,10 +56,11 @@ fun main() {
     // 但 Skia 仍按 100% 创建绘制表面，表现为界面只画在左上角一块、其余透明。
     val dpiMode = DpiAwareness.apply()
     val http = Http(createHttpClient())
-    val images = DesktopImageLoader(http)
+    val config = ConfigManager(storage).load()
+    if (config.cacheDir.isNotBlank()) storage.setCacheDir(config.cacheDir)
+    val images = DesktopImageLoader(http, storage)
     val audio = DesktopAudioEngine()
     val serverParty = ServerPartyService(storage)
-    val config = ConfigManager(storage).load()
     // 诊断：jar 方式跑时 java.exe 的 manifest 决定进程 DPI 感知，应用内无法覆盖；
     // 打包版 exe 由 jpackage 启动器带 Per-Monitor V2 manifest，所以两者的高 DPI 表现可能不同。
     Log.i(
@@ -71,7 +72,9 @@ fun main() {
     AppColors.applyFont(config.fontFamily)
     Startup.mark("config")
     // 第三方插件：放到后台线程扫描，别拖慢首帧；加载完再把处理器交给音频引擎
-    val plugins = app.listentogether.core.plugin.PluginManager()
+    val plugins = app.listentogether.core.plugin.PluginManager().apply {
+        setDisabledPlugins(config.disabledPlugins.toSet())
+    }
     Thread({
         runCatching {
             val dir = DesktopPluginLoader.pluginsDir()

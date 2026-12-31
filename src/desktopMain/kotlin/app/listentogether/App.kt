@@ -52,14 +52,21 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -124,6 +131,11 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, uiScale:
             var windowTransparent by remember { mutableStateOf(false) }
             // 亚克力是否挂上：决定背景是“薄纱 + 桌面模糊”还是“接近不透明的磨砂”。
             var acrylicOn by remember { mutableStateOf(false) }
+            // 最小化前临时切成不透明实底并刷新两帧，防止 Windows 任务栏缩略图因失去 DWM 亚克力合成而发灰发暗。
+            var preparingMinimize by remember { mutableStateOf(false) }
+            val uiScope = rememberCoroutineScope()
+            val isMinimized = windowState.isMinimized
+            val renderOpaque = isMinimized || preparingMinimize
 
             // 启动打点：首次组合 / 首帧真正上屏的时间
             LaunchedEffect(Unit) {
@@ -181,16 +193,24 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, uiScale:
                 }
             }
 
-            // 液态玻璃 / 浅色主题交给 DWM 做真正的“透到桌面并模糊”，深色主题用不透明底。
-            LaunchedEffect(app.themeKey) {
+            // 液态玻璃 / 浅色主题交给 DWM 做真正的“透到桌面并模糊”，深色主题用不透明底；
+            // 最小化时撤掉亚克力并切回不透明底，恢复后再重新挂回亚克力。
+            LaunchedEffect(app.themeKey, isMinimized) {
                 val light = app.themeKey.equals("LIGHT", ignoreCase = true)
                 val glass = app.themeKey.equals("GLASS", ignoreCase = true)
                 val wantBlur = light || glass
+                if (isMinimized) {
+                    WindowsGlass.clear(window)
+                    return@LaunchedEffect
+                }
+                preparingMinimize = false
                 windowTransparent = wantBlur && d3d
                 acrylicOn = if (windowTransparent) {
                     WindowsGlass.apply(
                         window,
-                        if (light) 0x8CFFFFFF.toInt() else 0x550B0912.toInt(),
+                        // 把主要底色不透明度放进 Compose 自身纹理，DWM 只补轻微磨砂层：
+                        // 正常显示时质感不变，即使从任务栏直接点图标最小化，缩略图也不会发黑发灰。
+                        if (light) 0x45FFFFFF.toInt() else 0x400B0912.toInt(),
                         glassRadius,
                     )
                 } else {
@@ -202,8 +222,6 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, uiScale:
                     "glass theme=${app.themeKey} transparent=$windowTransparent acrylic=$acrylicOn " +
                         "d3d=$d3d renderApi=${runCatching { window.renderApi }.getOrNull()}",
                 )
-                // 第一次绘制后 Skiko 可能已从 D3D 降级到 OpenGL / 软件渲染，那种情况下窗口不再透明，
-                // 亚克力白挂，背景得回退成实心，否则窗口会是一块黑的。
                 kotlinx.coroutines.delay(500)
                 val apiNow = runCatching { window.renderApi }.getOrNull()
                 if (windowTransparent && apiNow != null && apiNow != GraphicsApi.DIRECT3D) {
@@ -240,16 +258,73 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, uiScale:
                 // 圆角只由窗口形状负责（SetWindowRgn + Win11 DWM 圆角）。这里再 clip 一层会和
                 // 系统圆角半径不一致，两层曲线之间会露出一圈黑色/透明白边。
                 Box(Modifier.fillMaxSize()) {
-                    Backdrop(cover, windowTransparent, acrylicOn, allowMood = onStage)
+                    Backdrop(
+                        coverUrl = cover,
+                        transparent = windowTransparent && !renderOpaque,
+                        acrylic = acrylicOn && !renderOpaque,
+                        allowMood = onStage,
+                    )
                     Column(Modifier.fillMaxSize()) {
-                        TitleBar(window, windowState, onExit, sidebarWidth)
-                        Row(
+                        TitleBar(
+                            window = window,
+                            windowState = windowState,
+                            onMinimize = {
+                                uiScope.launch {
+                                    preparingMinimize = true
+                                    WindowsGlass.clear(window)
+                                    androidx.compose.runtime.withFrameNanos { }
+                                    androidx.compose.runtime.withFrameNanos { }
+                                    window.isMinimized = true
+                                }
+                            },
+                            onExit = onExit,
+                            sidebarWidth = sidebarWidth,
+                        )
+                        val pagePadding = 30.dp
+                        val capsuleOverhang = 20.dp
+                        val barTopGap = 10.dp
+                        val barBottomGap = 16.dp
+                        val barArea = PlayerBarHeight + barTopGap + barBottomGap
+                        Box(
                             Modifier
                                 .fillMaxWidth()
-                                .weight(1f)
-                                .padding(start = contentStart, end = 18.dp),
+                                .weight(1f),
                         ) {
-                            Box(Modifier.weight(1f).fillMaxHeight()) {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .padding(start = contentStart, end = 18.dp)
+                                    .then(
+                                        if (barProgress > 0.01f) {
+                                            Modifier
+                                                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                                                .drawWithContent {
+                                                    drawContent()
+                                                    // 列表实打实滑入实底播放胶囊后方再被挡住；只在胶囊正背后靠下的隐蔽段
+                                                    // 用 DstIn 擦除归零，这样胶囊上方零割裂、胶囊底部 16dp 悬浮缝隙也绝不漏字。
+                                                    val shiftPx = (barArea * (1f - barProgress)).toPx()
+                                                    val fadeStartY = (size.height - (barBottomGap + PlayerBarHeight * 0.52f).toPx() + shiftPx)
+                                                        .coerceIn(0f, size.height)
+                                                    val fadeEndY = (size.height - (barBottomGap + 6.dp).toPx() + shiftPx)
+                                                        .coerceIn(fadeStartY + 1f, size.height + 1f)
+                                                    if (fadeStartY < size.height) {
+                                                        drawRect(
+                                                            brush = Brush.verticalGradient(
+                                                                colors = listOf(Color.Black, Color.Transparent),
+                                                                startY = fadeStartY,
+                                                                endY = fadeEndY,
+                                                            ),
+                                                            topLeft = Offset(0f, fadeStartY),
+                                                            size = size.copy(height = (size.height - fadeStartY).coerceAtLeast(0f)),
+                                                            blendMode = BlendMode.DstIn,
+                                                        )
+                                                    }
+                                                }
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                            ) {
                                 if (app.config.pageTransition == "STYLE_2") {
                                     // 二式（新版）：区分平级导航轻滑与歌单/舞台钻取纵深缩放。
                                     AnimatedContent(
@@ -294,38 +369,29 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, uiScale:
                                     }
                                 }
                             }
-                        }
-                        // 页面内容左右各留 30dp（HomePage / SearchPage 等）：卡片左缘在 contentStart+30，
-                        // 右缘距窗口右边 18+30。播放胶囊再各外扩 20dp，比「推荐歌单」卡片明显宽一圈，
-                        // 让卡片边线落在胶囊内部，视觉上是胶囊包住内容，而不是被卡片边界卡住。
-                        val pagePadding = 30.dp
-                        val capsuleOverhang = 20.dp
-                        val barTopGap = 10.dp
-                        val barBottomGap = 16.dp
-                        val barArea = PlayerBarHeight + barTopGap + barBottomGap
-                        if (barProgress > 0.001f) {
-                            // 容器高度收拢时，胶囊的顶边跟着容器顶边一起往下走，底边被窗口裁掉，
-                            // 于是看起来是“沉下去”而不是“被压扁”。requiredHeight 让内容保持原高度，
-                            // 只改变可视区域；alpha 保留原来那种淡出的消失感。
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(barArea * barProgress)
-                                    .then(if (barProgress < 0.999f) Modifier.clipToBounds() else Modifier),
-                            ) {
+                            // 播放胶囊悬浮在内容区底部上方，页面内容可自然延伸到胶囊后方，不再在胶囊上方提前硬切出白边。
+                            if (barProgress > 0.001f) {
                                 Box(
                                     Modifier
+                                        .align(Alignment.BottomCenter)
                                         .fillMaxWidth()
-                                        .requiredHeight(barArea)
-                                        .alpha(barProgress)
-                                        .padding(
-                                            start = contentStart + pagePadding - capsuleOverhang,
-                                            end = 18.dp + pagePadding - capsuleOverhang,
-                                            top = barTopGap,
-                                            bottom = barBottomGap,
-                                        ),
+                                        .height(barArea * barProgress)
+                                        .then(if (barProgress < 0.999f) Modifier.clipToBounds() else Modifier),
                                 ) {
-                                    PlayerBar(compact = compact)
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .requiredHeight(barArea)
+                                            .alpha(barProgress)
+                                            .padding(
+                                                start = contentStart + pagePadding - capsuleOverhang,
+                                                end = 18.dp + pagePadding - capsuleOverhang,
+                                                top = barTopGap,
+                                                bottom = barBottomGap,
+                                            ),
+                                    ) {
+                                        PlayerBar(compact = compact)
+                                    }
                                 }
                             }
                         }
@@ -382,7 +448,13 @@ fun App(app: AppState, window: ComposeWindow, windowState: WindowState, uiScale:
 }
 
 @Composable
-private fun TitleBar(window: ComposeWindow, windowState: WindowState, onExit: () -> Unit, sidebarWidth: androidx.compose.ui.unit.Dp) {
+private fun TitleBar(
+    window: ComposeWindow,
+    windowState: WindowState,
+    onMinimize: () -> Unit,
+    onExit: () -> Unit,
+    sidebarWidth: androidx.compose.ui.unit.Dp,
+) {
     var maximized by remember { mutableStateOf(false) }
     val screenBounds = window.graphicsConfiguration.bounds
     var dragStartWindow by remember { mutableStateOf(Point(0, 0)) }
@@ -466,7 +538,7 @@ private fun TitleBar(window: ComposeWindow, windowState: WindowState, onExit: ()
 
         // 三个窗口按钮贴住窗口右边：悬停底色由窗口圆角裁切，和系统标题栏一致（图四的效果）。
         Row(verticalAlignment = Alignment.CenterVertically) {
-            WindowButton(Icons.Rounded.Remove, "最小化") { window.isMinimized = true }
+            WindowButton(Icons.Rounded.Remove, "最小化") { onMinimize() }
             WindowButton(if (maximized) Icons.Rounded.CropSquare else Icons.Rounded.CropSquare, "最大化") {
                 maximized = !maximized
                 window.extendedState = if (maximized) Frame.MAXIMIZED_BOTH else Frame.NORMAL

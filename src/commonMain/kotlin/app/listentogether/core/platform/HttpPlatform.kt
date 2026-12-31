@@ -16,4 +16,7 @@ expect object Platform {
 
     /** 按字体家族名创建字体；找不到或名字为空返回 null。 */
     fun fontFamily(name: String): FontFamily?
+
+    /** 弹出系统目录选择器；取消或平台不支持返回 null。 */
+    fun chooseDirectory(title: String, initialPath: String = ""): String?
 }

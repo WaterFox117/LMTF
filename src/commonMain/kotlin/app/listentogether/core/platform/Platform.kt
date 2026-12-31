@@ -7,8 +7,11 @@ interface QrRenderer {
     fun render(text: String, sizePx: Int): ImageBitmap?
 }
 
-/** 图片加载（带内存缓存由实现方负责）。 */
+/** 图片加载（带内存与磁盘缓存由实现方负责）。 */
 interface ImageLoader {
+    /** 同步查内存缓存；命中时 UI 直接展示，避免切歌/重组闪烁。 */
+    fun peek(url: String): ImageBitmap? = null
+
     suspend fun load(url: String): ImageBitmap?
 
     /** 加载已经下载到本地的图片；默认不支持时返回 null，界面回退占位。 */

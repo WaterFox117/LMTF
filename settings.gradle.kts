@@ -10,6 +10,8 @@ include(":room-interact-plugin")
 include(":mood-backdrop-plugin")
 // 客户端可选插件：鼠标悬停左侧 Dock 图标时在右侧弹出名称提示。
 include(":dock-tooltip-plugin")
+// 客户端季节主题可选插件：底部播放胶囊卡片冬日落雪与顶部柔和积雪效果。
+include(":season-snow-plugin")
 
 pluginManagement {
     repositories {

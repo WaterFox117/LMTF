@@ -8,6 +8,7 @@
   <style>
     :root {
       --font-sans: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
+      --font-poster: "Source Han Serif SC Heavy", "Source Han Serif SC", "Noto Serif SC", "FZYaoti", "方正姚体", "FZYaoTi", "STZhongsong", "SimSun", serif;
     }
     html[data-theme="dark"] {
       color-scheme: dark;
@@ -63,29 +64,30 @@
     }
     html[data-theme="suprematism"] {
       color-scheme: light;
-      --bg: #f2efe7;
-      --bg-image: none;
-      --panel: #ffffff;
-      --panel-2: #f7f5ef;
-      --line: #111111;
-      --text: #111111;
-      --dim: #333333;
-      --faint: #666666;
-      --accent: #d7263d;
-      --accent-ink: #ffffff;
-      --accent-2: #1f4e9c;
-      --accent-3: #f0c419;
-      --ok: #1f4e9c;
-      --warn: #d7263d;
-      --danger: #d7263d;
-      --input-bg: #ffffff;
+      --bg: #e8dac0;
+      --bg-image: radial-gradient(circle at 50% 45%, transparent 56%, rgba(72, 52, 24, .13) 100%);
+      --panel: #f7f1e3;
+      --panel-2: #efe6d2;
+      --line: rgba(28, 26, 23, .22);
+      --text: #1c1a17;
+      --dim: #4a4339;
+      --faint: #786e5e;
+      --accent: #c62820;
+      --accent-ink: #f8f2e4;
+      --gold: #b57e12;
+      --accent-2: #b57e12;
+      --accent-3: #e3d5b8;
+      --ok: #1c1a17;
+      --warn: #8c5c0c;
+      --danger: #c62820;
+      --input-bg: #fbf7ee;
       --radius: 0px;
       --radius-sm: 0px;
-      --card-border: #111111;
-      --shadow: 8px 8px 0 #111111;
-      --button-bg: #ffffff;
-      --button-text: #111111;
-      --button-border: #111111;
+      --card-border: #1c1a17;
+      --shadow: 6px 6px 0 rgba(28, 26, 23, .88);
+      --button-bg: #fbf7ee;
+      --button-text: #1c1a17;
+      --button-border: rgba(28, 26, 23, .36);
     }
     * { box-sizing: border-box; }
     body {
@@ -96,14 +98,11 @@
       color: var(--text);
       font-family: var(--font-sans);
     }
-    html[data-theme="suprematism"] body { position: relative; overflow-x: hidden; }
-    html[data-theme="suprematism"] body::before {
-      content: ""; position: fixed; width: 360px; height: 360px; border-radius: 50%;
-      background: var(--accent); top: -150px; right: 8%; z-index: 0; opacity: .94;
-    }
-    html[data-theme="suprematism"] body::after {
-      content: ""; position: fixed; width: 640px; height: 110px; background: #111;
-      transform: rotate(-22deg); bottom: 40px; left: -140px; z-index: 0;
+    html[data-theme="suprematism"] body {
+      position: relative;
+      overflow-x: hidden;
+      background-size: cover;
+      background-attachment: fixed;
     }
     .page { position: relative; z-index: 1; max-width: 1280px; margin: 0 auto; padding: 34px 24px 72px; }
     .topbar { display: flex; flex-wrap: wrap; gap: 20px; justify-content: space-between; align-items: flex-start; margin-bottom: 24px; }
@@ -129,6 +128,11 @@
     .theme-switch button {
       border: 0; background: transparent; color: var(--dim); padding: 7px 12px;
       border-radius: 999px; box-shadow: none; font-size: 12px;
+    }
+    .theme-switch button[data-theme-btn="suprematism"] {
+      font-family: var(--font-poster);
+      font-weight: 900;
+      letter-spacing: .6px;
     }
     .theme-switch button.active { background: var(--accent); color: var(--accent-ink); }
     .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
@@ -224,10 +228,391 @@
     .label { color: var(--faint); font-size: 10px; margin-bottom: 6px; letter-spacing: .5px; }
     .modal .form-row { margin-top: 12px; }
     .modal .form-row input { flex: 1; min-width: 130px; letter-spacing: 3px; }
-    html[data-theme="suprematism"] button { box-shadow: 3px 3px 0 #111; }
-    html[data-theme="suprematism"] button:hover { transform: translate(-1px, -1px); }
-    html[data-theme="suprematism"] .brand-mark { transform: rotate(-6deg); box-shadow: 5px 5px 0 #111; }
-    html[data-theme="suprematism"] .stat:nth-child(2) .stat-value { color: var(--accent-2); }
+    .auth-wrap {
+      position: relative; z-index: 1; min-height: 100vh; display: grid; place-items: center; padding: 24px;
+    }
+    .auth-wrap[hidden], .page[hidden] { display: none; }
+    .auth-card {
+      width: min(440px, 100%); padding: 28px 26px; background: var(--panel);
+      border: 1px solid var(--card-border); border-radius: var(--radius); box-shadow: var(--shadow);
+    }
+    .auth-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+    .auth-fields { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    .field label { color: var(--dim); font-size: 12px; font-weight: 500; }
+    .field input { width: 100%; }
+    .admin-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+    .admin-pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px;
+      background: var(--panel); border: 1px solid var(--card-border); border-radius: 999px;
+      color: var(--dim); font-size: 12px; box-shadow: var(--shadow);
+    }
+    .admin-pill b { color: var(--text); }
+    .modal-fields { display: flex; flex-direction: column; gap: 12px; }
+    .modal-fields .field input { letter-spacing: normal; }
+    /* ── 先锋构成 · 现代编辑部 × 苏联构成主义海报排版 ── */
+    html[data-theme="suprematism"] .page {
+      max-width: 1120px;
+      padding-top: 38px;
+      padding-bottom: 50vh;
+    }
+    html[data-theme="suprematism"] .topbar {
+      padding-bottom: 20px;
+      border-bottom: 2px solid #1c1a17;
+      position: relative;
+      margin-bottom: 26px;
+    }
+    html[data-theme="suprematism"] .topbar::after {
+      content: "";
+      position: absolute; left: 0; right: 0; bottom: -6px; height: 1.5px;
+      background: var(--accent);
+    }
+    html[data-theme="suprematism"] .brand-mark {
+      border-radius: 0;
+      width: 52px; height: 52px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      border: 1.5px solid #1c1a17;
+      box-shadow: 3px 3px 0 #1c1a17;
+    }
+    html[data-theme="suprematism"] h1 {
+      font-family: var(--font-poster);
+      font-size: 34px;
+      font-weight: 900;
+      letter-spacing: 1px;
+      line-height: 1.12;
+      display: inline-block;
+      transform: scaleX(0.86);
+      transform-origin: left center;
+    }
+    html[data-theme="suprematism"] .sub {
+      font-family: var(--font-poster);
+      color: #3a342c;
+      font-size: 13.5px;
+      font-weight: 700;
+      letter-spacing: .5px;
+      line-height: 1.45;
+    }
+    html[data-theme="suprematism"] .addr,
+    html[data-theme="suprematism"] .admin-pill,
+    html[data-theme="suprematism"] .theme-switch {
+      border-radius: 0;
+      border: 1.5px solid #1c1a17;
+      background: var(--panel);
+      box-shadow: 2px 2px 0 rgba(28, 26, 23, .78);
+    }
+    html[data-theme="suprematism"] .theme-switch { padding: 3px; gap: 2px; }
+    html[data-theme="suprematism"] .theme-switch button {
+      border-radius: 0;
+      border: 0;
+      background: transparent;
+      color: var(--dim);
+      box-shadow: none;
+      font-weight: 700;
+      letter-spacing: .4px;
+    }
+    html[data-theme="suprematism"] .theme-switch button.active {
+      background: #1c1a17;
+      color: var(--accent-ink);
+    }
+    /* 借鉴《2+2=5》现代巨字比例反差 */
+    html[data-theme="suprematism"] .stats {
+      gap: 16px;
+      margin-bottom: 22px;
+    }
+    html[data-theme="suprematism"] .stat {
+      background: var(--panel);
+      border: 1.5px solid #1c1a17;
+      border-top: 4px solid #1c1a17;
+      padding: 20px 22px 18px;
+      box-shadow: 4px 4px 0 rgba(28, 26, 23, .85);
+      transition: transform .16s cubic-bezier(.16, 1, .3, 1), box-shadow .16s ease;
+    }
+    html[data-theme="suprematism"] .stat:first-child { border-top-color: var(--accent); }
+    html[data-theme="suprematism"] .stat:hover {
+      box-shadow: 6px 6px 0 rgba(28, 26, 23, .92);
+    }
+    html[data-theme="suprematism"] .stat b {
+      font-size: 42px;
+      font-weight: 900;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -1.5px;
+      line-height: 1;
+      margin-bottom: 10px;
+      color: #1c1a17;
+    }
+    html[data-theme="suprematism"] .stat:first-child b { color: var(--accent); }
+    html[data-theme="suprematism"] .stat span {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 1.4px;
+      color: var(--dim);
+    }
+    /* 现代编辑部卡片：舒朗象牙纸面 + 朱红竖标导引 + 极细内分割线，取代笨重全黑顶砖 */
+    html[data-theme="suprematism"] .dashboard { gap: 22px; }
+    html[data-theme="suprematism"] .col { gap: 22px; }
+    html[data-theme="suprematism"] .card {
+      background: var(--panel);
+      border: 1.5px solid #1c1a17;
+      box-shadow: 6px 6px 0 rgba(28, 26, 23, .86);
+      padding: 0;
+      overflow: hidden;
+    }
+    html[data-theme="suprematism"] .card > * { margin-left: 24px; margin-right: 24px; }
+    html[data-theme="suprematism"] .card > :last-child { margin-bottom: 22px; }
+    html[data-theme="suprematism"] .card-head {
+      margin: 0 0 18px 0;
+      padding: 16px 24px 14px;
+      background: transparent;
+      border-bottom: 1px solid rgba(28, 26, 23, .18);
+    }
+    html[data-theme="suprematism"] .card-head .hint { color: var(--faint); font-size: 11px; letter-spacing: .4px; }
+    html[data-theme="suprematism"] .card h2 {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 17px;
+      font-weight: 900;
+      letter-spacing: .8px;
+      color: #1c1a17;
+    }
+    html[data-theme="suprematism"] .card h2::before {
+      content: "";
+      display: inline-block;
+      width: 4px;
+      height: 17px;
+      background: var(--accent);
+      flex: 0 0 auto;
+    }
+    html[data-theme="suprematism"] .room {
+      background: #fbf7ee;
+      border: 1px solid rgba(28, 26, 23, .26);
+      border-left: 4px solid #1c1a17;
+      box-shadow: 2px 2px 0 rgba(28, 26, 23, .14);
+      padding: 16px 18px;
+      transition: transform .16s cubic-bezier(.16, 1, .3, 1), box-shadow .16s ease, border-color .16s ease;
+    }
+    html[data-theme="suprematism"] .room.room-public { border-left-color: var(--accent); }
+    html[data-theme="suprematism"] .room:hover {
+      transform: translate(-1px, -1px);
+      border-color: #1c1a17;
+      box-shadow: 4px 4px 0 rgba(28, 26, 23, .82);
+    }
+    html[data-theme="suprematism"] .room-code {
+      color: #1c1a17;
+      font-size: 24px;
+      font-weight: 900;
+      letter-spacing: 2px;
+    }
+    html[data-theme="suprematism"] .room.room-public .room-code { color: var(--accent); }
+    html[data-theme="suprematism"] .room-foot { border-top: 1px solid rgba(28, 26, 23, .14); }
+    html[data-theme="suprematism"] .badge {
+      border-radius: 0;
+      border: 1px solid rgba(28, 26, 23, .42);
+      background: var(--panel);
+      color: #1c1a17;
+      font-weight: 700;
+      padding: 2px 7px;
+      letter-spacing: .3px;
+    }
+    html[data-theme="suprematism"] .badge.ok {
+      background: #1c1a17;
+      color: #f8f2e4;
+      border-color: #1c1a17;
+    }
+    html[data-theme="suprematism"] .badge.warn {
+      background: #efe1be;
+      color: #704908;
+      border-color: #9e7018;
+    }
+    html[data-theme="suprematism"] input,
+    html[data-theme="suprematism"] select,
+    html[data-theme="suprematism"] textarea {
+      border: 1px solid rgba(28, 26, 23, .34);
+      background: #fbf7ee;
+      color: #1c1a17;
+      transition: border-color .14s ease, box-shadow .14s ease;
+    }
+    html[data-theme="suprematism"] input:focus,
+    html[data-theme="suprematism"] select:focus,
+    html[data-theme="suprematism"] textarea:focus {
+      border-color: #1c1a17;
+      box-shadow: 2px 2px 0 var(--accent);
+    }
+    html[data-theme="suprematism"] button {
+      border: 1px solid rgba(28, 26, 23, .48);
+      background: #fbf7ee;
+      color: #1c1a17;
+      box-shadow: 2px 2px 0 rgba(28, 26, 23, .22);
+      font-weight: 700;
+      transition: transform .12s ease, box-shadow .12s ease, background-color .12s ease, color .12s ease, border-color .12s ease;
+    }
+    html[data-theme="suprematism"] button:hover {
+      background: #1c1a17;
+      color: #f8f2e4;
+      border-color: #1c1a17;
+      transform: translate(-1px, -1px);
+      box-shadow: 3px 3px 0 rgba(28, 26, 23, .85);
+    }
+    html[data-theme="suprematism"] button:active {
+      transform: translate(1px, 1px);
+      box-shadow: 1px 1px 0 rgba(28, 26, 23, .85);
+    }
+    html[data-theme="suprematism"] button.primary {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-color: #1c1a17;
+      box-shadow: 2px 2px 0 #1c1a17;
+    }
+    html[data-theme="suprematism"] button.primary:hover {
+      background: #a51e18;
+      color: #f8f2e4;
+      border-color: #1c1a17;
+      filter: none;
+    }
+    html[data-theme="suprematism"] button.danger {
+      color: var(--accent);
+      border-color: rgba(198, 40, 32, .45);
+    }
+    html[data-theme="suprematism"] button.danger:hover {
+      background: var(--accent);
+      color: #f8f2e4;
+      border-color: var(--accent);
+    }
+    html[data-theme="suprematism"] .theme-switch button:hover {
+      background: var(--panel-2);
+      color: #1c1a17;
+      transform: none;
+      box-shadow: none;
+    }
+    html[data-theme="suprematism"] .theme-switch button.active:hover {
+      background: #1c1a17;
+      color: var(--accent-ink);
+    }
+    html[data-theme="suprematism"] .auth-card,
+    html[data-theme="suprematism"] .modal {
+      background: var(--panel);
+      border: 1.5px solid #1c1a17;
+      border-top: 5px solid var(--accent);
+      box-shadow: 7px 7px 0 rgba(28, 26, 23, .88);
+    }
+    html[data-theme="suprematism"] .modal-close { border-radius: 0; }
+    html[data-theme="suprematism"] .empty { border: 1.5px dashed rgba(28, 26, 23, .32); background: var(--panel-2); color: var(--dim); }
+    html[data-theme="suprematism"] .notice-file { border: 1px solid rgba(28, 26, 23, .28); background: #fbf7ee; }
+
+    /* ── 立体构成主义三幕舞台 ── */
+    .scroll-progress-bar {
+      position: fixed; top: 0; left: 0; right: 0; height: 2.5px; z-index: 40;
+      pointer-events: none; background: transparent;
+    }
+    .scroll-progress-fill {
+      height: 100%; width: 100%; transform-origin: left center; transform: scaleX(0);
+      background: var(--accent); opacity: .82; will-change: transform;
+    }
+    html[data-theme="suprematism"] .scroll-progress-fill { opacity: .96; }
+
+    .suprematism-stage {
+      position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0;
+      pointer-events: none; opacity: 0; visibility: hidden; overflow: hidden;
+      transition: opacity .45s cubic-bezier(.16, 1, .3, 1), visibility .45s ease;
+    }
+    html[data-theme="suprematism"] .suprematism-stage {
+      opacity: 1; visibility: visible;
+    }
+    .suprematism-stage .geo-part {
+      will-change: transform, opacity;
+      transform-origin: 0px 0px;
+    }
+    .stage-frame {
+      position: absolute; inset: 14px; border: 1px solid rgba(28, 26, 23, .16);
+      pointer-events: none;
+    }
+    .stage-frame::before, .stage-frame::after {
+      content: "+"; position: absolute; left: 50%; transform: translateX(-50%);
+      font-family: ui-monospace, monospace; font-size: 14px; line-height: 1;
+      color: rgba(28, 26, 23, .32);
+    }
+    .stage-frame::before { top: -8px; }
+    .stage-frame::after { bottom: -8px; }
+
+    /* 全视口构成主义海报舞台（按实时 W×H 计算坐标，16:9 与超宽屏四季锚点严格锁定，建筑与齿轮绝不变形） */
+    .stage-poster-bg {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      pointer-events: none;
+    }
+    .stage-poster-bg svg {
+      width: 100%; height: 100%; display: block;
+    }
+
+    /* 右侧三幕极简方点标尺 */
+    .stage-act-dots {
+      position: absolute; right: 22px; top: 50%; transform: translateY(-50%);
+      display: flex; flex-direction: column; gap: 16px; z-index: 2;
+    }
+    .stage-act-dots .act-dot {
+      width: 7px; height: 7px; background: #1c1a17; opacity: .22;
+      transition: background-color .32s ease, box-shadow .32s ease, opacity .32s ease, transform .32s cubic-bezier(.16, 1, .3, 1);
+    }
+    .stage-act-dots .act-dot.is-red {
+      background: #c62820; opacity: .96; transform: scale(1.28);
+    }
+    .stage-act-dots .act-dot.is-gold {
+      background: #b57e12; opacity: .96; transform: scale(1.28);
+    }
+    .stage-act-dots .act-dot.is-synthesis {
+      background: #b57e12; opacity: 1; box-shadow: 0 0 0 2px #c62820; transform: scale(1.3);
+    }
+
+    .console-datum {
+      margin-top: 28px; padding-top: 14px;
+      border-top: 1px solid var(--line);
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      color: var(--faint); font-size: 11px; letter-spacing: 1.5px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      opacity: .68;
+    }
+    html[data-theme="suprematism"] .console-datum {
+      border-top: 1.5px solid #1c1a17;
+      color: #4a4337;
+      opacity: .9;
+    }
+    html[data-theme="suprematism"] .console-datum #datumPhase {
+      color: #8f600c;
+      font-weight: 800;
+    }
+
+    /* 外层板块克制缩放：视口中央严格 1:1，仅在上下边缘平滑微缩 */
+    .kinetic-block {
+      --k-scale: 1;
+      transform: scale(var(--k-scale));
+      transform-origin: center center;
+      will-change: transform;
+    }
+    html[data-theme="suprematism"] .stat.kinetic-block:hover {
+      transform: translate(-1px, -1px) scale(var(--k-scale));
+    }
+
+    /* 首次入场与新增房间利落缩放显影 */
+    @keyframes hgReveal {
+      from {
+        opacity: 0;
+        transform: translate3d(0, 12px, 0) scale(.976);
+      }
+      to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+      }
+    }
+    .hg-enter {
+      animation: hgReveal .48s cubic-bezier(.16, 1, .3, 1) both;
+    }
+    .room-enter {
+      animation: hgReveal .36s cubic-bezier(.16, 1, .3, 1) both;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .kinetic-block { transform: none !important; will-change: auto; }
+      .hg-enter, .room-enter { animation: none !important; }
+    }
     @media (max-width: 980px) {
       .dashboard { grid-template-columns: 1fr; }
       .top-actions { align-items: flex-start; }
@@ -243,7 +628,693 @@
   </style>
 </head>
 <body>
-<div class="page">
+<div class="scroll-progress-bar" aria-hidden="true">
+  <div class="scroll-progress-fill" id="scrollProgressFill"></div>
+</div>
+
+<div class="suprematism-stage" id="suprematismStage" aria-hidden="true">
+  <div class="stage-frame"></div>
+
+  <!-- 统一全视口透视海报舞台：建设中大楼 → 近大远小透视降旗 → 左下统治机器齿轮与接地四级阶梯 → 左上角直插大地斜旗杆 → 黑色大地斜坡 -->
+  <div class="stage-poster-bg">
+    <svg id="suprematismSvg" viewBox="0 0 1600 900" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="flagClothGrad" gradientUnits="userSpaceOnUse" x1="50" y1="60" x2="1600" y2="460">
+          <stop offset="0%" stop-color="#981812"/>
+          <stop offset="28%" stop-color="#df3526"/>
+          <stop offset="56%" stop-color="#b71e17"/>
+          <stop offset="82%" stop-color="#d82f22"/>
+          <stop offset="100%" stop-color="#8b1510"/>
+        </linearGradient>
+        <!-- 远景超音速导弹式火箭尾迹渐变（淡橄榄灰大气透视，零出戏金属高光） -->
+        <linearGradient id="rkContrailMain" gradientUnits="userSpaceOnUse" x1="0" y1="416" x2="0" y2="750">
+          <stop offset="0%" stop-color="#f5edd9" stop-opacity="0.92"/>
+          <stop offset="18%" stop-color="#bfb79b" stop-opacity="0.68"/>
+          <stop offset="56%" stop-color="#8b866d" stop-opacity="0.30"/>
+          <stop offset="100%" stop-color="#8b866d" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="rkContrailEdge" gradientUnits="userSpaceOnUse" x1="0" y1="416" x2="0" y2="730">
+          <stop offset="0%" stop-color="#696550" stop-opacity="0.52"/>
+          <stop offset="45%" stop-color="#858068" stop-opacity="0.20"/>
+          <stop offset="100%" stop-color="#858068" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="rkPodTrail" gradientUnits="userSpaceOnUse" x1="0" y1="428" x2="0" y2="540">
+          <stop offset="0%" stop-color="#635f4b" stop-opacity="0.68"/>
+          <stop offset="55%" stop-color="#8b866d" stop-opacity="0.24"/>
+          <stop offset="100%" stop-color="#8b866d" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="rkSlipstream" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#66624e" stop-opacity="0.65"/>
+          <stop offset="100%" stop-color="#66624e" stop-opacity="0"/>
+        </linearGradient>
+<!-- 图三 1932 海报风格建筑曲面与五阶明暗渐变 -->
+<linearGradient id="skySiloGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+  <stop offset="0%" stop-color="#4e4b3b"/>
+  <stop offset="22%" stop-color="#76725b"/>
+  <stop offset="62%" stop-color="#aba68a"/>
+  <stop offset="86%" stop-color="#cec6ab"/>
+  <stop offset="100%" stop-color="#817d65"/>
+</linearGradient>
+<linearGradient id="skyTowerLit" x1="0%" y1="0%" x2="0%" y2="100%">
+  <stop offset="0%" stop-color="#b5af92"/>
+  <stop offset="55%" stop-color="#969176"/>
+  <stop offset="100%" stop-color="#77735c"/>
+</linearGradient>
+<linearGradient id="skyTowerShade" x1="0%" y1="0%" x2="100%" y2="100%">
+  <stop offset="0%" stop-color="#77735c"/>
+  <stop offset="55%" stop-color="#5d5a47"/>
+  <stop offset="100%" stop-color="#474435"/>
+</linearGradient>
+        <clipPath id="earthSloganClip">
+          <polygon id="earthSloganClipPoly" points="512,900 1600,495 1600,900"/>
+        </clipPath>
+        <clipPath id="sloganSlot0"><rect x="-6" y="-4" width="98" height="120"/></clipPath>
+        <clipPath id="sloganSlot1"><rect x="98" y="-4" width="98" height="120"/></clipPath>
+        <clipPath id="sloganSlot2"><rect x="202" y="-4" width="98" height="120"/></clipPath>
+        <clipPath id="sloganSlot3"><rect x="306" y="-4" width="98" height="120"/></clipPath>
+      </defs>
+
+      <!-- Layer 1A：图三 1932 海报级五阶明暗建筑群（带挑台栏杆与斜桥的高炉塔 + 退台深窗肋摩天楼 + 双层深度钢脚手架与完整桁架塔吊） -->
+      <g id="geoSkyline" opacity="0.44">
+        <g opacity="0.65">
+          <rect x="576" y="348" width="82" height="552" fill="#9e997e"/>
+          <rect x="576" y="348" width="24" height="552" fill="#6c6853"/>
+          <polygon points="586,256 602,256 606,348 582,348" fill="#6f6b55"/>
+          <rect x="604" y="372" width="46" height="8" fill="#585543" opacity="0.55"/>
+          <rect x="604" y="380" width="46" height="2.5" fill="#e8dac0" opacity="0.85"/>
+          <rect x="604" y="398" width="46" height="8" fill="#585543" opacity="0.55"/>
+          <rect x="604" y="406" width="46" height="2.5" fill="#e8dac0" opacity="0.85"/>
+          <rect x="604" y="424" width="46" height="8" fill="#585543" opacity="0.55"/>
+          <rect x="604" y="432" width="46" height="2.5" fill="#e8dac0" opacity="0.85"/>
+          <rect x="604" y="450" width="46" height="8" fill="#585543" opacity="0.55"/>
+          <rect x="604" y="458" width="46" height="2.5" fill="#e8dac0" opacity="0.85"/>
+          <rect x="604" y="476" width="46" height="8" fill="#585543" opacity="0.55"/>
+          <rect x="604" y="484" width="46" height="2.5" fill="#e8dac0" opacity="0.85"/>
+          <rect x="604" y="502" width="46" height="8" fill="#585543" opacity="0.55"/>
+          <rect x="604" y="510" width="46" height="2.5" fill="#e8dac0" opacity="0.85"/>
+          <rect x="604" y="528" width="46" height="8" fill="#585543" opacity="0.55"/>
+          <rect x="604" y="536" width="46" height="2.5" fill="#e8dac0" opacity="0.85"/>
+          <rect x="604" y="554" width="46" height="8" fill="#585543" opacity="0.55"/>
+          <rect x="604" y="562" width="46" height="2.5" fill="#e8dac0" opacity="0.85"/>
+          <rect x="604" y="580" width="46" height="8" fill="#585543" opacity="0.55"/>
+          <rect x="604" y="588" width="46" height="2.5" fill="#e8dac0" opacity="0.85"/>
+          <rect x="604" y="606" width="46" height="8" fill="#585543" opacity="0.55"/>
+          <rect x="604" y="614" width="46" height="2.5" fill="#e8dac0" opacity="0.85"/>
+        </g>
+        <g>
+          <path d="M 692,134 L 692,58 Q 692,26 726,26 Q 760,26 760,58 L 760,134" fill="none" stroke="#555240" stroke-width="13"/>
+          <path d="M 696,134 L 696,58 Q 696,30 726,30 Q 756,30 756,58 L 756,134" fill="none" stroke="#b7b194" stroke-width="4"/>
+          <path d="M 712,136 L 712,16 L 740,16 L 740,136" fill="url(#skySiloGrad)"/>
+          <rect x="704" y="14" width="44" height="8" fill="#4b4839"/>
+          <rect x="700" y="68" width="52" height="6" fill="#4b4839"/>
+          <path d="M 684,96 Q 664,114 668,148 L 682,148 Q 680,122 696,106 Z" fill="#66624e"/>
+          <rect x="672" y="132" width="108" height="768" fill="url(#skySiloGrad)"/>
+          <line x1="692" y1="132" x2="692" y2="900" stroke="#454234" stroke-width="2" opacity="0.55"/>
+          <line x1="748" y1="132" x2="748" y2="900" stroke="#ece3ce" stroke-width="3" opacity="0.65"/>
+          <line x1="766" y1="132" x2="766" y2="900" stroke="#595644" stroke-width="2" opacity="0.5"/>
+          <rect x="669" y="166" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="169.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="188" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="191.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="210" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="213.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="232" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="235.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="254" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="257.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="276" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="279.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="298" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="301.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="320" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="323.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="342" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="345.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="364" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="367.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="386" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="389.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="408" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="411.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="430" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="433.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="452" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="455.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="474" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="477.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="496" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="499.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="518" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="521.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="540" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="543.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="562" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="565.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="584" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="587.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="606" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="609.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="628" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="631.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="650" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="653.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="672" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="675.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="694" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="697.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="716" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="719.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="738" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="741.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <rect x="669" y="760" width="114" height="3.5" fill="#4a4738" opacity="0.78"/>
+          <rect x="672" y="763.5" width="108" height="2" fill="#e8dac0" opacity="0.58"/>
+          <polygon points="672,153 780,153 780,167 672,161" fill="#383529" opacity="0.62"/>
+          <polygon points="656,153 672,153 672,166" fill="#514e3d"/>
+          <polygon points="796,153 780,153 780,166" fill="#514e3d"/>
+          <rect x="654" y="144" width="144" height="9" fill="#524f3e"/>
+          <rect x="654" y="144" width="144" height="2.5" fill="#ece3cd"/>
+          <line x1="656" y1="130" x2="796" y2="130" stroke="#4f4c3c" stroke-width="2"/>
+          <line x1="658" y1="130" x2="658" y2="144" stroke="#595644" stroke-width="1.5"/>
+          <line x1="675" y1="130" x2="675" y2="144" stroke="#595644" stroke-width="1.5"/>
+          <line x1="692" y1="130" x2="692" y2="144" stroke="#595644" stroke-width="1.5"/>
+          <line x1="709" y1="130" x2="709" y2="144" stroke="#595644" stroke-width="1.5"/>
+          <line x1="726" y1="130" x2="726" y2="144" stroke="#595644" stroke-width="1.5"/>
+          <line x1="743" y1="130" x2="743" y2="144" stroke="#595644" stroke-width="1.5"/>
+          <line x1="760" y1="130" x2="760" y2="144" stroke="#595644" stroke-width="1.5"/>
+          <line x1="777" y1="130" x2="777" y2="144" stroke="#595644" stroke-width="1.5"/>
+          <line x1="794" y1="130" x2="794" y2="144" stroke="#595644" stroke-width="1.5"/>
+          <polygon points="672,251 780,251 780,265 672,259" fill="#383529" opacity="0.62"/>
+          <polygon points="656,251 672,251 672,264" fill="#514e3d"/>
+          <polygon points="796,251 780,251 780,264" fill="#514e3d"/>
+          <rect x="654" y="242" width="144" height="9" fill="#524f3e"/>
+          <rect x="654" y="242" width="144" height="2.5" fill="#ece3cd"/>
+          <line x1="656" y1="228" x2="796" y2="228" stroke="#4f4c3c" stroke-width="2"/>
+          <line x1="658" y1="228" x2="658" y2="242" stroke="#595644" stroke-width="1.5"/>
+          <line x1="675" y1="228" x2="675" y2="242" stroke="#595644" stroke-width="1.5"/>
+          <line x1="692" y1="228" x2="692" y2="242" stroke="#595644" stroke-width="1.5"/>
+          <line x1="709" y1="228" x2="709" y2="242" stroke="#595644" stroke-width="1.5"/>
+          <line x1="726" y1="228" x2="726" y2="242" stroke="#595644" stroke-width="1.5"/>
+          <line x1="743" y1="228" x2="743" y2="242" stroke="#595644" stroke-width="1.5"/>
+          <line x1="760" y1="228" x2="760" y2="242" stroke="#595644" stroke-width="1.5"/>
+          <line x1="777" y1="228" x2="777" y2="242" stroke="#595644" stroke-width="1.5"/>
+          <line x1="794" y1="228" x2="794" y2="242" stroke="#595644" stroke-width="1.5"/>
+          <polygon points="672,353 780,353 780,367 672,361" fill="#383529" opacity="0.62"/>
+          <polygon points="656,353 672,353 672,366" fill="#514e3d"/>
+          <polygon points="796,353 780,353 780,366" fill="#514e3d"/>
+          <rect x="654" y="344" width="144" height="9" fill="#524f3e"/>
+          <rect x="654" y="344" width="144" height="2.5" fill="#ece3cd"/>
+          <line x1="656" y1="330" x2="796" y2="330" stroke="#4f4c3c" stroke-width="2"/>
+          <line x1="658" y1="330" x2="658" y2="344" stroke="#595644" stroke-width="1.5"/>
+          <line x1="675" y1="330" x2="675" y2="344" stroke="#595644" stroke-width="1.5"/>
+          <line x1="692" y1="330" x2="692" y2="344" stroke="#595644" stroke-width="1.5"/>
+          <line x1="709" y1="330" x2="709" y2="344" stroke="#595644" stroke-width="1.5"/>
+          <line x1="726" y1="330" x2="726" y2="344" stroke="#595644" stroke-width="1.5"/>
+          <line x1="743" y1="330" x2="743" y2="344" stroke="#595644" stroke-width="1.5"/>
+          <line x1="760" y1="330" x2="760" y2="344" stroke="#595644" stroke-width="1.5"/>
+          <line x1="777" y1="330" x2="777" y2="344" stroke="#595644" stroke-width="1.5"/>
+          <line x1="794" y1="330" x2="794" y2="344" stroke="#595644" stroke-width="1.5"/>
+          <g fill="none" stroke="#555240" stroke-width="1.8">
+            <rect x="788" y="34" width="42" height="690"/>
+            <line x1="809" y1="34" x2="809" y2="724" stroke-width="1.2" opacity="0.6"/>
+            <line x1="788" y1="72" x2="830" y2="72"/>
+            <line x1="788" y1="34" x2="830" y2="72"/>
+            <line x1="830" y1="34" x2="788" y2="72"/>
+            <line x1="788" y1="110" x2="830" y2="110"/>
+            <line x1="788" y1="72" x2="830" y2="110"/>
+            <line x1="830" y1="72" x2="788" y2="110"/>
+            <line x1="788" y1="148" x2="830" y2="148"/>
+            <line x1="788" y1="110" x2="830" y2="148"/>
+            <line x1="830" y1="110" x2="788" y2="148"/>
+            <line x1="788" y1="186" x2="830" y2="186"/>
+            <line x1="788" y1="148" x2="830" y2="186"/>
+            <line x1="830" y1="148" x2="788" y2="186"/>
+            <line x1="788" y1="224" x2="830" y2="224"/>
+            <line x1="788" y1="186" x2="830" y2="224"/>
+            <line x1="830" y1="186" x2="788" y2="224"/>
+            <line x1="788" y1="262" x2="830" y2="262"/>
+            <line x1="788" y1="224" x2="830" y2="262"/>
+            <line x1="830" y1="224" x2="788" y2="262"/>
+            <line x1="788" y1="300" x2="830" y2="300"/>
+            <line x1="788" y1="262" x2="830" y2="300"/>
+            <line x1="830" y1="262" x2="788" y2="300"/>
+            <line x1="788" y1="338" x2="830" y2="338"/>
+            <line x1="788" y1="300" x2="830" y2="338"/>
+            <line x1="830" y1="300" x2="788" y2="338"/>
+            <line x1="788" y1="376" x2="830" y2="376"/>
+            <line x1="788" y1="338" x2="830" y2="376"/>
+            <line x1="830" y1="338" x2="788" y2="376"/>
+            <line x1="788" y1="414" x2="830" y2="414"/>
+            <line x1="788" y1="376" x2="830" y2="414"/>
+            <line x1="830" y1="376" x2="788" y2="414"/>
+            <line x1="788" y1="452" x2="830" y2="452"/>
+            <line x1="788" y1="414" x2="830" y2="452"/>
+            <line x1="830" y1="414" x2="788" y2="452"/>
+            <line x1="788" y1="490" x2="830" y2="490"/>
+            <line x1="788" y1="452" x2="830" y2="490"/>
+            <line x1="830" y1="452" x2="788" y2="490"/>
+            <line x1="788" y1="528" x2="830" y2="528"/>
+            <line x1="788" y1="490" x2="830" y2="528"/>
+            <line x1="830" y1="490" x2="788" y2="528"/>
+            <line x1="788" y1="566" x2="830" y2="566"/>
+            <line x1="788" y1="528" x2="830" y2="566"/>
+            <line x1="830" y1="528" x2="788" y2="566"/>
+            <line x1="788" y1="604" x2="830" y2="604"/>
+            <line x1="788" y1="566" x2="830" y2="604"/>
+            <line x1="830" y1="566" x2="788" y2="604"/>
+            <line x1="788" y1="642" x2="830" y2="642"/>
+            <line x1="788" y1="604" x2="830" y2="642"/>
+            <line x1="830" y1="604" x2="788" y2="642"/>
+            <line x1="788" y1="680" x2="830" y2="680"/>
+            <line x1="788" y1="642" x2="830" y2="680"/>
+            <line x1="830" y1="642" x2="788" y2="680"/>
+            <polygon points="776,120 870,224 858,236 764,132" fill="#75715a" fill-opacity="0.42" stroke="#4e4b3b" stroke-width="2"/>
+            <line x1="786" y1="134" x2="778" y2="148"/><line x1="806" y1="156" x2="798" y2="170"/><line x1="826" y1="178" x2="818" y2="192"/><line x1="846" y1="200" x2="838" y2="214"/>
+          </g>
+        </g>
+        <g>
+          <path d="M 862,214 A 34,28 0 0 1 930,214 Z" fill="url(#skySiloGrad)"/>
+          <rect x="862" y="214" width="68" height="14" fill="#4b4839"/>
+          <rect x="854" y="228" width="78" height="672" fill="#8a856c"/>
+          <rect x="854" y="228" width="18" height="672" fill="#5d5a47"/>
+          <rect x="876" y="248" width="46" height="11" fill="#4c4939" opacity="0.55"/>
+          <rect x="876" y="259" width="46" height="3" fill="#ece3cd" opacity="0.85"/>
+          <rect x="876" y="278" width="46" height="11" fill="#4c4939" opacity="0.55"/>
+          <rect x="876" y="289" width="46" height="3" fill="#ece3cd" opacity="0.85"/>
+          <rect x="876" y="308" width="46" height="11" fill="#4c4939" opacity="0.55"/>
+          <rect x="876" y="319" width="46" height="3" fill="#ece3cd" opacity="0.85"/>
+          <rect x="876" y="338" width="46" height="11" fill="#4c4939" opacity="0.55"/>
+          <rect x="876" y="349" width="46" height="3" fill="#ece3cd" opacity="0.85"/>
+          <rect x="876" y="368" width="46" height="11" fill="#4c4939" opacity="0.55"/>
+          <rect x="876" y="379" width="46" height="3" fill="#ece3cd" opacity="0.85"/>
+          <rect x="876" y="398" width="46" height="11" fill="#4c4939" opacity="0.55"/>
+          <rect x="876" y="409" width="46" height="3" fill="#ece3cd" opacity="0.85"/>
+          <rect x="876" y="428" width="46" height="11" fill="#4c4939" opacity="0.55"/>
+          <rect x="876" y="439" width="46" height="3" fill="#ece3cd" opacity="0.85"/>
+          <rect x="876" y="458" width="46" height="11" fill="#4c4939" opacity="0.55"/>
+          <rect x="876" y="469" width="46" height="3" fill="#ece3cd" opacity="0.85"/>
+          <rect x="876" y="488" width="46" height="11" fill="#4c4939" opacity="0.55"/>
+          <rect x="876" y="499" width="46" height="3" fill="#ece3cd" opacity="0.85"/>
+          <rect x="876" y="518" width="46" height="11" fill="#4c4939" opacity="0.55"/>
+          <rect x="876" y="529" width="46" height="3" fill="#ece3cd" opacity="0.85"/>
+          <rect x="876" y="548" width="46" height="11" fill="#4c4939" opacity="0.55"/>
+          <rect x="876" y="559" width="46" height="3" fill="#ece3cd" opacity="0.85"/>
+          <rect x="876" y="578" width="46" height="11" fill="#4c4939" opacity="0.55"/>
+          <rect x="876" y="589" width="46" height="3" fill="#ece3cd" opacity="0.85"/>
+          <rect x="876" y="608" width="46" height="11" fill="#4c4939" opacity="0.55"/>
+          <rect x="876" y="619" width="46" height="3" fill="#ece3cd" opacity="0.85"/>
+          <rect x="876" y="638" width="46" height="11" fill="#4c4939" opacity="0.55"/>
+          <rect x="876" y="649" width="46" height="3" fill="#ece3cd" opacity="0.85"/>
+          <rect x="876" y="668" width="46" height="11" fill="#4c4939" opacity="0.55"/>
+          <rect x="876" y="679" width="46" height="3" fill="#ece3cd" opacity="0.85"/>
+          <polygon points="912,86 1158,20 1158,900 912,900" fill="url(#skyTowerLit)"/>
+          <polygon points="1158,20 1336,122 1336,900 1158,900" fill="url(#skyTowerShade)"/>
+          <polygon points="1044,48 1158,18 1158,-6 1044,24" fill="#a39e82"/>
+          <polygon points="1158,-6 1236,38 1236,62 1158,18" fill="#595644"/>
+          <line x1="1158" y1="-6" x2="1158" y2="-40" stroke="#4f4c3c" stroke-width="3"/>
+          <line x1="1158" y1="20" x2="1158" y2="900" stroke="#f2ead7" stroke-width="3.5" opacity="0.88"/>
+          <polygon points="912,86 928,82 928,900 912,900" fill="#c8bfa4" opacity="0.75"/>
+          <polygon points="928,82 934,80 934,900 928,900" fill="#565342" opacity="0.6"/>
+          <polygon points="936,98 1144,42.2 1144,57.2 936,113" fill="#4b4838" opacity="0.46"/>
+          <polygon points="932,113 1148,57.2 1148,66.2 932,122" fill="#ede4cf" opacity="0.86"/>
+          <polygon points="1168,46.2 1322,134.4 1322,148.4 1168,60.2" fill="#2f2d23" opacity="0.58"/>
+          <polygon points="1166,60.2 1325,148.4 1325,155.4 1166,67.2" fill="#dfd6be" opacity="0.72"/>
+          <polygon points="936,137 1144,81.2 1144,96.2 936,152" fill="#4b4838" opacity="0.46"/>
+          <polygon points="932,152 1148,96.2 1148,105.2 932,161" fill="#ede4cf" opacity="0.86"/>
+          <polygon points="1168,85.2 1322,173.4 1322,187.4 1168,99.2" fill="#2f2d23" opacity="0.58"/>
+          <polygon points="1166,99.2 1325,187.4 1325,194.4 1166,106.2" fill="#dfd6be" opacity="0.72"/>
+          <polygon points="936,176 1144,120.2 1144,135.2 936,191" fill="#4b4838" opacity="0.46"/>
+          <polygon points="932,191 1148,135.2 1148,144.2 932,200" fill="#ede4cf" opacity="0.86"/>
+          <polygon points="1168,124.2 1322,212.4 1322,226.4 1168,138.2" fill="#2f2d23" opacity="0.58"/>
+          <polygon points="1166,138.2 1325,226.4 1325,233.4 1166,145.2" fill="#dfd6be" opacity="0.72"/>
+          <polygon points="936,215 1144,159.2 1144,174.2 936,230" fill="#4b4838" opacity="0.46"/>
+          <polygon points="932,230 1148,174.2 1148,183.2 932,239" fill="#ede4cf" opacity="0.86"/>
+          <polygon points="1168,163.2 1322,251.4 1322,265.4 1168,177.2" fill="#2f2d23" opacity="0.58"/>
+          <polygon points="1166,177.2 1325,265.4 1325,272.4 1166,184.2" fill="#dfd6be" opacity="0.72"/>
+          <polygon points="936,254 1144,198.2 1144,213.2 936,269" fill="#4b4838" opacity="0.46"/>
+          <polygon points="932,269 1148,213.2 1148,222.2 932,278" fill="#ede4cf" opacity="0.86"/>
+          <polygon points="1168,202.2 1322,290.4 1322,304.4 1168,216.2" fill="#2f2d23" opacity="0.58"/>
+          <polygon points="1166,216.2 1325,304.4 1325,311.4 1166,223.2" fill="#dfd6be" opacity="0.72"/>
+          <polygon points="936,293 1144,237.2 1144,252.2 936,308" fill="#4b4838" opacity="0.46"/>
+          <polygon points="932,308 1148,252.2 1148,261.2 932,317" fill="#ede4cf" opacity="0.86"/>
+          <polygon points="1168,241.2 1322,329.4 1322,343.4 1168,255.2" fill="#2f2d23" opacity="0.58"/>
+          <polygon points="1166,255.2 1325,343.4 1325,350.4 1166,262.2" fill="#dfd6be" opacity="0.72"/>
+          <polygon points="936,332 1144,276.2 1144,291.2 936,347" fill="#4b4838" opacity="0.46"/>
+          <polygon points="932,347 1148,291.2 1148,300.2 932,356" fill="#ede4cf" opacity="0.86"/>
+          <polygon points="1168,280.2 1322,368.4 1322,382.4 1168,294.2" fill="#2f2d23" opacity="0.58"/>
+          <polygon points="1166,294.2 1325,382.4 1325,389.4 1166,301.2" fill="#dfd6be" opacity="0.72"/>
+          <polygon points="936,371 1144,315.2 1144,330.2 936,386" fill="#4b4838" opacity="0.46"/>
+          <polygon points="932,386 1148,330.2 1148,339.2 932,395" fill="#ede4cf" opacity="0.86"/>
+          <polygon points="1168,319.2 1322,407.4 1322,421.4 1168,333.2" fill="#2f2d23" opacity="0.58"/>
+          <polygon points="1166,333.2 1325,421.4 1325,428.4 1166,340.2" fill="#dfd6be" opacity="0.72"/>
+          <polygon points="936,410 1144,354.2 1144,369.2 936,425" fill="#4b4838" opacity="0.46"/>
+          <polygon points="932,425 1148,369.2 1148,378.2 932,434" fill="#ede4cf" opacity="0.86"/>
+          <polygon points="1168,358.2 1322,446.4 1322,460.4 1168,372.2" fill="#2f2d23" opacity="0.58"/>
+          <polygon points="1166,372.2 1325,460.4 1325,467.4 1166,379.2" fill="#dfd6be" opacity="0.72"/>
+          <polygon points="936,449 1144,393.2 1144,408.2 936,464" fill="#4b4838" opacity="0.46"/>
+          <polygon points="932,464 1148,408.2 1148,417.2 932,473" fill="#ede4cf" opacity="0.86"/>
+          <polygon points="1168,397.2 1322,485.4 1322,499.4 1168,411.2" fill="#2f2d23" opacity="0.58"/>
+          <polygon points="1166,411.2 1325,499.4 1325,506.4 1166,418.2" fill="#dfd6be" opacity="0.72"/>
+          <polygon points="936,488 1144,432.2 1144,447.2 936,503" fill="#4b4838" opacity="0.46"/>
+          <polygon points="932,503 1148,447.2 1148,456.2 932,512" fill="#ede4cf" opacity="0.86"/>
+          <polygon points="1168,436.2 1322,524.4 1322,538.4 1168,450.2" fill="#2f2d23" opacity="0.58"/>
+          <polygon points="1166,450.2 1325,538.4 1325,545.4 1166,457.2" fill="#dfd6be" opacity="0.72"/>
+          <polygon points="936,527 1144,471.2 1144,486.2 936,542" fill="#4b4838" opacity="0.46"/>
+          <polygon points="932,542 1148,486.2 1148,495.2 932,551" fill="#ede4cf" opacity="0.86"/>
+          <polygon points="1168,475.2 1322,563.4 1322,577.4 1168,489.2" fill="#2f2d23" opacity="0.58"/>
+          <polygon points="1166,489.2 1325,577.4 1325,584.4 1166,496.2" fill="#dfd6be" opacity="0.72"/>
+          <polygon points="936,566 1144,510.2 1144,525.2 936,581" fill="#4b4838" opacity="0.46"/>
+          <polygon points="932,581 1148,525.2 1148,534.2 932,590" fill="#ede4cf" opacity="0.86"/>
+          <polygon points="1168,514.2 1322,602.4 1322,616.4 1168,528.2" fill="#2f2d23" opacity="0.58"/>
+          <polygon points="1166,528.2 1325,616.4 1325,623.4 1166,535.2" fill="#dfd6be" opacity="0.72"/>
+          <polygon points="936,605 1144,549.2 1144,564.2 936,620" fill="#4b4838" opacity="0.46"/>
+          <polygon points="932,620 1148,564.2 1148,573.2 932,629" fill="#ede4cf" opacity="0.86"/>
+          <polygon points="1168,553.2 1322,641.4 1322,655.4 1168,567.2" fill="#2f2d23" opacity="0.58"/>
+          <polygon points="1166,567.2 1325,655.4 1325,662.4 1166,574.2" fill="#dfd6be" opacity="0.72"/>
+          <g stroke="#b8b196" stroke-width="3" opacity="0.78">
+            <line x1="972" y1="69.9" x2="972" y2="690"/>
+            <line x1="1008" y1="60.2" x2="1008" y2="690"/>
+            <line x1="1044" y1="50.6" x2="1044" y2="690"/>
+            <line x1="1080" y1="40.9" x2="1080" y2="690"/>
+            <line x1="1116" y1="31.3" x2="1116" y2="690"/>
+          </g>
+          <g stroke="#6c6853" stroke-width="2.6" opacity="0.82">
+            <line x1="1198" y1="42.9" x2="1198" y2="690"/>
+            <line x1="1228" y1="60.1" x2="1228" y2="690"/>
+            <line x1="1258" y1="77.3" x2="1258" y2="690"/>
+            <line x1="1288" y1="94.5" x2="1288" y2="690"/>
+          </g>
+        </g>
+        <g>
+          <g fill="none" stroke="#8b866d" stroke-width="1.4" opacity="0.55">
+            <rect x="1372" y="174" width="116" height="526"/>
+            <line x1="1372" y1="226" x2="1488" y2="226"/>
+            <line x1="1372" y1="174" x2="1488" y2="226"/>
+            <line x1="1372" y1="278" x2="1488" y2="278"/>
+            <line x1="1372" y1="226" x2="1488" y2="278"/>
+            <line x1="1372" y1="330" x2="1488" y2="330"/>
+            <line x1="1372" y1="278" x2="1488" y2="330"/>
+            <line x1="1372" y1="382" x2="1488" y2="382"/>
+            <line x1="1372" y1="330" x2="1488" y2="382"/>
+            <line x1="1372" y1="434" x2="1488" y2="434"/>
+            <line x1="1372" y1="382" x2="1488" y2="434"/>
+            <line x1="1372" y1="486" x2="1488" y2="486"/>
+            <line x1="1372" y1="434" x2="1488" y2="486"/>
+            <line x1="1372" y1="538" x2="1488" y2="538"/>
+            <line x1="1372" y1="486" x2="1488" y2="538"/>
+            <line x1="1372" y1="590" x2="1488" y2="590"/>
+            <line x1="1372" y1="538" x2="1488" y2="590"/>
+            <line x1="1372" y1="642" x2="1488" y2="642"/>
+            <line x1="1372" y1="590" x2="1488" y2="642"/>
+            <line x1="1372" y1="694" x2="1488" y2="694"/>
+            <line x1="1372" y1="642" x2="1488" y2="694"/>
+          </g>
+          <g fill="none" stroke="#524f3e" stroke-width="2">
+            <rect x="1356" y="186" width="124" height="520"/>
+            <line x1="1418" y1="186" x2="1418" y2="706" stroke-width="1.8"/>
+            <rect x="1352" y="236" width="132" height="4" fill="#524f3e" stroke="none"/>
+            <line x1="1356" y1="186" x2="1418" y2="238"/>
+            <line x1="1418" y1="186" x2="1356" y2="238"/>
+            <line x1="1418" y1="186" x2="1480" y2="238"/>
+            <line x1="1480" y1="186" x2="1418" y2="238"/>
+            <rect x="1352" y="288" width="132" height="4" fill="#524f3e" stroke="none"/>
+            <line x1="1356" y1="238" x2="1418" y2="290"/>
+            <line x1="1418" y1="238" x2="1356" y2="290"/>
+            <line x1="1418" y1="238" x2="1480" y2="290"/>
+            <line x1="1480" y1="238" x2="1418" y2="290"/>
+            <rect x="1352" y="340" width="132" height="4" fill="#524f3e" stroke="none"/>
+            <line x1="1356" y1="290" x2="1418" y2="342"/>
+            <line x1="1418" y1="290" x2="1356" y2="342"/>
+            <line x1="1418" y1="290" x2="1480" y2="342"/>
+            <line x1="1480" y1="290" x2="1418" y2="342"/>
+            <rect x="1352" y="392" width="132" height="4" fill="#524f3e" stroke="none"/>
+            <line x1="1356" y1="342" x2="1418" y2="394"/>
+            <line x1="1418" y1="342" x2="1356" y2="394"/>
+            <line x1="1418" y1="342" x2="1480" y2="394"/>
+            <line x1="1480" y1="342" x2="1418" y2="394"/>
+            <rect x="1352" y="444" width="132" height="4" fill="#524f3e" stroke="none"/>
+            <line x1="1356" y1="394" x2="1418" y2="446"/>
+            <line x1="1418" y1="394" x2="1356" y2="446"/>
+            <line x1="1418" y1="394" x2="1480" y2="446"/>
+            <line x1="1480" y1="394" x2="1418" y2="446"/>
+            <rect x="1352" y="496" width="132" height="4" fill="#524f3e" stroke="none"/>
+            <line x1="1356" y1="446" x2="1418" y2="498"/>
+            <line x1="1418" y1="446" x2="1356" y2="498"/>
+            <line x1="1418" y1="446" x2="1480" y2="498"/>
+            <line x1="1480" y1="446" x2="1418" y2="498"/>
+            <rect x="1352" y="548" width="132" height="4" fill="#524f3e" stroke="none"/>
+            <line x1="1356" y1="498" x2="1418" y2="550"/>
+            <line x1="1418" y1="498" x2="1356" y2="550"/>
+            <line x1="1418" y1="498" x2="1480" y2="550"/>
+            <line x1="1480" y1="498" x2="1418" y2="550"/>
+            <rect x="1352" y="600" width="132" height="4" fill="#524f3e" stroke="none"/>
+            <line x1="1356" y1="550" x2="1418" y2="602"/>
+            <line x1="1418" y1="550" x2="1356" y2="602"/>
+            <line x1="1418" y1="550" x2="1480" y2="602"/>
+            <line x1="1480" y1="550" x2="1418" y2="602"/>
+            <rect x="1352" y="652" width="132" height="4" fill="#524f3e" stroke="none"/>
+            <line x1="1356" y1="602" x2="1418" y2="654"/>
+            <line x1="1418" y1="602" x2="1356" y2="654"/>
+            <line x1="1418" y1="602" x2="1480" y2="654"/>
+            <line x1="1480" y1="602" x2="1418" y2="654"/>
+          </g>
+          <g fill="none" stroke="#494637" stroke-width="2">
+            <line x1="1502" y1="690" x2="1502" y2="102" stroke-width="2.6"/>
+            <line x1="1522" y1="690" x2="1522" y2="102" stroke-width="2.6"/>
+            <line x1="1502" y1="102" x2="1522" y2="130"/>
+            <line x1="1522" y1="102" x2="1502" y2="130"/>
+            <line x1="1502" y1="130" x2="1522" y2="158"/>
+            <line x1="1522" y1="130" x2="1502" y2="158"/>
+            <line x1="1502" y1="158" x2="1522" y2="186"/>
+            <line x1="1522" y1="158" x2="1502" y2="186"/>
+            <line x1="1502" y1="186" x2="1522" y2="214"/>
+            <line x1="1522" y1="186" x2="1502" y2="214"/>
+            <line x1="1502" y1="214" x2="1522" y2="242"/>
+            <line x1="1522" y1="214" x2="1502" y2="242"/>
+            <line x1="1502" y1="242" x2="1522" y2="270"/>
+            <line x1="1522" y1="242" x2="1502" y2="270"/>
+            <line x1="1502" y1="270" x2="1522" y2="298"/>
+            <line x1="1522" y1="270" x2="1502" y2="298"/>
+            <line x1="1502" y1="298" x2="1522" y2="326"/>
+            <line x1="1522" y1="298" x2="1502" y2="326"/>
+            <line x1="1502" y1="326" x2="1522" y2="354"/>
+            <line x1="1522" y1="326" x2="1502" y2="354"/>
+            <line x1="1502" y1="354" x2="1522" y2="382"/>
+            <line x1="1522" y1="354" x2="1502" y2="382"/>
+            <line x1="1502" y1="382" x2="1522" y2="410"/>
+            <line x1="1522" y1="382" x2="1502" y2="410"/>
+            <line x1="1502" y1="410" x2="1522" y2="438"/>
+            <line x1="1522" y1="410" x2="1502" y2="438"/>
+            <line x1="1502" y1="438" x2="1522" y2="466"/>
+            <line x1="1522" y1="438" x2="1502" y2="466"/>
+            <line x1="1502" y1="466" x2="1522" y2="494"/>
+            <line x1="1522" y1="466" x2="1502" y2="494"/>
+            <line x1="1502" y1="494" x2="1522" y2="522"/>
+            <line x1="1522" y1="494" x2="1502" y2="522"/>
+            <line x1="1502" y1="522" x2="1522" y2="550"/>
+            <line x1="1522" y1="522" x2="1502" y2="550"/>
+            <line x1="1502" y1="550" x2="1522" y2="578"/>
+            <line x1="1522" y1="550" x2="1502" y2="578"/>
+            <line x1="1502" y1="578" x2="1522" y2="606"/>
+            <line x1="1522" y1="578" x2="1502" y2="606"/>
+            <line x1="1502" y1="606" x2="1522" y2="634"/>
+            <line x1="1522" y1="606" x2="1502" y2="634"/>
+            <line x1="1502" y1="634" x2="1522" y2="662"/>
+            <line x1="1522" y1="634" x2="1502" y2="662"/>
+            <rect x="1488" y="132" width="16" height="22" fill="#5a5745"/>
+            <polygon points="1502,102 1512,68 1522,102" stroke-width="2.2"/>
+            <polygon points="1518,124 1304,48 1310,36 1574,126" fill="#706c56" fill-opacity="0.28" stroke-width="2.2"/>
+            <line x1="1494.9" y1="103.6" x2="1494.2" y2="115.6"/>
+            <line x1="1518" y1="124" x2="1494.9" y2="103.6"/>
+            <line x1="1471.8" y1="95.1" x2="1470.4" y2="107.1"/>
+            <line x1="1494.2" y1="115.6" x2="1471.8" y2="95.1"/>
+            <line x1="1448.7" y1="86.7" x2="1446.7" y2="98.7"/>
+            <line x1="1470.4" y1="107.1" x2="1448.7" y2="86.7"/>
+            <line x1="1425.6" y1="78.2" x2="1422.9" y2="90.2"/>
+            <line x1="1446.7" y1="98.7" x2="1425.6" y2="78.2"/>
+            <line x1="1402.4" y1="69.8" x2="1399.1" y2="81.8"/>
+            <line x1="1422.9" y1="90.2" x2="1402.4" y2="69.8"/>
+            <line x1="1379.3" y1="61.3" x2="1375.3" y2="73.3"/>
+            <line x1="1399.1" y1="81.8" x2="1379.3" y2="61.3"/>
+            <line x1="1356.2" y1="52.9" x2="1351.6" y2="64.9"/>
+            <line x1="1375.3" y1="73.3" x2="1356.2" y2="52.9"/>
+            <line x1="1333.1" y1="44.4" x2="1327.8" y2="56.4"/>
+            <line x1="1351.6" y1="64.9" x2="1333.1" y2="44.4"/>
+            <line x1="1512" y1="68" x2="1356" y2="54" stroke-width="1.4"/>
+            <line x1="1512" y1="68" x2="1566" y2="124" stroke-width="1.4"/>
+            <rect x="1546" y="124" width="28" height="14" fill="#4e4b3b" stroke="none"/>
+            <rect x="1346" y="63" width="14" height="6" fill="#494637" stroke="none"/>
+            <line x1="1350" y1="69" x2="1350" y2="188" stroke-width="1.3" stroke-dasharray="5 3"/>
+            <line x1="1356" y1="69" x2="1356" y2="188" stroke-width="1.3" stroke-dasharray="5 3"/>
+            <rect x="1347" y="188" width="12" height="10" fill="#494637" stroke="none"/>
+          </g>
+        </g>
+      </g>
+
+<!-- Layer 1B：远景东方号修长导弹式 $ 火箭（均衡主箭体 × 收紧后掠翼与翼尖针管，统一左上天光 + 低能见度远景融入） -->
+<g id="geoDollarRocket" opacity="0.21">
+  <!-- 顶部超音速破风激波细线 -->
+  <line x1="0" y1="-108" x2="0" y2="4" stroke="#6d6954" stroke-width="1.2" opacity="0.62"/>
+
+  <!-- 中心主尾迹：修长锐利的单股超音速喷流 -->
+  <polygon points="-9.5,416 9.5,416 23,730 -23,730" fill="url(#rkContrailEdge)"/>
+  <polygon points="-6.5,416 6.5,416 13,748 -13,748" fill="url(#rkContrailMain)"/>
+  <polygon points="-2.6,416 2.6,416 5.2,640 -5.2,640" fill="#f7f0e0" opacity="0.72"/>
+
+  <!-- 翼尖极细气流尾丝 -->
+  <line x1="-20.5" y1="108" x2="-20.5" y2="158" stroke="url(#rkSlipstream)" stroke-width="1.1"/>
+  <line x1="20.5" y1="108" x2="20.5" y2="158" stroke="url(#rkSlipstream)" stroke-width="1.1"/>
+  <line x1="-26" y1="224" x2="-26" y2="282" stroke="url(#rkSlipstream)" stroke-width="1.2"/>
+  <line x1="26" y1="224" x2="26" y2="282" stroke="url(#rkSlipstream)" stroke-width="1.2"/>
+  <line x1="-34" y1="260" x2="-34" y2="290" stroke="#6d6954" stroke-width="0.9" opacity="0.52"/>
+  <line x1="34" y1="260" x2="34" y2="290" stroke="#6d6954" stroke-width="0.9" opacity="0.52"/>
+
+  <!-- 一级前部收紧后掠飞镖翼（遵循场景左上天光） -->
+  <polygon points="-8,80 -20.5,105 -20.5,112 -10,106" fill="#88836b"/>
+  <polygon points="-8,80 -20.5,105 -17.5,106 -8,86" fill="#a8a288" opacity="0.62"/>
+  <polygon points="8,80 20.5,105 20.5,112 10,106" fill="#635f4b"/>
+
+  <!-- 二级中部收紧后掠飞镖翼 -->
+  <polygon points="-12.5,178 -26,214 -26,226 -14,218" fill="#89846c"/>
+  <polygon points="-12.5,178 -26,214 -22.5,216 -12.5,186" fill="#aba58a" opacity="0.62"/>
+  <polygon points="12.5,178 26,214 26,226 14,218" fill="#625e4a"/>
+
+  <!-- 三级尾部收紧后掠主翼（翼展收敛至 ±34px，与主箭体形成凌厉 2:1 黄金比例） -->
+  <polygon points="-15.5,292 -34,348 -34,412 -16.5,384" fill="#8a856d"/>
+  <polygon points="-15.5,292 -34,348 -34,355 -15.5,302" fill="#b0aa8e" opacity="0.60"/>
+  <polygon points="15.5,292 34,348 34,412 16.5,384" fill="#615d49"/>
+
+  <!-- 两侧贴身极细翼尖助推针管（瘦长紧贴，不抢主箭体视觉重心） -->
+  <g transform="translate(-34 0)">
+    <polygon points="0,282 -2.6,326 -3.1,422 3.1,422 2.6,326" fill="#858068"/>
+    <polygon points="0,282 2.6,326 3.1,422 0.3,422 0.2,326" fill="#64604c" opacity="0.78"/>
+    <rect x="-3.3" y="419" width="6.6" height="3" fill="#524f3e"/>
+    <polygon points="-1.9,422 1.9,422 0,522" fill="url(#rkPodTrail)"/>
+  </g>
+  <g transform="translate(34 0)">
+    <polygon points="0,282 -2.6,326 -3.1,422 3.1,422 2.6,326" fill="#77735c"/>
+    <polygon points="0,282 2.6,326 3.1,422 0.3,422 0.2,326" fill="#5a5745" opacity="0.82"/>
+    <rect x="-3.3" y="419" width="6.6" height="3" fill="#4c4939"/>
+    <polygon points="-1.9,422 1.9,422 0,522" fill="url(#rkPodTrail)"/>
+  </g>
+
+  <!-- 主箭体（稳健修长 ~13:1 导弹骨干，左上柔和受光 + 右侧自然背光，与大楼光源完全一致） -->
+  <path d="M 0,0 Q -10.5,64 -13,148 L -16.5,404 L -11.5,416 L 11.5,416 L 16.5,404 L 13,148 Q 10.5,64 0,0 Z" fill="#8c876e"/>
+  <!-- 右半侧自然背光面 -->
+  <path d="M 0,2 Q 10.5,64 13,148 L 16.5,404 L 11.5,416 L 0.6,416 L 1.0,148 Q 0.8,64 0,2 Z" fill="#635f4b" opacity="0.84"/>
+  <!-- 左侧柔和受光棱面（克制哑光，绝无出戏亮条） -->
+  <path d="M -0.5,6 Q -7.8,66 -9.8,148 L -12.8,404 L -9.6,414 L -6.2,414 L -6.8,148 Q -5.4,66 -0.5,6 Z" fill="#aca68b" opacity="0.46"/>
+  <!-- 极细级间环线 + 尾部喷口上方微弱尾焰反光边 -->
+  <line x1="-13.8" y1="208" x2="13.8" y2="208" stroke="#555240" stroke-width="1.2" opacity="0.72"/>
+  <line x1="-13.5" y1="413" x2="13.5" y2="413" stroke="#e5dcc4" stroke-width="1.6" opacity="0.70"/>
+
+  <!-- 居中纸白镂空 $ 徽章（稳稳落在修长主箭体中央，留白舒展） -->
+  <path transform="translate(-9.8 224) scale(0.45 0.62)" fill="#f4ecd8" opacity="0.94" d="M42.5,41.5Q42.5,48.5 37.2,52.7Q31.9,57 24.1,57.5L24.1,68L20.5,68L20.5,57.5Q12.6,57.4 7,53.9Q1.5,50.5 1.5,45.9Q1.5,43.3 3.1,41.4Q4.7,39.6 7.5,39.6Q10.5,39.6 12.2,41.2Q13.9,42.7 13.9,45.4Q13.9,47.3 13.3,49.2Q12.7,51.1 12.2,52.2Q13.3,52.7 15.6,53.5Q17.9,54.4 20.5,54.4L20.5,37.6Q19.9,37.5 19.4,37.5Q19,37.4 18.3,37.3Q11.2,36.7 7,33Q2.9,29.4 2.9,23.5Q2.9,20.9 3.9,18.4Q4.8,15.9 6.8,13.7Q8.9,11.5 12.3,10Q15.6,8.4 20.5,8.1L20.5,0L24.1,0L24.1,8.1Q31.8,8.4 36.5,11.3Q41.3,14.2 41.3,18.5Q41.3,21 39.7,22.8Q38.2,24.6 35.4,24.6Q32.6,24.6 31,23.1Q29.3,21.6 29.3,19Q29.3,17.3 29.9,15.6Q30.5,13.9 30.9,12.6Q29.9,12.1 28.1,11.7Q26.3,11.4 24.1,11.3L24.1,26.6Q24.7,26.6 25.6,26.8Q26.4,26.9 27.1,27Q34.7,28.1 38.6,31.8Q42.5,35.6 42.5,41.5ZM20.5,26.2L20.5,11.3Q16.2,11.8 13.9,13.8Q11.7,15.9 11.7,18.7Q11.7,22 13.5,23.8Q15.4,25.5 18.9,26Q19.5,26.1 19.7,26.1Q20,26.2 20.5,26.2ZM33.8,45.9Q33.8,42.8 32,40.9Q30.1,39 26.2,38.2Q25.8,38.2 25.2,38.1Q24.7,38 24.1,37.9L24.1,54.4Q29.3,53.9 31.5,51.5Q33.8,49.2 33.8,45.9Z"/>
+</g>
+
+      <!-- Layer 2：近大远小一点透视立体红旗（近处旗杆一侧大幅下滑，远处右端极小幅沉降，最终整条下沿贴平黑色大地） -->
+      <path id="geoSlideFlagShadow" transform="translate(4 7)" fill="#1c1a17" opacity="0.15"/>
+      <path id="geoSlideFlag" fill="url(#flagClothGrad)"/>
+      <path id="geoSlideFlagHighlight" fill="#ffc8aa" opacity="0.11"/>
+
+      <!-- Layer 3：左下横线下的「统治机器」十二齿大齿轮 + 四级阶梯（第 4 级下沉后精准搭进黑色大地斜坡） -->
+      <g id="geoGearPos" transform="translate(172 820)">
+        <g id="geoRulingGear" class="geo-part">
+          <path fill-rule="evenodd" fill="#1c1a17" d="M 74 0 L 73.8 5.4 L 92.5 10.7 L 89.1 26.9 L 70 24.4 L 66.7 32.2 L 64.1 37 L 61.3 41.6 L 74.8 55.5 L 63.7 67.8 L 48.5 56 L 41.6 61.3 L 37 64.1 L 32.2 66.7 L 37 85.4 L 21.3 90.6 L 13.9 72.8 L 5.4 73.9 L 0 74 L -5.4 73.9 L -10.7 92.5 L -26.9 89.1 L -24.4 70 L -32.2 66.7 L -37 64.1 L -41.6 61.3 L -55.5 74.8 L -67.8 63.7 L -56 48.5 L -61.3 41.6 L -64.1 37 L -66.7 32.2 L -85.4 37 L -90.6 21.3 L -72.8 13.9 L -73.9 5.4 L -74 0 L -73.9 -5.4 L -92.5 -10.7 L -89.1 -26.9 L -70 -24.4 L -66.7 -32.2 L -64.1 -37 L -61.3 -41.6 L -74.8 -55.5 L -63.7 -67.8 L -48.5 -56 L -41.6 -61.3 L -37 -64.1 L -32.2 -66.7 L -37 -85.4 L -21.3 -90.6 L -13.9 -72.8 L -5.4 -73.9 L 0 -74 L 5.4 -73.9 L 10.7 -92.5 L 26.9 -89.1 L 24.4 -70 L 32.2 -66.7 L 37 -64.1 L 41.6 -61.3 L 55.5 -74.8 L 67.8 -63.7 L 56 -48.5 L 61.3 -41.6 L 64.1 -37 L 66.7 -32.2 L 85.4 -37 L 90.6 -21.3 L 72.8 -13.9 L 73.9 -5.4 Z M 30 0 A 30 30 0 1 0 -30 0 A 30 30 0 1 0 30 0 Z"/>
+          <circle cx="0" cy="0" r="15" fill="none" stroke="#c62820" stroke-width="5"/>
+          <line x1="-50" y1="0" x2="50" y2="0" stroke="#e8dac0" stroke-width="2" opacity="0.38"/>
+          <line x1="0" y1="-50" x2="0" y2="50" stroke="#e8dac0" stroke-width="2" opacity="0.38"/>
+        </g>
+      </g>
+      <g id="geoStep1" class="geo-part">
+        <rect id="geoStep1Base" fill="#1c1a17"/>
+        <rect id="geoStep1Red" fill="#c62820"/>
+        <rect id="geoStep1Gold" fill="#b57e12" opacity="0"/>
+      </g>
+      <g id="geoStep2" class="geo-part">
+        <rect id="geoStep2Base" fill="#1c1a17"/>
+        <rect id="geoStep2Red" fill="#c62820"/>
+      </g>
+      <g id="geoStep3" class="geo-part">
+        <rect id="geoStep3Base" fill="#1c1a17"/>
+        <rect id="geoStep3Red" fill="#c62820"/>
+      </g>
+      <g id="geoStep4" class="geo-part">
+        <rect id="geoStep4Base" fill="#1c1a17"/>
+        <rect id="geoStep4Red" fill="#c62820"/>
+      </g>
+
+      <!-- Layer 4：从精准左上角 (0,0) 直插黑色大地的锋利斜旗杆 -->
+      <polygon id="geoFlagpole" fill="#1c1a17"/>
+      <line id="geoFlagpoleRim" stroke="#635b4e" stroke-width="1.3"/>
+
+      <!-- Layer 5：右下斜升哑光黑色大地（底边 32% 直切至右侧 55%，压盖旗杆与第 4 级阶梯底脚无缝衔接） + 平行斜坡姚体白色标语（随滚动「卫星上天 → 红旗落地」） -->
+      <polygon id="geoBlackEarth" fill="#1c1a17"/>
+      <g clip-path="url(#earthSloganClip)">
+        <g id="geoEarthSlogan">
+          <g clip-path="url(#sloganSlot0)">
+            <path id="sloganOld0" fill="#f5ebd6" d="M62.8,104.6L70.7,88.5Q70.7,88.5 76.1,95.1Q81.5,101.7 86,107.7Q84.7,112 81.3,112L1.5,112L0,104.6L31.2,104.6L31.2,18.1L6.2,18.1L4.6,10.8L62,10.8L69.5,0L82.5,16.7Q80.6,20.3 78.5,20.9Q78.2,41 77.5,53.9Q76.8,66.9 75.3,73.9Q73.9,80.9 71.2,84.2Q66.4,90.8 55.1,90.8Q55.1,80.3 53.8,76.9Q52.2,73.5 46.4,71.3L46.4,66.6Q54.8,67.3 57.3,67.3Q58.2,67.3 58.6,66.8Q61.5,63.6 62,18.1L48.2,18.1L48.2,104.6L62.8,104.6Z"/>
+            <path id="sloganNew0" fill="#f5ebd6" opacity="0" d="M9.9,54.9L11.6,51.7Q12.3,53.6 9.5,55.4L3.4,33.4Q3.4,33.4 5.1,32.8Q6.7,32.1 7.2,31.7Q10.1,28.1 13.3,19Q16.5,9.8 18.1,0L35.4,10.5Q34.6,15.2 31.8,15.2Q24.9,26.8 17.8,33.3Q18.2,33.3 24,33Q26.1,27.8 28.1,20.4L44.3,32.7Q43.6,35.5 42.2,36.3Q40.9,37.1 40.2,37.1Q31.4,51.3 20.9,60.8Q25.4,60.2 40.7,57.6L41,61.8Q32.3,69.1 14.6,80.2Q13.7,82.1 10,84.2L3.9,62.4Q3.9,62.4 5.8,61.7Q7.7,61 8.3,60.6Q13,55.9 16.9,49.7Q17.2,50.2 9.9,54.9ZM40.9,76.5L41.5,80.5Q33.4,90.8 14.6,107.1Q13.7,109.8 9.5,112L3.4,88.5Q16.2,85.4 40.9,76.5ZM63.9,100L70.2,86.8Q70.2,86.8 74.6,92.3Q79.1,97.8 82.6,102.8Q81.6,106.8 78.4,106.8L29.2,106.8L27.9,100L47.3,100L47.3,22.6L34.5,22.6L33.2,15.8L62.5,15.8L68.8,3.2Q68.8,3.2 73,8.5Q77.4,13.8 80.9,18.6Q79.7,22.6 76.7,22.6L62.6,22.6L62.6,100L63.9,100Z"/>
+          </g>
+          <g clip-path="url(#sloganSlot1)">
+            <path id="sloganOld1" fill="#f5ebd6" d="M55.7,16.8L31.5,16.8L31.5,26.3L55.7,26.3L55.7,16.8ZM31.5,43.2L55.7,43.2L55.7,33.3L31.5,33.3L31.5,43.2ZM63.7,105L70.1,91.9Q70.1,91.9 74.5,97.4Q79,102.9 82.6,107.9Q81.4,112 78.3,112L4.7,112L3.4,105L36.3,105L36.3,91.6L16.5,91.6L15.1,84.7L36.3,84.7L36.3,73.7L27.5,73.7Q19.9,86.8 7.6,94.2L5,91Q13.7,76.7 19.9,55.5Q20,56.9 19.2,56.9L15.6,56.9L15.6,1.3L30.8,9.8L55.7,9.8L61.7,0L75.1,14.8Q73.8,18.3 71.7,19L71.7,49.8Q70.9,51.6 67,53.4Q63,55.2 59.7,55.2L55.7,55.2L55.7,50.2L30.8,49.6L31.5,49.6Q31.5,50.9 30.2,52.2Q28.9,53.6 28.3,53.1L37.3,57.3Q36.1,62.6 33,62.3Q31.8,65.5 31.2,66.8L36.3,66.8L36.3,48.9L55.1,51.1Q55.4,56.9 52.3,57.6L52.3,66.8L58.7,66.8L65.1,53.9Q65.1,53.9 69.5,59.4Q73.9,64.8 77.4,69.6Q76.4,73.7 73.1,73.7L52.3,73.7L52.3,84.7L58.9,84.7L65.1,72.1Q65.1,72.1 69.5,77.4Q73.9,82.7 77.3,87.5Q76.3,91.6 73,91.6L52.3,91.6L52.3,105L63.7,105Z"/>
+            <path id="sloganNew1" fill="#f5ebd6" opacity="0" d="M12.1,3.6L14.4,1.5Q22.1,3.4 25.5,7.1Q29,10.8 29.5,14.9Q30.1,19 28.5,22.3Q26.9,25.6 23.7,26.3Q20.4,27 16.8,22.8Q16.2,12.2 12.1,3.6ZM56.3,84.8L58.3,82.1Q69.6,83.4 74.4,88.3Q79.3,93.2 79.8,98.9Q80.2,104.6 77.2,108.2Q74.1,111.7 68.5,107.9Q66.7,101.5 63.6,95.7Q60.5,89.9 56.3,84.8ZM55.1,70.2L55.1,77.4L58.5,77.4L58.5,70.2L55.1,70.2ZM58.5,42.8L55.1,42.8L55.1,49.8L58.5,49.8L58.5,42.8ZM55.1,56.4L55.1,63.6L58.5,63.6L58.5,56.4L55.1,56.4ZM26.9,51.3L26.2,51.3Q26.1,61.6 24.6,72.6Q23.1,83.6 20.3,91Q21.1,91 22.7,91Q23.3,91 23.6,90.5Q26.2,88.3 26.9,51.3ZM70,79L73.1,67.6Q73.1,67.6 76.1,72.1Q79.1,76.6 81.2,80.2Q80.4,84.1 77.4,84.1L53,84.1L61.2,91.3Q60.2,95.5 57.1,95.1Q48.9,105.2 32.9,110.9L31.2,107.3Q36.5,101.5 40.3,94.7Q44.1,87.9 45.3,84.1L36.9,84.1L35.6,77.4L41.9,77.4L41.9,42.8L38,42.8L36.8,36.2L41.9,36.2L41.9,35.8Q40.7,37.2 34.6,41.7L32.1,38.8Q33.4,35.9 34.2,33.7Q35,31.5 35.1,31.3L26.4,31.3Q26.4,38 26.4,44.7L26.9,44.7L32.8,36.1L43.6,49.6Q42.5,51.8 41.3,52.6Q40.2,53.4 39.8,53.2Q39.7,69.4 39,80Q38.3,90.5 37,96.2Q35.8,101.9 33.5,104.5Q29.3,109.8 20.6,109.8Q20.6,104.7 20.4,102.4Q20.3,100.2 19.7,99Q18.7,96.8 18,96.5Q15,103.5 6.8,112L4.7,108.2Q11.9,90.4 12.7,70.5Q13.6,50.6 12.7,31.3L6.5,31.3L5.2,24.7L26.2,24.7L31.7,13.5Q31.7,13.5 38,21.4Q40,14.3 41.9,0L59.3,8.9Q58.3,13.8 55.4,13.8Q54.3,16.8 53.8,17.7L63,17.7L69.2,5Q69.2,5 73.5,10.3Q77.8,15.6 81.3,20.4Q80.1,24.3 77.2,24.3L50.4,24.3Q49.7,25.5 49.2,25.3L57.2,25.8Q57.2,30.5 55.1,31.2L55.1,36.2L58.5,36.2L58.5,23.8L73.8,25.8Q73.9,30.5 71.7,31.2L70.2,37.7L70,37.6L72.8,28Q72.8,28 75.6,31.9Q78.4,35.7 80.4,38.9Q79.5,42.8 76.6,42.8L71.7,42.8L70.1,79L70,79Z"/>
+          </g>
+          <g clip-path="url(#sloganSlot2)">
+            <path id="sloganOld2" fill="#f5ebd6" d="M62,104.7L69.8,90.2Q69.8,90.2 75,96.1Q80.2,102.1 84.8,107.7Q83.6,112 80.2,112L2.6,112L1.2,104.7L31.6,104.7L31.6,0L51.8,2.7Q52,8.7 48.8,9.5L48.8,47.6L56.5,47.6L64.1,33.1Q64.1,33.1 69.3,39.1Q74.4,45 78.8,50.5Q77.7,54.9 74.3,54.9L48.8,54.9L48.8,104.7L62,104.7Z"/>
+            <path id="sloganNew2" fill="#f5ebd6" opacity="0" d="M3.5,46.4L5.6,44.3Q13.6,44.5 17.4,47.4Q21.3,50.2 22.2,54.2Q23.2,58.1 21.9,61.6Q20.5,65.1 17.3,66.3Q14.2,67.6 10.1,64.1Q8.3,54.2 3.5,46.4ZM9.5,28.1L11.4,26Q21.2,25.8 25.3,29.7Q29.4,33.5 29.3,38.5Q29.2,43.4 26,46.4Q22.8,49.4 17.4,45.9Q14.3,36.1 9.5,28.1ZM29.7,37.2L33.7,39Q27.5,61.9 24.4,74.9Q23.2,80 23.1,84Q23.4,87.5 25,90.8Q26.6,94.2 26.7,100.9Q26.5,105.7 23.9,108.7Q21.3,111.7 16.8,111.7Q14.7,111.7 12.8,110Q10.9,108.3 10,104.6Q10.7,99.4 10.8,95.1Q10.9,90.8 10.6,88.2Q10.3,85.6 9.9,85.2Q8.8,84.2 5.5,83.7L5.5,78.5L10.9,78.5Q11.9,78.5 12.2,77.5Q13.2,75.6 15.8,69.6Q18.4,63.6 29.7,37.2ZM55.7,75.3L56.9,73.4Q54.4,71.1 52.4,68.4Q48.2,72 44.6,74L46.8,75.3L55.7,75.3ZM47.1,97.8L55.6,97.8L55.6,82L47.1,82L47.1,97.8ZM55.8,41.3L47.8,41.3Q47.2,42.2 46.6,43.3Q48.9,47.7 51.2,50Q54,45.7 55.8,41.3ZM64.6,25.4L75.7,40.3Q74.3,44 71.5,44.1Q67.3,52.6 62.1,58.6Q70.1,63.2 82.5,65.4L82.2,69.4Q75.9,72 73.9,84.9Q70.6,83 70.6,82.5Q70.6,83.3 70,83.4L70,106Q69.3,107.8 65.8,109.4Q62.2,111 59.3,111L55.6,111L55.6,104.6L47.1,104.6L47.1,105.7Q47.1,106.3 46.7,107Q46.4,107.7 45.9,108.2Q45.4,108.8 44.7,109.3Q44.1,109.9 43.3,110.3Q42.4,110.8 41.4,111.2Q40.4,111.6 39.2,111.8Q38,112 36.7,112L33,112L33,79.9Q30.3,81.2 23,83.2L21.6,78.9Q36.4,70.1 45.9,57.7Q43.6,52.9 42.7,49.6Q38,56.8 27.7,64.3L25.3,61.2Q34.6,45.7 38.7,23.2L46.5,26L46.5,20.7L37.9,20.7L37.9,26.5Q37.9,28.6 34.5,30.1Q31.1,31.6 27,31.6L23.4,31.6L23.4,20.7L5,20.7L3.9,13.9L23.4,13.9L23.4,0L40.5,2.1Q40.5,4.9 40.1,5.9Q39.6,6.8 38.7,7.5Q37.9,8.1 37.4,7.7L37.9,13.9L46.5,13.9L46.5,0L64,2Q64,5.4 63,6.7Q62,7.9 61.3,8.1L61.3,13.9L63.9,13.9L69.8,2.4Q69.8,2.4 73.8,7.3Q77.8,12.2 81.1,16.7Q80,20.7 77,20.7L61.3,20.7L61.3,26Q61.3,27.5 59.5,28.6Q57.8,29.8 55.5,30.4Q53.2,30.9 53,29.6L55.3,29.1Q54.9,34.2 51.5,33.8Q51.1,34.8 50.9,34.7L57.7,34.5L64.6,25.4Z"/>
+          </g>
+          <g clip-path="url(#sloganSlot3)">
+            <path id="sloganOld3" fill="#f5ebd6" d="M76.8,52.4L48.8,52.4Q50.4,62.6 58,73Q65.7,83.4 81.7,90.4L81.4,94.3Q73.2,96.4 71.8,112Q57.2,99.9 51.5,85.1Q45.9,70.2 46,55.3Q45.8,73.8 37,87.4Q28.1,101 5.9,110.8L4.3,106.1Q20.1,94.2 25.9,80.7Q31.8,67.2 32.6,52.4L7.8,52.4L6.5,45.7L33,45.7Q33.2,40.5 33.3,33.1Q33.3,25.6 33.3,19.2L12.2,19.2L10.9,12.5L35,14.2L33.3,12.4L49.5,12.4L47.8,14.2L56.3,12.5L63.1,0Q63.1,0 76.3,15.2Q75.2,19.2 72.1,19.2L49.4,19.2Q49.4,33.8 48.6,45.7L60.9,45.7L67.7,32.9Q67.7,32.9 72.4,38.2Q77.1,43.5 81.1,48.4Q79.9,52.4 76.8,52.4Z"/>
+            <path id="sloganNew3" fill="#f5ebd6" opacity="0" d="M64.8,35.5L62.7,36.6L62,65Q62,64.3 63.1,64.3Q63.3,64.3 63.3,64.2Q63.4,64.2 63.6,64.4Q63.8,64.7 63.5,63.7Q64.7,63.3 64.8,35.5ZM79.1,74.6L79.4,91.3Q84,93.7 84,99.3Q84,102.8 82.8,105.2Q81.5,107.7 78.5,109.2Q75.6,110.7 71,111.4Q66.3,112 59.3,112L48.8,112Q44.6,112 41.4,111.3Q38.2,110.7 36,108.6Q33.9,106.5 33,103Q32.1,99.6 32.1,94.4L32.1,52.7L26.3,55.7L23.2,49.7L32.1,44.9L33.7,42.7Q34,44.3 33.1,44.3L26,44.3L26,73.4Q28,72.5 34.5,68.9L35.6,73Q28.6,84 13.6,100.7Q13,103.6 8.6,106.5L2,83.4Q6.9,81.8 11.4,79.9L11.4,44.3L4.7,44.3L3.4,37.3L11.4,37.3L11.4,2.4L29,4.7Q28.9,8.2 27.9,9.6Q26.9,10.9 26,11.1L26,27.2L27.5,23.3Q27.5,23.3 30.5,28.3Q33.5,33.4 32.8,33.8L32.1,10L49.8,12.7Q49.8,14.9 49.6,15.4Q49.5,16 49.2,16.5Q49,16.9 48.7,17.4Q48.4,17.9 47.8,18.3Q47.3,18.7 46.7,19Q46.2,19.2 45.7,18.1L46.9,37.1L48.3,36.4L48.3,0L65.6,2.4Q65.8,7.9 62.7,8.8L62.7,28.8L64.3,28L65.8,29.3L62.1,31.2L71.2,18.6L82.9,32.9Q81.1,36.2 79.4,36.7Q79.3,58.4 78.4,67.5Q77.4,76.6 74.3,79.6Q70.3,84.3 61.8,84.3Q61.8,78.7 61.7,76.2Q61.6,73.7 61.1,72.4Q60.5,70.7 61.6,70.2L62.7,83.9Q62.7,86 59.2,88.3Q55.7,90.5 52.1,90.5L48.3,90.5L48.3,44.2L46.9,44.9L46.9,89.7Q46.9,91.5 47.5,91.9Q48,92.4 50.1,92.4L60.4,92.4Q65.1,92.4 68,92Q69.3,92 69.9,91.1Q71.7,87.6 75,74.6L79.1,74.6Z"/>
+          </g>
+        </g>
+      </g>
+    </svg>
+  </div>
+
+  <!-- 右侧三幕极简方点标尺 -->
+  <div class="stage-act-dots">
+    <div id="actDot1" class="act-dot is-red"></div>
+    <div id="actDot2" class="act-dot"></div>
+    <div id="actDot3" class="act-dot"></div>
+  </div>
+</div>
+
+<div class="auth-wrap" id="authGate">
+  <div class="auth-card hg-enter">
+    <div class="auth-head">
+      <div class="brand">
+        <div class="brand-mark">♪</div>
+        <div>
+          <h1 style="font-size:21px;margin:0 0 4px">同聆屿 · 控制台</h1>
+          <div class="sub">面板安全验证与管理员登录</div>
+        </div>
+      </div>
+    </div>
+    <div class="theme-switch" aria-label="网页主题" style="width:fit-content">
+      <button type="button" data-theme-btn="suprematism">先锋构成</button>
+      <button type="button" data-theme-btn="light">浅色</button>
+      <button type="button" data-theme-btn="dark">深色</button>
+    </div>
+    <form id="loginForm" class="auth-fields" autocomplete="on">
+      <div class="field">
+        <label for="loginUser">管理员账号</label>
+        <input id="loginUser" type="text" placeholder="例如 admin" autocomplete="username" required>
+      </div>
+      <div class="field">
+        <label for="loginPass">管理员密码</label>
+        <input id="loginPass" type="password" placeholder="输入管理员密码" autocomplete="current-password" required>
+      </div>
+      <button id="loginBtn" class="primary" type="submit" style="height:42px;margin-top:4px">登录控制台</button>
+    </form>
+    <div id="loginMsg" class="msg"></div>
+    <div class="hint" style="margin-top:10px">
+      首次启动会自动生成初始管理员密码并打印在服务端终端日志中；也可通过 <b>server.conf</b> 或环境变量 <b>RF_ADMIN_USER / RF_ADMIN_PASSWORD / RF_PANEL_SECRET</b> 覆盖。
+    </div>
+  </div>
+</div>
+
+<div class="page" id="consoleRoot" hidden>
   <header class="topbar">
     <div class="brand">
       <div class="brand-mark">♪</div>
@@ -253,13 +1324,18 @@
       </div>
     </div>
     <div class="top-actions">
+      <div class="admin-bar">
+        <div class="admin-pill">管理员：<b id="adminUserBadge">admin</b></div>
+        <button id="openSecModal" type="button">安全设置</button>
+        <button id="logoutBtn" class="danger" type="button">退出登录</button>
+      </div>
       <div class="addr">
         <span>客户端地址</span>
         <code id="serverAddr">ws://...</code>
         <button id="copyAddr" type="button">复制</button>
       </div>
       <div class="theme-switch" aria-label="网页主题">
-        <button type="button" data-theme-btn="suprematism">至上主义</button>
+        <button type="button" data-theme-btn="suprematism">先锋构成</button>
         <button type="button" data-theme-btn="light">浅色</button>
         <button type="button" data-theme-btn="dark">深色</button>
       </div>
@@ -267,14 +1343,14 @@
   </header>
 
   <div class="stats">
-    <div class="stat"><b id="statRooms">0</b><span>房间总数</span></div>
-    <div class="stat"><b id="statMembers">0</b><span>当前在线成员</span></div>
-    <div class="stat"><b id="statPersistent">0</b><span>常驻房间</span></div>
+    <div class="stat kinetic-block"><b id="statRooms">0</b><span>房间总数</span></div>
+    <div class="stat kinetic-block"><b id="statMembers">0</b><span>当前在线成员</span></div>
+    <div class="stat kinetic-block"><b id="statPersistent">0</b><span>常驻房间</span></div>
   </div>
 
   <div class="dashboard">
     <main class="col">
-      <section class="card">
+      <section class="card kinetic-block">
         <div class="card-head">
           <h2>创建常驻房间</h2>
           <span class="hint">先扫码绑定房主验证器</span>
@@ -292,7 +1368,7 @@
         </div>
       </section>
 
-      <section class="card">
+      <section class="card kinetic-block">
         <div class="card-head">
           <h2>房间列表</h2>
           <button id="refresh" type="button">刷新</button>
@@ -302,7 +1378,7 @@
     </main>
 
     <aside class="col">
-      <section class="card">
+      <section class="card kinetic-block">
         <div class="card-head">
           <h2>服务器公告</h2>
           <span class="hint">所有房间右侧显示</span>
@@ -330,6 +1406,11 @@
       </section>
     </aside>
   </div>
+
+  <footer class="console-datum">
+    <span>RESONANT FENNEC // CONSOLE</span>
+    <span id="datumPhase">I · DESCENT</span>
+  </footer>
 </div>
 
 <div class="modal-backdrop" id="totpModal" hidden>
@@ -360,6 +1441,43 @@
   </div>
 </div>
 
+<div class="modal-backdrop" id="secModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="secTitle">
+    <div class="modal-head">
+      <h2 id="secTitle">控制台安全设置</h2>
+      <button id="secClose" class="modal-close" type="button" aria-label="关闭">×</button>
+    </div>
+    <form id="secForm" class="modal-fields">
+      <div class="field">
+        <label for="secCurPass">当前管理员密码（必填）</label>
+        <input id="secCurPass" type="password" placeholder="验证当前管理员密码" autocomplete="current-password" required>
+      </div>
+      <div class="field">
+        <label for="secNewUser">新管理员账号（留空保持不变）</label>
+        <input id="secNewUser" type="text" maxlength="32" placeholder="2–32 位字符" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="secNewPass">新管理员密码（留空保持不变）</label>
+        <input id="secNewPass" type="password" placeholder="至少 4 位" autocomplete="new-password">
+      </div>
+      <div class="field">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input id="secEntryEnabled" type="checkbox" style="width:16px;height:16px;margin:0">
+          <span>启用路径安全口令（例如 /my-panel）</span>
+        </label>
+      </div>
+      <div class="field" id="secEntryPathWrap">
+        <label for="secEntryPath">安全入口口令（自动转小写，仅支持字母、数字、- 和 _）</label>
+        <input id="secEntryPath" type="text" maxlength="32" placeholder="例如 my-panel" autocomplete="off">
+        <div id="secEntryPreview" class="hint"></div>
+      </div>
+      <button id="secSaveBtn" class="primary" type="submit" style="height:40px;margin-top:4px">保存并生效</button>
+    </form>
+    <div id="secMsg" class="msg"></div>
+    <div class="hint" style="margin-top:8px">保存后立即加密写入 <b>admin.json</b>；若修改了路径安全口令，页面将自动跳转到新入口。</div>
+  </div>
+</div>
+
 <script>
   const $ = (s) => document.querySelector(s);
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -369,20 +1487,196 @@
   // ------------------------------------------------------------ 主题
   const THEME_KEY = 'rf-server-theme';
   const LEGACY_THEME_KEY = 'lmtf-server-theme';
-  function applyTheme(theme) {
+  let triggerSuprematismAssembly = () => {};
+  function applyTheme(theme, animateAssembly) {
     const next = ['suprematism', 'light', 'dark'].includes(theme) ? theme : 'dark';
+    const prev = document.documentElement.dataset.theme;
     document.documentElement.dataset.theme = next;
     document.querySelectorAll('[data-theme-btn]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.themeBtn === next);
     });
     localStorage.setItem(THEME_KEY, next);
+    if (next === 'suprematism' && (animateAssembly || prev !== 'suprematism')) {
+      triggerSuprematismAssembly();
+    }
   }
   document.querySelectorAll('[data-theme-btn]').forEach((btn) => {
-    btn.addEventListener('click', () => applyTheme(btn.dataset.themeBtn));
+    btn.addEventListener('click', () => applyTheme(btn.dataset.themeBtn, true));
   });
-  applyTheme(new URLSearchParams(location.search).get('theme') || localStorage.getItem(THEME_KEY) || localStorage.getItem(LEGACY_THEME_KEY) || 'dark');
+  applyTheme(new URLSearchParams(location.search).get('theme') || localStorage.getItem(THEME_KEY) || localStorage.getItem(LEGACY_THEME_KEY) || 'dark', false);
 
   let currentTotp = null;
+  let authed = false;
+  let pollTimer = null;
+  let panelEntryState = { enabled: false, path: '' };
+
+  function setLoginMsg(text, kind) {
+    const el = $('#loginMsg');
+    el.textContent = text || '';
+    el.className = 'msg ' + (kind || '');
+  }
+  function setSecMsg(text, kind) {
+    const el = $('#secMsg');
+    el.textContent = text || '';
+    el.className = 'msg ' + (kind || '');
+  }
+
+  function showAuthGate(message) {
+    authed = false;
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    closeTotp();
+    closeSecModal();
+    $('#consoleRoot').hidden = true;
+    $('#authGate').hidden = false;
+    if (message) setLoginMsg(message, 'error');
+    setTimeout(() => $('#loginUser').focus(), 40);
+  }
+
+  function showConsole(username, entryEnabled, entryPath) {
+    authed = true;
+    panelEntryState = { enabled: !!entryEnabled, path: entryPath || '' };
+    $('#adminUserBadge').textContent = username || 'admin';
+    $('#authGate').hidden = true;
+    $('#consoleRoot').hidden = false;
+    setLoginMsg('', '');
+    load();
+    loadNotice();
+    if (!pollTimer) pollTimer = setInterval(() => { if (authed) load(); }, 5000);
+    if (typeof scheduleMotionFrame === 'function') {
+      triggerSuprematismAssembly();
+      scheduleMotionFrame();
+    }
+  }
+
+  async function apiFetch(url, options) {
+    const res = await fetch(url, options);
+    if (res.status === 401) {
+      showAuthGate('会话已过期或未登录，请重新登录');
+      throw new Error('需要管理员登录');
+    }
+    return res;
+  }
+
+  async function checkAdminStatus() {
+    try {
+      const res = await fetch('/api/admin/status', { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 403 && data.entryRequired) {
+        showAuthGate('请通过正确的面板 GUI 安全入口（/安全口令）访问本页面');
+        return;
+      }
+      if (data.authenticated) {
+        showConsole(data.username, data.panelEntryEnabled, data.panelEntryPath);
+      } else {
+        showAuthGate('');
+      }
+    } catch (_) {
+      showAuthGate('无法连接服务端，请检查服务是否启动');
+    }
+  }
+
+  async function submitLogin(event) {
+    event.preventDefault();
+    const username = $('#loginUser').value.trim();
+    const password = $('#loginPass').value;
+    if (!username || !password) {
+      setLoginMsg('请填写管理员账号和密码', 'error');
+      return;
+    }
+    $('#loginBtn').disabled = true;
+    setLoginMsg('正在验证…', '');
+    try {
+      const res = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) {
+        setLoginMsg(data.error || '登录失败（HTTP ' + res.status + '）', 'error');
+        return;
+      }
+      $('#loginPass').value = '';
+      showConsole(data.username, data.panelEntryEnabled, data.panelEntryPath);
+    } catch (err) {
+      setLoginMsg('登录请求失败：' + err.message, 'error');
+    } finally {
+      $('#loginBtn').disabled = false;
+    }
+  }
+
+  async function logoutAdmin() {
+    try { await fetch('/api/admin/logout', { method: 'POST' }); } catch (_) {}
+    showAuthGate('已安全退出控制台');
+  }
+
+  function updateEntryPreview() {
+    const on = $('#secEntryEnabled').checked;
+    $('#secEntryPathWrap').style.display = on ? 'flex' : 'none';
+    const raw = $('#secEntryPath').value.trim().toLowerCase();
+    $('#secEntryPreview').textContent = on
+      ? `预览入口：${location.origin}/${raw || '<安全口令>'}`
+      : `预览入口：${location.origin}/`;
+  }
+
+  function openSecModal() {
+    $('#secCurPass').value = '';
+    $('#secNewUser').value = $('#adminUserBadge').textContent || '';
+    $('#secNewPass').value = '';
+    $('#secEntryEnabled').checked = !!panelEntryState.enabled;
+    $('#secEntryPath').value = panelEntryState.path || '';
+    updateEntryPreview();
+    setSecMsg('', '');
+    $('#secModal').hidden = false;
+    setTimeout(() => $('#secCurPass').focus(), 40);
+  }
+
+  function closeSecModal() {
+    $('#secModal').hidden = true;
+    setSecMsg('', '');
+  }
+
+  async function saveSecCredentials(event) {
+    event.preventDefault();
+    const currentPassword = $('#secCurPass').value;
+    const newUsername = $('#secNewUser').value.trim();
+    const newPassword = $('#secNewPass').value;
+    const panelEntryEnabled = $('#secEntryEnabled').checked;
+    const panelEntryPath = $('#secEntryPath').value.trim().toLowerCase();
+    if (panelEntryEnabled && !/^[a-z0-9_-]{2,32}$/.test(panelEntryPath)) {
+      setSecMsg('安全入口口令仅支持 2–32 位英文字母（自动小写）、数字、- 和 _，不能含空格或特殊字符', 'error');
+      return;
+    }
+    $('#secSaveBtn').disabled = true;
+    try {
+      const res = await apiFetch('/api/admin/credentials', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newUsername, newPassword, panelEntryEnabled, panelEntryPath }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) {
+        setSecMsg(data.error || '保存失败（HTTP ' + res.status + '）', 'error');
+        return;
+      }
+      const nextEnabled = !!data.panelEntryEnabled;
+      const nextPath = data.panelEntryPath || '';
+      const entryChanged = nextEnabled !== panelEntryState.enabled || nextPath !== panelEntryState.path;
+      panelEntryState = { enabled: nextEnabled, path: nextPath };
+      $('#adminUserBadge').textContent = data.username || newUsername;
+      setSecMsg('安全设置已更新并生效', 'ok');
+      setTimeout(() => {
+        closeSecModal();
+        if (entryChanged) {
+          location.href = nextEnabled && nextPath ? ('/' + nextPath) : '/';
+        }
+      }, 700);
+    } catch (err) {
+      setSecMsg('保存失败：' + err.message, 'error');
+    } finally {
+      $('#secSaveBtn').disabled = false;
+    }
+  }
 
   function randomCode() {
     let code = '';
@@ -412,22 +1706,33 @@
   }
 
   // ------------------------------------------------------------ 房间列表
+  let lastRoomsHtml = '';
+  const seenRoomCodes = new Set();
   function renderRooms(list) {
     const el = $('#rooms');
     if (!list.length) {
-      el.innerHTML = '<div class="empty">还没有房间，创建一个吧</div>';
+      const emptyHtml = '<div class="empty">还没有房间，创建一个吧</div>';
+      if (lastRoomsHtml !== emptyHtml) {
+        el.innerHTML = emptyHtml;
+        lastRoomsHtml = emptyHtml;
+      }
+      seenRoomCodes.clear();
       return;
     }
-    el.innerHTML = list.map((room) => {
+    const nextCodes = new Set();
+    const html = list.map((room) => {
       const online = !!room.hostOnline;
       const isPublic = !!room.public;
       const isPersistent = !!room.persistent;
+      const key = isPublic ? 'public' : String(room.code || '');
+      nextCodes.add(key);
+      const isFresh = seenRoomCodes.size > 0 && !seenRoomCodes.has(key);
       const members = (room.members || []).map((m) => `${esc(m.name)}${m.host ? '（房主）' : ''}`).join('、');
       const bindButton = (!isPublic && isPersistent && !room.totp)
         ? `<button type="button" data-bind-totp="${esc(room.code)}">绑定验证器</button>`
         : '';
       return `
-        <div class="room">
+        <div class="room${isPublic ? ' room-public' : ''}${isFresh ? ' room-enter' : ''}" data-room-key="${esc(key)}">
           <div class="room-top">
             <div class="grow">
               <div class="room-code">${isPublic ? '公共' : esc(room.code)}</div>
@@ -457,11 +1762,19 @@
           </div>
         </div>`;
     }).join('');
+    if (html !== lastRoomsHtml) {
+      el.innerHTML = html;
+      lastRoomsHtml = html;
+      if (typeof scheduleMotionFrame === 'function') scheduleMotionFrame();
+    }
+    seenRoomCodes.clear();
+    nextCodes.forEach((k) => seenRoomCodes.add(k));
   }
 
   async function load() {
+    if (!authed) return;
     try {
-      const res = await fetch('/api/rooms', { cache: 'no-store' });
+      const res = await apiFetch('/api/rooms', { cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
       const list = data.rooms || [];
@@ -470,7 +1783,7 @@
       $('#statPersistent').textContent = list.filter((r) => r.persistent).length;
       renderRooms(list);
     } catch (err) {
-      $('#rooms').innerHTML = `<div class="empty">加载失败：${esc(err.message)}</div>`;
+      if (authed) $('#rooms').innerHTML = `<div class="empty">加载失败：${esc(err.message)}</div>`;
     }
   }
 
@@ -509,7 +1822,7 @@
     }
     $('#create').disabled = true;
     try {
-      const res = await fetch('/api/rooms/begin', {
+      const res = await apiFetch('/api/rooms/begin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code, name }),
@@ -537,7 +1850,7 @@
 
   async function beginBind(code) {
     try {
-      const res = await fetch('/api/rooms/' + encodeURIComponent(code) + '/totp/begin', { method: 'POST' });
+      const res = await apiFetch('/api/rooms/' + encodeURIComponent(code) + '/totp/begin', { method: 'POST' });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.ok === false) throw new Error(data.error || 'HTTP ' + res.status);
       openTotp({
@@ -562,7 +1875,7 @@
     }
     $('#totpConfirm').disabled = true;
     try {
-      const res = await fetch('/api/totp/confirm', {
+      const res = await apiFetch('/api/totp/confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token: currentTotp.token, code }),
@@ -619,7 +1932,7 @@
   async function saveNotice() {
     $('#saveNotice').disabled = true;
     try {
-      const res = await fetch('/api/notice', {
+      const res = await apiFetch('/api/notice', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mode: $('#noticeMode').value, text: $('#noticeText').value }),
@@ -651,7 +1964,7 @@
     try {
       for (const file of files) {
         const data = await fileToDataUrl(file);
-        const res = await fetch('/api/notice/images', {
+        const res = await apiFetch('/api/notice/images', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: file.name, data }),
@@ -672,7 +1985,7 @@
   async function deleteNoticeImage(name) {
     if (!confirm('删除公告图片 ' + name + '？')) return;
     try {
-      const res = await fetch('/api/notice/images/' + encodeURIComponent(name), { method: 'DELETE' });
+      const res = await apiFetch('/api/notice/images/' + encodeURIComponent(name), { method: 'DELETE' });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status);
       renderNotice(data);
@@ -686,7 +1999,7 @@
   async function deleteRoom(code) {
     if (!confirm('删除房间 ' + code + '？房间里的成员会断开。')) return;
     try {
-      const res = await fetch('/api/rooms/' + encodeURIComponent(code), { method: 'DELETE' });
+      const res = await apiFetch('/api/rooms/' + encodeURIComponent(code), { method: 'DELETE' });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setMsg(data.error || '删除失败', 'error');
@@ -701,7 +2014,7 @@
 
   async function exportChat(code) {
     try {
-      const res = await fetch('/api/rooms/' + encodeURIComponent(code) + '/chat/export', { cache: 'no-store' });
+      const res = await apiFetch('/api/rooms/' + encodeURIComponent(code) + '/chat/export', { cache: 'no-store' });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error || 'HTTP ' + res.status);
@@ -743,6 +2056,16 @@
     }
   });
 
+  $('#loginForm').addEventListener('submit', submitLogin);
+  $('#logoutBtn').addEventListener('click', logoutAdmin);
+  $('#openSecModal').addEventListener('click', openSecModal);
+  $('#secClose').addEventListener('click', closeSecModal);
+  $('#secModal').addEventListener('click', (event) => {
+    if (event.target === $('#secModal')) closeSecModal();
+  });
+  $('#secForm').addEventListener('submit', saveSecCredentials);
+  $('#secEntryEnabled').addEventListener('change', updateEntryPreview);
+  $('#secEntryPath').addEventListener('input', updateEntryPreview);
   $('#randomCode').addEventListener('click', () => { $('#code').value = randomCode(); });
   $('#create').addEventListener('click', beginCreate);
   $('#refresh').addEventListener('click', load);
@@ -761,6 +2084,7 @@
   });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !$('#totpModal').hidden) closeTotp();
+    if (event.key === 'Escape' && !$('#secModal').hidden) closeSecModal();
   });
   $('#copyTotpSecret').addEventListener('click', () => {
     if (!currentTotp) return;
@@ -777,10 +2101,337 @@
   $('#code').addEventListener('keydown', (e) => { if (e.key === 'Enter') beginCreate(); });
   $('#name').addEventListener('keydown', (e) => { if (e.key === 'Enter') beginCreate(); });
 
+  // ------------------------------------------------------------ 视口自适应一点透视降旗 & 左下统治机器三幕引擎
+  let scheduleMotionFrame = () => {};
+  (function initKineticEngine() {
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const stageEl = $('#suprematismStage');
+    const svgEl = $('#suprematismSvg');
+    const progressFill = $('#scrollProgressFill');
+    const datumPhase = $('#datumPhase');
+    const actDot1 = $('#actDot1');
+    const actDot2 = $('#actDot2');
+    const actDot3 = $('#actDot3');
+
+    const geoSkyline = $('#geoSkyline');
+    const geoDollarRocket = $('#geoDollarRocket');
+    const flagGrad = $('#flagClothGrad');
+    const geoSlideFlag = $('#geoSlideFlag');
+    const geoSlideFlagShadow = $('#geoSlideFlagShadow');
+    const geoSlideFlagHighlight = $('#geoSlideFlagHighlight');
+    const geoFlagpole = $('#geoFlagpole');
+    const geoFlagpoleRim = $('#geoFlagpoleRim');
+    const geoBlackEarth = $('#geoBlackEarth');
+    const earthSloganClipPoly = $('#earthSloganClipPoly');
+    const geoEarthSlogan = $('#geoEarthSlogan');
+    const sloganSlots = [
+      { oldEl: $('#sloganOld0'), newEl: $('#sloganNew0') },
+      { oldEl: $('#sloganOld1'), newEl: $('#sloganNew1') },
+      { oldEl: $('#sloganOld2'), newEl: $('#sloganNew2') },
+      { oldEl: $('#sloganOld3'), newEl: $('#sloganNew3') },
+    ];
+
+    const geoGearPos = $('#geoGearPos');
+    const geoRulingGear = $('#geoRulingGear');
+    const stepEls = [
+      { base: $('#geoStep1Base'), red: $('#geoStep1Red'), gold: $('#geoStep1Gold') },
+      { base: $('#geoStep2Base'), red: $('#geoStep2Red'), gold: null },
+      { base: $('#geoStep3Base'), red: $('#geoStep3Red'), gold: null },
+      { base: $('#geoStep4Base'), red: $('#geoStep4Red'), gold: null },
+    ];
+
+    const state = {
+      W: 1600,
+      H: 900,
+      scrollTarget: 0,
+      scrollCurr: 0,
+      introCurr: 0,
+      rafId: 0,
+    };
+
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const phase = (p, start, end) => {
+      const t = clamp((p - start) / (end - start), 0, 1);
+      return t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2;
+    };
+
+    // 构图比例严格对齐：黑色大地 (0.32W, H)->(W, 0.55H)，旗杆从左上角 (0,0) 沿 rx=0.50*ry 直插交点 P_base=(0.4552W, 0.9105H)
+    // 透视灭点 V=(1.05W, 0.516912H) 严格落在大地斜线向右的延伸线上，保证近大远小与全帧绝不穿地
+    function layoutViewport() {
+      const W = Math.max(320, (stageEl && stageEl.clientWidth) || window.innerWidth || 1600);
+      const H = Math.max(320, (stageEl && stageEl.clientHeight) || window.innerHeight || 900);
+      state.W = W;
+      state.H = H;
+      if (svgEl) svgEl.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+      if (geoSkyline) {
+        const sc = H / 900;
+        const tx = W - 1600 * sc;
+        geoSkyline.setAttribute('transform', `translate(${tx.toFixed(1)} 0) scale(${sc.toFixed(4)})`);
+      }
+
+      const bxBase = 0.4552 * W;
+      const byBase = 0.9105 * H;
+      const poleW = clamp(H * 0.0095, 5.5, 9.5);
+      const pLen = Math.hypot(bxBase, byBase) || 1;
+      const nx = -byBase / pLen, ny = bxBase / pLen;
+      const px0 = -bxBase * 0.04, py0 = -byBase * 0.04;
+      const px1 = bxBase * 1.06, py1 = byBase * 1.06;
+      if (geoFlagpole) {
+        const pts = [
+          `${(px0 + nx * poleW * 0.5).toFixed(1)},${(py0 + ny * poleW * 0.5).toFixed(1)}`,
+          `${(px0 - nx * poleW * 0.5).toFixed(1)},${(py0 - ny * poleW * 0.5).toFixed(1)}`,
+          `${(px1 - nx * poleW * 0.55).toFixed(1)},${(py1 - ny * poleW * 0.55).toFixed(1)}`,
+          `${(px1 + nx * poleW * 0.55).toFixed(1)},${(py1 + ny * poleW * 0.55).toFixed(1)}`,
+        ].join(' ');
+        geoFlagpole.setAttribute('points', pts);
+      }
+      if (geoFlagpoleRim) {
+        geoFlagpoleRim.setAttribute('x1', (px0 - nx * poleW * 0.2).toFixed(1));
+        geoFlagpoleRim.setAttribute('y1', (py0 - ny * poleW * 0.2).toFixed(1));
+        geoFlagpoleRim.setAttribute('x2', (px1 - nx * poleW * 0.2).toFixed(1));
+        geoFlagpoleRim.setAttribute('y2', (py1 - ny * poleW * 0.2).toFixed(1));
+      }
+      const earthPts = `${(0.32 * W).toFixed(1)},${H.toFixed(1)} ${W.toFixed(1)},${(0.55 * H).toFixed(1)} ${W.toFixed(1)},${H.toFixed(1)}`;
+      if (geoBlackEarth) geoBlackEarth.setAttribute('points', earthPts);
+      if (earthSloganClipPoly) earthSloganClipPoly.setAttribute('points', earthPts);
+      if (geoEarthSlogan) {
+        const edx = 0.68 * W, edy = -0.45 * H;
+        const eLen = Math.hypot(edx, edy) || 1;
+        const thetaDeg = Math.atan2(edy, edx) * 180 / Math.PI;
+        const charScale = clamp(Math.min(eLen * 0.00108, H * 0.00125), 0.35, 1.35);
+        const totalLocalW = 104 * 3 + 86;
+        const startU = eLen * 0.945 - totalLocalW * charScale;
+        const marginTop = H * 0.028;
+        geoEarthSlogan.setAttribute('transform', `translate(${(0.32 * W).toFixed(1)} ${H.toFixed(1)}) rotate(${thetaDeg.toFixed(3)}) translate(${startU.toFixed(1)} ${marginTop.toFixed(1)}) scale(${charScale.toFixed(4)})`);
+      }
+      if (geoGearPos) {
+        const gearR = clamp(Math.min(W * 0.088, H * 0.106), 48, 82);
+        const gx = Math.max(gearR * 1.38, W * 0.108);
+        const gy = H * 0.912;
+        geoGearPos.setAttribute('transform', `translate(${gx.toFixed(1)} ${gy.toFixed(1)}) scale(${(gearR / 74).toFixed(4)})`);
+      }
+    }
+
+    function buildFlagPaths(t, W, H) {
+      const bxBase = 0.4552 * W;
+      const byBase = 0.9105 * H;
+      const vx = 1.05 * W;
+      const vy = 0.516912 * H;
+
+      // 收窄旗面占比，近端大幅沿旗杆下滑 (0.07..0.35 -> 0.77..1.00)，远端在右边界因景深极远仅微幅下沉并落平于黑色大地右顶
+      const sTop = 0.07 + t * 0.70;
+      const sBot = 0.35 + t * 0.65;
+      const ax = bxBase * sTop, ay = byBase * sTop;
+      const bx = bxBase * sBot, by = byBase * sBot;
+
+      const lamTop = (W - ax) / (vx - ax);
+      const lamBot = (W - bx) / (vx - bx);
+      const cTopY = ay + lamTop * (vy - ay);
+      const cBotY = by + lamBot * (vy - by);
+
+      // 迎风布浪幅度按近大远小衰减，并在贴地前按二次方归零，确保绝不刺穿黑色大地
+      const wave = (H * 0.016) * (1 - t) * (1 - t);
+      const tc1x = ax + (W - ax) * 0.33, tc1y = ay + (cTopY - ay) * 0.33 - wave;
+      const tc2x = ax + (W - ax) * 0.67, tc2y = ay + (cTopY - ay) * 0.67 + wave * 0.35;
+      const bc1x = bx + (W - bx) * 0.67, bc1y = by + (cBotY - by) * 0.67 + wave * 0.12;
+      const bc2x = bx + (W - bx) * 0.33, bc2y = by + (cBotY - by) * 0.33 - wave * 0.65;
+
+      const main = `M ${ax.toFixed(1)},${ay.toFixed(1)} C ${tc1x.toFixed(1)},${tc1y.toFixed(1)} ${tc2x.toFixed(1)},${tc2y.toFixed(1)} ${W.toFixed(1)},${cTopY.toFixed(1)} L ${W.toFixed(1)},${cBotY.toFixed(1)} C ${bc1x.toFixed(1)},${bc1y.toFixed(1)} ${bc2x.toFixed(1)},${bc2y.toFixed(1)} ${bx.toFixed(1)},${by.toFixed(1)} Z`;
+
+      const mx1 = ax + (bx - ax) * 0.42, my1 = ay + (by - ay) * 0.42;
+      const my2 = cTopY + (cBotY - cTopY) * 0.42;
+      const fold = `M ${ax.toFixed(1)},${ay.toFixed(1)} C ${tc1x.toFixed(1)},${tc1y.toFixed(1)} ${tc2x.toFixed(1)},${tc2y.toFixed(1)} ${W.toFixed(1)},${cTopY.toFixed(1)} L ${W.toFixed(1)},${my2.toFixed(1)} L ${mx1.toFixed(1)},${my1.toFixed(1)} Z`;
+
+      return { main, fold, ax, ay, cMidY: (cTopY + cBotY) * 0.5 };
+    }
+
+    function computeScrollProgress() {
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      if (maxScroll <= 8) return 0;
+      return clamp((window.scrollY || 0) / maxScroll, 0, 1);
+    }
+
+    function updateKineticBlocks() {
+      if (reduced) return;
+      const vh = window.innerHeight || 900;
+      const mid = vh * 0.5;
+      const blocks = document.querySelectorAll('.kinetic-block');
+      blocks.forEach((el) => {
+        if (el.offsetParent === null) return;
+        const rect = el.getBoundingClientRect();
+        let signedDist = 0;
+        if (rect.height > vh * 0.62) {
+          if (rect.bottom < mid) signedDist = rect.bottom - mid;
+          else if (rect.top > mid) signedDist = rect.top - mid;
+        } else {
+          signedDist = (rect.top + rect.height * 0.5) - mid;
+        }
+        const absNorm = Math.abs(signedDist) / (vh * 0.56);
+        const edge = clamp((absNorm - 0.70) / 0.55, 0, 1);
+        const eased = edge * edge * (3 - 2 * edge);
+        const scale = 1 - eased * 0.025;
+        el.style.setProperty('--k-scale', scale.toFixed(4));
+      });
+    }
+
+    function renderGeometry() {
+      const p = reduced ? 0 : state.scrollCurr;
+      const intro = reduced ? 0 : state.introCurr;
+      const W = state.W, H = state.H;
+
+      if (progressFill) {
+        progressFill.style.transform = `scaleX(${p.toFixed(4)})`;
+      }
+
+      if (document.documentElement.dataset.theme !== 'suprematism') return;
+
+      const act2 = phase(p, 0.28, 0.80);
+      const flagT = clamp(p + intro * 0.14, 0, 1);
+
+      const curAct = p < 0.34 ? 1 : (p < 0.72 ? 2 : 3);
+      if (actDot1) actDot1.className = 'act-dot' + (curAct === 1 ? ' is-red' : '');
+      if (actDot2) actDot2.className = 'act-dot' + (curAct === 2 ? ' is-gold' : '');
+      if (actDot3) actDot3.className = 'act-dot' + (curAct === 3 ? ' is-synthesis' : '');
+      if (datumPhase) {
+        datumPhase.textContent = curAct === 1 ? 'I · DESCENT' : (curAct === 2 ? 'II · MACHINE' : 'III · EARTH');
+      }
+
+      // 背景大楼随滚动产生与红旗远端呼应的轻缓沉降位移
+      const skySc = H / 900;
+      if (geoSkyline) {
+        const skyTx = W - 1600 * skySc;
+        const skyDy = flagT * H * 0.038;
+        geoSkyline.setAttribute('transform', `translate(${skyTx.toFixed(1)} ${skyDy.toFixed(1)}) scale(${skySc.toFixed(4)})`);
+      }
+
+      // 左侧背景远景导弹式 $ 火箭：动态读取可见卡片左边缘，居中落在敞开的左走廊里并按走廊宽度自适应缩放，2K 175% 下绝不被 UI 挡住
+      if (geoDollarRocket) {
+        const cardAnchor = document.querySelector('#consoleRoot:not([hidden]) .topbar, #consoleRoot:not([hidden]) .card, #authGate:not([hidden]) .auth-card');
+        const cardLeft = cardAnchor ? cardAnchor.getBoundingClientRect().left : (W * 0.16);
+        const availLeft = Math.max(0, cardLeft - 30);
+        if (availLeft < 48) {
+          geoDollarRocket.setAttribute('opacity', '0');
+        } else {
+          geoDollarRocket.setAttribute('opacity', '0.21');
+          const rocketX = Math.min(18 + availLeft * 0.5, W * 0.105);
+          const rocketY = H * (0.94 - p * 1.62);
+          const rocketSc = Math.min(skySc * 0.68, (availLeft * 0.58) / 74);
+          geoDollarRocket.setAttribute('transform', `translate(${rocketX.toFixed(1)} ${rocketY.toFixed(1)}) scale(${rocketSc.toFixed(4)})`);
+        }
+      }
+
+      // 主角 A：近大远小一点透视立体红旗
+      if (geoSlideFlag) {
+        const fp = buildFlagPaths(flagT, W, H);
+        geoSlideFlag.setAttribute('d', fp.main);
+        if (geoSlideFlagShadow) geoSlideFlagShadow.setAttribute('d', fp.main);
+        if (geoSlideFlagHighlight) geoSlideFlagHighlight.setAttribute('d', fp.fold);
+        if (flagGrad) {
+          flagGrad.setAttribute('x1', fp.ax.toFixed(1));
+          flagGrad.setAttribute('y1', fp.ay.toFixed(1));
+          flagGrad.setAttribute('x2', W.toFixed(1));
+          flagGrad.setAttribute('y2', fp.cMidY.toFixed(1));
+        }
+      }
+
+      // 黑色大地平行斜坡姚体白色标语：待卡片完全上滑脱离遮挡后再从 p=0.52 起逐字滚翻，清晰呈现「卫星上天 → 红旗落地」
+      for (let i = 0; i < 4; i++) {
+        const slot = sloganSlots[i];
+        if (!slot.oldEl || !slot.newEl) continue;
+        const ti = phase(p, 0.52 + i * 0.08, 0.68 + i * 0.08);
+        const sx = i * 104;
+        slot.oldEl.setAttribute('transform', `translate(${sx} ${(-ti * 128).toFixed(2)})`);
+        slot.oldEl.setAttribute('opacity', (ti > 0.995 ? 0 : (1 - ti * 0.96)).toFixed(3));
+        slot.newEl.setAttribute('transform', `translate(${sx} ${((1 - ti) * 128).toFixed(2)})`);
+        slot.newEl.setAttribute('opacity', (ti < 0.005 ? 0 : (0.04 + ti * 0.96)).toFixed(3));
+      }
+
+      // 主角 B：左下统治机器十二齿大齿轮逆时针旋转 + 水平线断成四级阶梯，第 4 级精准搭进黑色大地斜坡
+      if (geoRulingGear) {
+        const gearDeg = -(act2 * 165 + Math.max(0, p - 0.8) * 140);
+        geoRulingGear.style.transform = `rotate(${gearDeg.toFixed(2)}deg)`;
+      }
+
+      const barH = clamp(H * 0.011, 6, 10);
+      const redH = Math.max(2, barH * 0.32);
+      const stepX0 = W * 0.012;
+      const stepW = W * 0.089;
+      const baseY = H * 0.74;
+      const targetRy = [0.692, 0.785, 0.876, 0.964];
+      for (let i = 0; i < 4; i++) {
+        const item = stepEls[i];
+        if (!item.base) continue;
+        const sy = baseY + act2 * (H * targetRy[i] - baseY);
+        const sx = stepX0 + i * stepW;
+        const sw = i === 3 ? (stepW + W * 0.024 * act2) : stepW;
+        item.base.setAttribute('x', sx.toFixed(1));
+        item.base.setAttribute('y', sy.toFixed(1));
+        item.base.setAttribute('width', sw.toFixed(1));
+        item.base.setAttribute('height', barH.toFixed(1));
+        if (item.red) {
+          item.red.setAttribute('x', sx.toFixed(1));
+          item.red.setAttribute('y', sy.toFixed(1));
+          item.red.setAttribute('width', sw.toFixed(1));
+          item.red.setAttribute('height', redH.toFixed(1));
+          if (i === 0) item.red.style.opacity = (1 - act2).toFixed(3);
+        }
+        if (item.gold) {
+          item.gold.setAttribute('x', sx.toFixed(1));
+          item.gold.setAttribute('y', sy.toFixed(1));
+          item.gold.setAttribute('width', sw.toFixed(1));
+          item.gold.setAttribute('height', (redH * 1.15).toFixed(1));
+          item.gold.style.opacity = clamp((act2 - 0.1) * 1.2, 0, 1).toFixed(3);
+        }
+      }
+    }
+
+    function tick() {
+      state.rafId = 0;
+      state.scrollTarget = computeScrollProgress();
+      state.scrollCurr += (state.scrollTarget - state.scrollCurr) * 0.12;
+      state.introCurr *= 0.86;
+      if (state.introCurr < 0.002) state.introCurr = 0;
+
+      renderGeometry();
+      updateKineticBlocks();
+
+      const active = !reduced && (
+        Math.abs(state.scrollTarget - state.scrollCurr) > 0.00035 ||
+        state.introCurr > 0
+      );
+
+      if (active) {
+        state.rafId = requestAnimationFrame(tick);
+      }
+    }
+
+    scheduleMotionFrame = () => {
+      if (!state.rafId) state.rafId = requestAnimationFrame(tick);
+    };
+
+    triggerSuprematismAssembly = () => {
+      layoutViewport();
+      state.introCurr = reduced ? 0 : 1.0;
+      scheduleMotionFrame();
+    };
+
+    window.addEventListener('scroll', scheduleMotionFrame, { passive: true });
+    window.addEventListener('resize', () => {
+      layoutViewport();
+      scheduleMotionFrame();
+    }, { passive: true });
+
+    layoutViewport();
+    if (document.documentElement.dataset.theme === 'suprematism' && !reduced) {
+      state.introCurr = 0.9;
+    }
+    scheduleMotionFrame();
+  })();
+
   $('#code').value = randomCode();
-  load();
-  loadNotice();
-  setInterval(load, 5000);
+  checkAdminStatus();
 </script>
 </body>
 </html>

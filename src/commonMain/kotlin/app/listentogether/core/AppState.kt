@@ -62,6 +62,7 @@ class AppState(
         initialVolume = initialConfig.volume,
         initialQuality = initialConfig.quality,
         onNotice = { message -> toast(message, ToastKind.ERROR) },
+        onInfo = { message -> toast(message, ToastKind.INFO) },
         plugins = plugins,
     )
 
@@ -150,8 +151,11 @@ class AppState(
 
     init {
         TrackMetaCache.attach(storage)
+        if (initialConfig.cacheDir.isNotBlank()) storage.setCacheDir(initialConfig.cacheDir)
+        plugins.setDisabledPlugins(initialConfig.disabledPlugins.toSet())
         AppColors.applyFont(initialConfig.fontFamily)
         audio.setOutputDevice(initialConfig.audioDevice)
+        audio.setBluetoothWakeupEnabled(initialConfig.bluetoothWakeupEnabled)
         // 兼容单独的 Cookie 文件：config.json 写入失败或被清理时仍能保持登录。
         val savedNeteaseCookie = config.neteaseCookie.ifBlank { storage.readText("netease_cookie.txt").orEmpty() }
         if (savedNeteaseCookie.isNotBlank() && config.neteaseCookie.isBlank()) {
@@ -478,6 +482,67 @@ class AppState(
         saveConfig()
     }
 
+    fun setSeasonThemeEnabled(enabled: Boolean) {
+        if (config.seasonThemeEnabled == enabled) return
+        config = config.copy(seasonThemeEnabled = enabled)
+        saveConfig()
+    }
+
+    fun setSeasonSnowDensity(density: Float) {
+        val clamped = density.coerceIn(0.5f, 1.6f)
+        if (kotlin.math.abs(config.seasonSnowDensity - clamped) < 0.01f) return
+        config = config.copy(seasonSnowDensity = clamped)
+        saveConfig()
+    }
+
+    fun setBluetoothWakeupEnabled(enabled: Boolean) {
+        if (config.bluetoothWakeupEnabled == enabled) return
+        config = config.copy(bluetoothWakeupEnabled = enabled)
+        audio.setBluetoothWakeupEnabled(enabled)
+        saveConfigNow()
+    }
+
+    /** 实时启用或禁用某个已加载插件，立即对界面和音频处理器生效并落盘。 */
+    fun setPluginEnabled(pluginId: String, enabled: Boolean) {
+        val nextDisabled = config.disabledPlugins.toMutableSet()
+        if (enabled) nextDisabled.remove(pluginId) else nextDisabled.add(pluginId)
+        val sorted = nextDisabled.sorted()
+        if (sorted == config.disabledPlugins) return
+        config = config.copy(disabledPlugins = sorted)
+        plugins.setPluginEnabled(pluginId, enabled)
+        runCatching { audio.setAudioProcessors(plugins.audioProcessors()) }
+        saveConfigNow()
+        val label = plugins.plugins.firstOrNull { it.id == pluginId }?.name ?: pluginId
+        toast(if (enabled) "已启用插件：$label" else "已禁用插件：$label", ToastKind.INFO)
+    }
+
+    /** 更改缓存目录；传入空字符串恢复默认目录。 */
+    fun setCacheDir(path: String) {
+        val clean = path.trim()
+        if (!storage.setCacheDir(clean)) {
+            toast("所选缓存目录不可写，请换一个目录", ToastKind.ERROR)
+            return
+        }
+        config = config.copy(cacheDir = clean)
+        saveConfigNow()
+        refreshCacheSize()
+        toast(
+            if (clean.isBlank()) "已恢复默认缓存目录" else "缓存目录已更新：${storage.cacheDir()}",
+            ToastKind.SUCCESS,
+        )
+    }
+
+    /** 弹出系统文件夹选择器来修改缓存目录。 */
+    fun pickCacheDir() {
+        val current = storage.cacheDir()
+        scope.launch {
+            val chosen = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                Platform.chooseDirectory("选择缓存目录", current)
+            }
+            if (!chosen.isNullOrBlank()) setCacheDir(chosen)
+        }
+    }
+
     /** 播放时最小化窗口是否显示灵动岛。桌面端窗口层直接读 config，改完立刻生效。 */
     fun setIslandOnMinimize(enabled: Boolean) {
         if (config.islandOnMinimize == enabled) return
@@ -675,8 +740,13 @@ class AppState(
     }
 
     fun playPlaylist(playlist: Playlist) {
+        val ps = party.state.value
+        if (ps.inRoom && !ps.isHost) {
+            toast("仅房主可替换整个房间队列", ToastKind.ERROR)
+            return
+        }
         if (playlistUi.playlist?.id == playlist.id && playlistUi.tracks.isNotEmpty()) {
-            player.playTrack(playlistUi.tracks.first(), playlistUi.tracks)
+            player.playPlaylist(playlistUi.tracks, 0)
         } else {
             scope.launch {
                 val tracks = runCatching {
@@ -688,12 +758,17 @@ class AppState(
                     toast(it.message ?: "歌单加载失败", ToastKind.ERROR)
                     return@launch
                 }
-                if (tracks.isNotEmpty()) player.playTrack(tracks.first(), tracks)
+                if (tracks.isNotEmpty()) player.playPlaylist(tracks, 0)
             }
         }
     }
 
     fun surpriseMe() {
+        val ps = party.state.value
+        if (ps.inRoom && !ps.isHost) {
+            toast("仅房主可替换整个房间队列", ToastKind.ERROR)
+            return
+        }
         // 只从已经登录的平台里随机：没登录 QQ 音乐就不要抽到 QQ 歌单，否则点开也播不了。
         val loggedSources = buildSet {
             if (neteaseLoggedIn) add(MusicSource.NETEASE)
@@ -720,7 +795,7 @@ class AppState(
                 toast(it.message ?: "播放失败", ToastKind.ERROR)
                 return@launch
             }
-            if (tracks.isNotEmpty()) player.playTrack(tracks.first(), tracks)
+            if (tracks.isNotEmpty()) player.playPlaylist(tracks, 0)
         }
     }
 

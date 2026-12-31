@@ -27,6 +27,11 @@ class DesktopStorage : Storage {
     private var explicitRoot: Boolean = false
     private val root: Path = pickRoot()
 
+    @Volatile
+    private var customCacheRoot: Path? = null
+
+    private fun activeCacheDir(): Path = customCacheRoot ?: root.resolve("cache")
+
     init {
         val logFile = runCatching { root.resolve("app.log") }.getOrNull()
         Log.sink = { line -> appendLine(logFile, line) }
@@ -61,9 +66,30 @@ class DesktopStorage : Storage {
         }
     }
 
+    override fun cacheDir(): String = activeCacheDir().toString()
+
+    override fun setCacheDir(path: String): Boolean {
+        val raw = path.trim()
+        if (raw.isEmpty()) {
+            customCacheRoot = null
+            Log.i("cacheDir 恢复默认：${activeCacheDir()}")
+            return true
+        }
+        val expanded = expandEnv(raw)
+        val candidate = runCatching { Path.of(expanded).toAbsolutePath().normalize() }.getOrNull() ?: return false
+        val err = probeError(candidate)
+        if (err != null) {
+            Log.e("自定义缓存目录不可写 $candidate（$err）")
+            return false
+        }
+        customCacheRoot = candidate
+        Log.i("cacheDir 切换为：$candidate")
+        return true
+    }
+
     override fun cachePath(name: String): String {
         val cache = runCatching {
-            val dir = root.resolve("cache")
+            val dir = activeCacheDir()
             Files.createDirectories(dir)
             ensureWritable(dir)
             dir
@@ -81,7 +107,7 @@ class DesktopStorage : Storage {
     }
 
     override fun cacheSizeBytes(): Long {
-        val cache = root.resolve("cache")
+        val cache = activeCacheDir()
         if (!Files.exists(cache)) return 0L
         return runCatching {
             Files.walk(cache).use { stream ->
@@ -91,7 +117,7 @@ class DesktopStorage : Storage {
     }
 
     override fun clearCache() {
-        val cache = root.resolve("cache")
+        val cache = activeCacheDir()
         if (!Files.exists(cache)) return
         runCatching {
             Files.walk(cache).use { stream ->

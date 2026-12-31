@@ -82,7 +82,14 @@ fun SettingsPage() {
     var section by remember { mutableStateOf(app.config.settingsSection.coerceIn(0, sections.lastIndex)) }
     val compact = LocalIsCompact.current
 
-    Column(Modifier.fillMaxSize().padding(horizontal = if (compact) 20.dp else 30.dp, vertical = 24.dp)) {
+    Column(
+        Modifier.fillMaxSize().padding(
+            start = if (compact) 20.dp else 30.dp,
+            end = if (compact) 20.dp else 30.dp,
+            top = 24.dp,
+            bottom = if (compact) 24.dp else 0.dp,
+        ),
+    ) {
         Text("设置", style = MaterialTheme.typography.headlineLarge, color = AppColors.text)
         Text("按你的习惯调好，改完立刻生效", color = AppColors.textDim, fontSize = 13.sp)
         Spacer(Modifier.height(14.dp))
@@ -235,6 +242,19 @@ fun SettingsPage() {
                 },
             )
             SettingLine(
+                "缓存目录",
+                app.storage.cacheDir(),
+                trailing = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GhostPill("更改目录", { app.pickCacheDir() })
+                        if (app.config.cacheDir.isNotBlank()) {
+                            GhostPill("恢复默认", { app.setCacheDir("") })
+                        }
+                        GhostPill("打开", { app.openUrl("file:///" + app.storage.cacheDir().replace("\\", "/")) }, icon = Icons.Rounded.OpenInNew)
+                    }
+                },
+            )
+            SettingLine(
                 "数据目录",
                 app.storage.appDir(),
                 trailing = {
@@ -255,6 +275,12 @@ fun SettingsPage() {
                 lineHeight = 19.sp,
             )
             Spacer(Modifier.height(10.dp))
+            SettingLine(
+                "蓝牙耳机静音唤醒",
+                "按下播放或暂停恢复前先送出约 0.3 秒极短静音流激活休眠中的蓝牙耳机，避免开头前奏被吞。",
+                trailing = { IslandSwitch(app.config.bluetoothWakeupEnabled) { app.setBluetoothWakeupEnabled(it) } },
+            )
+            Spacer(Modifier.height(8.dp))
             if (app.audio.supportsExclusive) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -442,6 +468,36 @@ fun SettingsPage() {
             )
         }
 
+        val seasonPlugin = app.plugins.seasonTheme
+        if (seasonPlugin != null) {
+            val seasonTitle = remember(seasonPlugin) { runCatching { seasonPlugin.title }.getOrDefault("冬日落雪 · 季节主题") }
+            val seasonDesc = remember(seasonPlugin) {
+                runCatching { seasonPlugin.description }.getOrDefault("在底部播放胶囊上方飘落细雪并覆上一层起伏积雪，营造冬日氛围。")
+            }
+            SettingsCard(seasonTitle) {
+                SettingLine(
+                    "启用胶囊落雪装扮",
+                    seasonDesc,
+                    trailing = { IslandSwitch(app.config.seasonThemeEnabled) { app.setSeasonThemeEnabled(it) } },
+                )
+                if (app.config.seasonThemeEnabled) {
+                    SettingLine(
+                        "雪花密度",
+                        "调节底部播放胶囊上方飘雪的稀疏程度，立即生效。",
+                        trailing = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(0.65f to "轻雪", 1.0f to "适中", 1.45f to "大雪").forEach { (value, label) ->
+                                    ChoicePill(label, kotlin.math.abs(app.config.seasonSnowDensity - value) < 0.08f) {
+                                        app.setSeasonSnowDensity(value)
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
         val moodPlugin = app.plugins.backdropMood
         if (moodPlugin != null) {
             val moodTitle = remember(moodPlugin) { runCatching { moodPlugin.title }.getOrDefault("音乐情绪沉浸") }
@@ -614,14 +670,37 @@ fun SettingsPage() {
             } else {
                 pluginList.forEachIndexed { index, plugin ->
                     if (index > 0) Spacer(Modifier.height(10.dp))
-                    Text(
-                        "${plugin.name}  v${plugin.version}",
-                        color = AppColors.text,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    if (plugin.description.isNotBlank()) {
-                        Text(plugin.description, color = AppColors.textDim, fontSize = 11.sp, lineHeight = 17.sp)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (AppColors.isLight) AppColors.surface.copy(alpha = 0.72f) else AppColors.hover)
+                            .border(1.dp, if (AppColors.isLight) AppColors.panelBorder else AppColors.borderSoft, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    "${plugin.name}  v${plugin.version}",
+                                    color = if (plugin.enabled) AppColors.text else AppColors.textDim,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    if (plugin.enabled) "已启用" else "已禁用",
+                                    color = if (plugin.enabled) AppColors.success else AppColors.textFaint,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                            if (plugin.description.isNotBlank()) {
+                                Spacer(Modifier.height(3.dp))
+                                Text(plugin.description, color = AppColors.textDim, fontSize = 11.sp, lineHeight = 17.sp)
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        IslandSwitch(plugin.enabled) { enabled -> app.setPluginEnabled(plugin.id, enabled) }
                     }
                 }
             }
@@ -691,7 +770,7 @@ fun SettingsPage() {
         }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(if (compact) 16.dp else 118.dp))
         }
     }
 }

@@ -60,6 +60,13 @@ class DesktopAudioEngine : AudioEngine {
     @Volatile
     private var outputDeviceId: String = ""
 
+    @Volatile
+    private var bluetoothWakeupEnabled: Boolean = true
+
+    /** 上一次实际向声卡输出音频的时间戳；空闲超过 1.2s 再起播/恢复时先送一段静音唤醒蓝牙耳机。 */
+    @Volatile
+    private var lastAudioActiveMs: Long = 0L
+
     override fun setListener(listener: AudioEngine.Listener?) {
         this.listener = listener
     }
@@ -107,8 +114,7 @@ class DesktopAudioEngine : AudioEngine {
                 val source = GrowingSource(part)
                 val downloader = launch {
                     downloadInto(url, part, headers, source) { progress ->
-                        // 已经出声之后就不再报缓冲百分比，否则播放中界面会一直显示「缓冲中」
-                        if (!source.playbackStarted) listener?.onBuffering(progress)
+                        source.reportProgress(progress) { p -> listener?.onBuffering(p) }
                     }
                 }
 
@@ -118,14 +124,17 @@ class DesktopAudioEngine : AudioEngine {
                     val cause = source.error()
                     throw MusicException(cause?.message ?: "音频缓冲超时，请检查网络")
                 }
-                // 平台偶尔返回网页/JSON 而不是音频：先看文件头，别让解码器去啃 HTML
+                // 平台偶尔返回网页/JSON 或非 MP3/FLAC 容器（如 M4A ftyp）：先看文件头，别让解码器卡死
                 val head = part.inputStream().use { stream ->
-                    val bytes = ByteArray(4)
+                    val bytes = ByteArray(12)
                     val n = stream.read(bytes)
                     if (n <= 0) ByteArray(0) else bytes.copyOf(n)
                 }
                 if (head.isNotEmpty() && (head[0] == '<'.code.toByte() || head[0] == '{'.code.toByte())) {
                     throw MusicException("该歌曲暂无版权，暂时无法播放。")
+                }
+                if (head.size >= 8 && String(head, 4, 4, Charsets.US_ASCII) == "ftyp") {
+                    throw MusicException("音频格式暂不支持（M4A），正在尝试切换音质")
                 }
 
                 // 时长先不探测：探测要读到文件尾，等于又回到「等下完」。进度按已播采样算，时长用元数据里的。
@@ -139,14 +148,34 @@ class DesktopAudioEngine : AudioEngine {
                 val failure = source.error()
                 if (failure != null) {
                     Log.e("audio.stream 下载中断", failure)
-                } else if (part.length() > CACHE_MIN_BYTES) {
-                    // 3) 下完后落成正式缓存：先写 tmp 再原子替换，避免半截文件被下次当成完整缓存
-                    runCatching {
-                        val tmp = File("$cachePath.tmp")
-                        part.copyTo(tmp, overwrite = true)
-                        Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-                    }.onFailure { Log.e("audio.cache 写入失败", it) }
-                    runCatching { part.delete() }
+                    if (!source.playbackStarted && isActive) {
+                        player.shutdown()
+                        listener?.onError(friendlyError(failure as? Exception ?: MusicException(failure.message ?: "音频下载失败")))
+                    }
+                } else {
+                    // 下载已经 100% 完成，如果播放线程仍未出声，最多等 6 秒兜底，避免界面永远卡在「缓冲中 99%」
+                    if (!source.playbackStarted && isActive) {
+                        val deadline = System.currentTimeMillis() + 6_000L
+                        while (!source.playbackStarted && player.isAlive && isActive && System.currentTimeMillis() < deadline) {
+                            kotlinx.coroutines.delay(100)
+                        }
+                        if (!source.playbackStarted && isActive) {
+                            Log.e("audio.stream 下载完成但解码超时 file=${part.name}")
+                            player.shutdown()
+                            runCatching { part.delete() }
+                            listener?.onError("音频解码超时，正在尝试重新获取音源")
+                            return@launch
+                        }
+                    }
+                    if (part.length() > CACHE_MIN_BYTES && source.playbackStarted) {
+                        // 3) 确认能正常出声后再落成正式缓存：先写 tmp 再原子替换，避免坏文件被永久缓存
+                        runCatching {
+                            val tmp = File("$cachePath.tmp")
+                            part.copyTo(tmp, overwrite = true)
+                            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                        }.onFailure { Log.e("audio.cache 写入失败", it) }
+                        runCatching { part.delete() }
+                    }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -230,6 +259,10 @@ class DesktopAudioEngine : AudioEngine {
 
     override fun setAudioProcessors(processors: List<app.listentogether.core.plugin.AudioProcessor>) {
         audioProcessors = processors
+    }
+
+    override fun setBluetoothWakeupEnabled(enabled: Boolean) {
+        bluetoothWakeupEnabled = enabled
     }
 
     private fun openLine(format: AudioFormat): SourceDataLine {
@@ -386,6 +419,21 @@ class DesktopAudioEngine : AudioEngine {
         /** 播放线程真正出声之后置 true：之后不再上报下载百分比。 */
         @Volatile
         var playbackStarted = false
+        private val progressLock = Object()
+
+        fun markPlaybackStarted(onStarted: () -> Unit) {
+            synchronized(progressLock) {
+                if (playbackStarted) return
+                playbackStarted = true
+                onStarted()
+            }
+        }
+
+        fun reportProgress(progress: Float, callback: (Float) -> Unit) {
+            synchronized(progressLock) {
+                if (!playbackStarted) callback(progress)
+            }
+        }
 
         fun bytes(): Long = synchronized(lock) { written }
 
@@ -532,11 +580,43 @@ class DesktopAudioEngine : AudioEngine {
         private var prerollBytes = 0
         private var writtenBytes = 0L
         private var lineStarted = false
+        /** 蓝牙静音唤醒阶段写入的静音帧数，算播放位置时扣除以保持时间轴精准。 */
+        private var wakeupFramesOffset = 0L
 
         private fun armPreroll(sampleRate: Int, channels: Int) {
             prerollBytes = (sampleRate * channels * 2 * PREROLL_SECONDS).toInt()
             writtenBytes = 0L
             lineStarted = false
+            wakeupFramesOffset = 0L
+        }
+
+        /**
+         * 若声卡已静默超过 1.2 秒，先送出一段纯零静音 PCM 唤醒可能休眠的蓝牙耳机（A2DP），
+         * 避免歌曲开头 0.3 秒前奏被蓝牙唤醒延迟吞掉。
+         */
+        private fun wakeBluetoothIfIdle(targetLine: SourceDataLine, sampleRate: Int, channels: Int, durationMs: Int = 320) {
+            if (!bluetoothWakeupEnabled || paused || stopRequested) return
+            val now = System.currentTimeMillis()
+            if (now - lastAudioActiveMs < 1200L) return
+            val totalFrames = (sampleRate.toLong() * durationMs / 1000L).toInt().coerceAtLeast(0)
+            if (totalFrames <= 0) return
+            if (!lineStarted) {
+                targetLine.start()
+                playing = true
+                lineStarted = true
+            }
+            val chunkFrames = (sampleRate / 25).coerceAtLeast(256)
+            val silence = ByteArray(chunkFrames * channels * 2)
+            var remaining = totalFrames
+            var sent = 0L
+            while (remaining > 0 && !stopRequested && !paused && seekTarget == null) {
+                val take = minOf(remaining, chunkFrames)
+                targetLine.write(silence, 0, take * channels * 2)
+                remaining -= take
+                sent += take
+            }
+            wakeupFramesOffset += sent
+            lastAudioActiveMs = System.currentTimeMillis()
         }
 
         private fun afterWrite(bytes: Int, autoPlay: Boolean) {
@@ -556,12 +636,16 @@ class DesktopAudioEngine : AudioEngine {
             lineStarted = true
         }
 
-        /** 播放线程真正开始出声时才通知 onStarted，同时让下载线程停止上报缓冲百分比。 */
+        /** 播放线程真正开始出声（或暂停起播就绪）时通知 onStarted，并原子停掉缓冲百分比上报。 */
         private fun markStarted() {
             if (started) return
             started = true
-            source?.playbackStarted = true
-            listener?.onStarted()
+            val src = source
+            if (src != null) {
+                src.markPlaybackStarted { listener?.onStarted() }
+            } else {
+                listener?.onStarted()
+            }
         }
 
         override fun run() {
@@ -572,7 +656,10 @@ class DesktopAudioEngine : AudioEngine {
                 val completed = try {
                     playFrom(start, auto)
                 } catch (e: Exception) {
-                    if (!stopRequested) listener?.onError(friendlyError(e))
+                    if (!stopRequested) {
+                        if (source == null) runCatching { file.delete() }
+                        listener?.onError(friendlyError(e))
+                    }
                     true
                 }
                 if (stopRequested) break
@@ -583,7 +670,16 @@ class DesktopAudioEngine : AudioEngine {
                     continue
                 }
                 if (completed) {
-                    if (!stopRequested) listener?.onEnded()
+                    if (!stopRequested) {
+                        if (!started) {
+                            // 没解析出任何有效音频帧就读到 EOF：不能静默 onEnded 留下「缓冲中 99%」，
+                            // 清理可能损坏的缓存文件并走 onError 触发自动重取流/降级重试。
+                            if (source == null) runCatching { file.delete() }
+                            listener?.onError("音频解码失败，正在尝试重新获取音源")
+                        } else {
+                            listener?.onEnded()
+                        }
+                    }
                     break
                 }
             }
@@ -614,18 +710,25 @@ class DesktopAudioEngine : AudioEngine {
                 }
 
                 var lineOpened = false
+                var openedSampleRate = 44100
+                var openedChannels = 2
                 var lastReport = 0L
                 while (!stopRequested) {
                     seekTarget?.let { return false }
                     if (paused) {
+                        if (!started) markStarted()
                         line?.stop()
                         playing = false
                         while (paused && !stopRequested && seekTarget == null) {
                             Thread.sleep(25)
                         }
                         if (stopRequested || seekTarget != null) return false
-                        line?.start()
-                        playing = true
+                        line?.let { activeLine ->
+                            activeLine.start()
+                            playing = true
+                            lineStarted = true
+                            wakeBluetoothIfIdle(activeLine, openedSampleRate, openedChannels, durationMs = 260)
+                        }
                         continue
                     }
 
@@ -648,12 +751,17 @@ class DesktopAudioEngine : AudioEngine {
                         newLine.open(format, 64 * 1024)
                         line = newLine
                         streamLine = newLine
+                        openedSampleRate = sample.sampleFrequency
+                        openedChannels = sample.channelCount
                         applyVolume(volume)
                         armPreroll(sample.sampleFrequency, sample.channelCount)
-                        if (autoPlay && !paused && prerollBytes <= 0) {
-                            newLine.start()
-                            playing = true
-                            lineStarted = true
+                        if (autoPlay && !paused) {
+                            wakeBluetoothIfIdle(newLine, sample.sampleFrequency, sample.channelCount, durationMs = 320)
+                            if (prerollBytes <= 0 && !lineStarted) {
+                                newLine.start()
+                                playing = true
+                                lineStarted = true
+                            }
                         }
                         lineOpened = true
                         openProcessors(sample.sampleFrequency, sample.channelCount)
@@ -661,7 +769,7 @@ class DesktopAudioEngine : AudioEngine {
                     }
                     if (!paused) {
                         afterWrite(writePcm(toShorts(sample)), autoPlay)
-                        val frames = line?.longFramePosition ?: 0L
+                        val frames = ((line?.longFramePosition ?: 0L) - wakeupFramesOffset).coerceAtLeast(0L)
                         positionMs = baseMs + frames * 1000L / sample.sampleFrequency
                     }
                     val now = System.currentTimeMillis()
@@ -693,6 +801,8 @@ class DesktopAudioEngine : AudioEngine {
             val input = BufferedInputStream(source.openStream(), 128 * 1024)
             val decoder = org.jflac.FLACDecoder(input)
             val info = decoder.readStreamInfo()
+            // 必须先消费剩余元数据块（含内嵌大图 PICTURE / PADDING / SEEKTABLE），否则 findFrameSync 会在封面图片里误同步导致卡死。
+            decoder.readMetadata(info)
             val sampleRate = info.sampleRate.takeIf { it > 0 } ?: 44100
             val channels = info.channels.coerceAtLeast(1)
             val bytesPerSample = ((info.bitsPerSample + 7) / 8).coerceAtLeast(2)
@@ -712,13 +822,18 @@ class DesktopAudioEngine : AudioEngine {
                     if (stopRequested) throw FlacStop()
                     if (seekTarget != null) throw FlacSeek()
                     if (paused) {
+                        if (!started) markStarted()
                         line?.stop()
                         playing = false
                         while (paused && !stopRequested && seekTarget == null) Thread.sleep(25)
                         if (stopRequested) throw FlacStop()
                         if (seekTarget != null) throw FlacSeek()
-                        line?.start()
-                        playing = true
+                        line?.let { activeLine ->
+                            activeLine.start()
+                            playing = true
+                            lineStarted = true
+                            wakeBluetoothIfIdle(activeLine, sampleRate, channels, durationMs = 260)
+                        }
                     }
                     var offset = 0
                     val len = pcm.len
@@ -745,10 +860,13 @@ class DesktopAudioEngine : AudioEngine {
                         streamLine = newLine
                         applyVolume(volume)
                         armPreroll(sampleRate, channels)
-                        if (autoPlay && !paused && prerollBytes <= 0) {
-                            newLine.start()
-                            playing = true
-                            lineStarted = true
+                        if (autoPlay && !paused) {
+                            wakeBluetoothIfIdle(newLine, sampleRate, channels, durationMs = 320)
+                            if (prerollBytes <= 0 && !lineStarted) {
+                                newLine.start()
+                                playing = true
+                                lineStarted = true
+                            }
                         }
                         lineOpened = true
                         openProcessors(sampleRate, channels)
@@ -796,6 +914,8 @@ class DesktopAudioEngine : AudioEngine {
             val input = org.jflac.io.RandomFileInputStream(file)
             val decoder = org.jflac.FLACDecoder(input)
             val info = decoder.readStreamInfo()
+            // 完整读取全部元数据块（同步加载 SEEKTABLE 并跳过内嵌封面 PICTURE）。
+            decoder.readMetadata(info)
             val sampleRate = info.sampleRate.takeIf { it > 0 } ?: 44100
             val channels = info.channels.coerceAtLeast(1)
             val bytesPerSample = ((info.bitsPerSample + 7) / 8).coerceAtLeast(2)
@@ -821,13 +941,18 @@ class DesktopAudioEngine : AudioEngine {
                     if (stopRequested) throw FlacStop()
                     if (seekTarget != null) throw FlacSeek()
                     if (paused) {
+                        if (!started) markStarted()
                         line?.stop()
                         playing = false
                         while (paused && !stopRequested && seekTarget == null) Thread.sleep(25)
                         if (stopRequested) throw FlacStop()
                         if (seekTarget != null) throw FlacSeek()
-                        line?.start()
-                        playing = true
+                        line?.let { activeLine ->
+                            activeLine.start()
+                            playing = true
+                            lineStarted = true
+                            wakeBluetoothIfIdle(activeLine, sampleRate, channels, durationMs = 260)
+                        }
                     }
                     var offset = 0
                     val len = pcm.len
@@ -849,10 +974,13 @@ class DesktopAudioEngine : AudioEngine {
                         streamLine = newLine
                         applyVolume(volume)
                         armPreroll(sampleRate, channels)
-                        if (autoPlay && !paused && prerollBytes <= 0) {
-                            newLine.start()
-                            playing = true
-                            lineStarted = true
+                        if (autoPlay && !paused) {
+                            wakeBluetoothIfIdle(newLine, sampleRate, channels, durationMs = 320)
+                            if (prerollBytes <= 0 && !lineStarted) {
+                                newLine.start()
+                                playing = true
+                                lineStarted = true
+                            }
                         }
                         lineOpened = true
                         openProcessors(sampleRate, channels)
@@ -1012,6 +1140,7 @@ class DesktopAudioEngine : AudioEngine {
                 i++
             }
             line?.write(bytes, 0, bytes.size)
+            lastAudioActiveMs = System.currentTimeMillis()
             return bytes.size
         }
 

@@ -47,4 +47,26 @@ actual object Platform {
         if (clean.isEmpty()) return null
         return runCatching { FontFamily(clean) }.getOrNull()
     }
+
+    actual fun chooseDirectory(title: String, initialPath: String): String? = runCatching {
+        var chosen: String? = null
+        val openDialog = Runnable {
+            runCatching { javax.swing.UIManager.setLookAndFeel(javax.swing.UIManager.getSystemLookAndFeelClassName()) }
+            val start = initialPath.trim().takeIf { it.isNotBlank() }?.let { java.io.File(it) }?.takeIf { it.isDirectory }
+            val chooser = javax.swing.JFileChooser(start).apply {
+                dialogTitle = title
+                fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY
+                isAcceptAllFileFilterUsed = false
+            }
+            if (chooser.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) {
+                chosen = chooser.selectedFile?.absolutePath
+            }
+        }
+        if (javax.swing.SwingUtilities.isEventDispatchThread()) {
+            openDialog.run()
+        } else {
+            javax.swing.SwingUtilities.invokeAndWait(openDialog)
+        }
+        chosen
+    }.getOrNull()
 }

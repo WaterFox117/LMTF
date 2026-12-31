@@ -45,7 +45,9 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -113,64 +115,123 @@ fun GlassSurface(
     }
 }
 
+private sealed interface CoverLoadState {
+    data object Empty : CoverLoadState
+    data object Loading : CoverLoadState
+    data class Ready(val bitmap: ImageBitmap) : CoverLoadState
+}
+
 @Composable
 fun CoverArt(
     url: String,
     modifier: Modifier = Modifier,
     corner: Dp = 14.dp,
     showIcon: Boolean = true,
-    /** 列表 / 播放栏里的小封面：请求小图，避免整页 800×800 解码拖慢滚动。 */
+    /** 保留参数兼容；桌面端已按专辑规范 Key 单份缓存，无需为小图重复拉取。 */
     thumbnail: Boolean = false,
 ) {
     val loader = LocalImageLoader.current
-    val imageUrl = if (thumbnail) thumbnailUrl(url) else url
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, imageUrl) {
-        value = if (imageUrl.isBlank()) null else runCatching { loader.load(imageUrl) }.getOrNull()
+    val imageUrl = url.trim()
+    val cached = remember(imageUrl, loader) {
+        if (imageUrl.isBlank()) null else loader.peek(imageUrl)
+    }
+    val state by produceState<CoverLoadState>(
+        initialValue = when {
+            imageUrl.isBlank() -> CoverLoadState.Empty
+            cached != null -> CoverLoadState.Ready(cached)
+            else -> CoverLoadState.Loading
+        },
+        imageUrl,
+    ) {
+        if (imageUrl.isBlank()) {
+            value = CoverLoadState.Empty
+            return@produceState
+        }
+        val hit = loader.peek(imageUrl)
+        if (hit != null) {
+            value = CoverLoadState.Ready(hit)
+            return@produceState
+        }
+        // 切歌时新封面尚未到达：立刻停止显示上一首封面并切入加载动画。
+        value = CoverLoadState.Loading
+        val loaded = runCatching { loader.load(imageUrl) }.getOrNull()
+        value = if (loaded != null) CoverLoadState.Ready(loaded) else CoverLoadState.Empty
     }
     Box(
         modifier
             .clip(RoundedCornerShape(corner))
             .background(
                 Brush.linearGradient(
-                    listOf(AppColors.accent.copy(alpha = 0.42f), AppColors.violet.copy(alpha = 0.3f), AppColors.cyan.copy(alpha = 0.18f)),
+                    listOf(AppColors.accent.copy(alpha = 0.36f), AppColors.violet.copy(alpha = 0.26f), AppColors.cyan.copy(alpha = 0.16f)),
                 ),
             ),
         contentAlignment = Alignment.Center,
     ) {
-        val image = bitmap
-        if (image != null) {
-            Image(
-                bitmap = image,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-        } else if (showIcon) {
-            Icon(
-                Icons.Rounded.MusicNote,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.75f),
-                modifier = Modifier.fillMaxSize(0.34f),
-            )
+        when (val current = state) {
+            is CoverLoadState.Ready -> {
+                Image(
+                    bitmap = current.bitmap,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+            is CoverLoadState.Loading -> {
+                CoverLoadingShimmer(showSpinner = !thumbnail)
+            }
+            is CoverLoadState.Empty -> {
+                if (showIcon) {
+                    Icon(
+                        Icons.Rounded.MusicNote,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.75f),
+                        modifier = Modifier.fillMaxSize(0.34f),
+                    )
+                }
+            }
         }
     }
 }
 
-private val neteaseCoverParam = Regex("param=\\d{2,4}y\\d{2,4}")
-
-/** 小封面请求缩小版；大封面继续用原图。 */
-private fun thumbnailUrl(url: String): String {
-    if (url.contains("gtimg.cn") && url.contains("T002R800x800M000")) {
-        return url.replace("R800x800", "R300x300")
-    }
-    if (url.contains(".126.net") || url.contains(".163.com")) {
-        return when {
-            '?' !in url -> "$url?param=300y300"
-            neteaseCoverParam.containsMatchIn(url) -> url.replace(neteaseCoverParam, "param=300y300")
-            else -> "$url&param=300y300"
+@Composable
+private fun CoverLoadingShimmer(showSpinner: Boolean) {
+    val transition = rememberInfiniteTransition(label = "coverShimmer")
+    val sweep by transition.animateFloat(
+        initialValue = -0.6f,
+        targetValue = 1.6f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1150, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "coverSweep",
+    )
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val startX = w * sweep - w * 0.45f
+            val endX = w * sweep + w * 0.45f
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color.White.copy(alpha = if (AppColors.isLight) 0.42f else 0.22f),
+                        Color.Transparent,
+                    ),
+                    start = Offset(startX, 0f),
+                    end = Offset(endX, h),
+                ),
+            )
+        }
+        if (showSpinner) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(26.dp),
+                color = Color.White.copy(alpha = 0.82f),
+                trackColor = Color.White.copy(alpha = 0.16f),
+                strokeWidth = 2.4.dp,
+            )
         }
     }
-    return url
 }
 
 @Composable
@@ -336,6 +397,8 @@ fun TrackRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onAddToQueue: (() -> Unit)? = null,
+    addToQueueIcon: ImageVector = Icons.Rounded.PlaylistAdd,
+    addToQueueDescription: String = "加入待播放队列",
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -409,8 +472,8 @@ fun TrackRow(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    Icons.Rounded.PlaylistAdd,
-                    contentDescription = "加入待播放队列",
+                    addToQueueIcon,
+                    contentDescription = addToQueueDescription,
                     tint = if (hovered) AppColors.textDim else AppColors.textFaint,
                     modifier = Modifier.size(17.dp),
                 )

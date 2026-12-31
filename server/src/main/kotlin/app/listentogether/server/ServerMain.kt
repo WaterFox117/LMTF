@@ -55,7 +55,10 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.Base64
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
@@ -93,7 +96,9 @@ private const val CHAT_MAX_LENGTH = 500
 private const val CHAT_HISTORY_LIMIT = 200
 private const val CHAT_EXPORT_LIMIT = 2000
 private const val CHAT_REPLY_LIMIT = 20
+private const val MAX_ROOM_QUEUE_SIZE = 500
 private val chatSequence = AtomicLong()
+private val queueItemSequence = AtomicLong()
 private val chatTimeFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault())
 private val exportFileTimeFormatter: DateTimeFormatter =
@@ -111,6 +116,44 @@ private data class NoticeConfig(val mode: String = "text", val text: String = ""
 
 @Volatile
 private var notice = NoticeConfig()
+
+/** Web 控制台管理员账号与路径安全口令（密码 PBKDF2-HMAC-SHA256 加盐落盘，不存明文）。 */
+private val adminFile = File("admin.json")
+private const val ADMIN_SESSION_COOKIE = "rf_admin_session"
+private const val PANEL_ENTRY_COOKIE = "rf_panel_entry"
+private const val ADMIN_SESSION_TTL_MS = 24 * 60 * 60 * 1000L
+private const val ADMIN_PBKDF2_ITERATIONS = 120_000
+private const val ADMIN_MAX_LOGIN_FAILS = 5
+private const val ADMIN_LOCKOUT_MS = 60_000L
+private val PANEL_ENTRY_RESERVED = setOf("api", "ws", "health", "room", "favicon.ico")
+private val PANEL_ENTRY_ALLOWED = Regex("^[a-z0-9_-]+$")
+private val secureRandom = SecureRandom()
+
+private data class AdminAuthConfig(
+    val username: String,
+    val passwordSalt: String,
+    val passwordHash: String,
+    val panelEntryEnabled: Boolean = false,
+    val panelEntryPath: String = "",
+)
+
+private data class AdminSession(
+    val token: String,
+    var username: String,
+    var expiresAt: Long,
+)
+
+private data class LoginAttempt(
+    var fails: Int = 0,
+    var lockedUntil: Long = 0L,
+)
+
+@Volatile
+private var adminAuth: AdminAuthConfig? = null
+@Volatile
+private var panelEntryCookieToken: String = randomTokenHex(24)
+private val adminSessions = ConcurrentHashMap<String, AdminSession>()
+private val loginAttempts = ConcurrentHashMap<String, LoginAttempt>()
 
 /** 扫码绑定 TOTP 的临时会话：验证码确认前不真正创建 / 修改房间。 */
 private data class PendingTotp(
@@ -138,10 +181,13 @@ fun main(args: Array<String>) {
         ?: "0.0.0.0"
     loadPersistentRooms()
     loadNotice()
+    initAdminAuth(config, host, port)
     ensurePublicRoom()
     loadServerPlugins()
     log.info("Java {}（{}）", System.getProperty("java.version"), System.getProperty("java.home"))
-    log.info("同聆屿房间服务启动：ws://{}:{}/ws  控制台 http://{}:{}/  （GET /health 自检）", host, port, host, port)
+    val entrySuffix = adminAuth?.takeIf { it.panelEntryEnabled && it.panelEntryPath.isNotBlank() }
+        ?.let { "/${it.panelEntryPath}" } ?: "/"
+    log.info("同聆屿房间服务启动：ws://{}:{}/ws  控制台 http://{}:{}{}  （GET /health 自检）", host, port, host, port, entrySuffix)
     embeddedServer(Netty, port = port, host = host) {
         installServer()
     }.start(wait = true)
@@ -268,15 +314,12 @@ private fun savePersistentRooms() {
 }
 
 private fun roomSummary(room: Room): JsonObject {
-    val statePlaying = room.stateJson?.let { raw ->
-        runCatching {
-            Json.parseToJsonElement(raw).jsonObject["state"]?.jsonObject?.get("playing")?.jsonPrimitive?.content?.toBooleanStrictOrNull()
-        }.getOrNull()
-    } ?: false
-    val (hostOnline, members) = synchronized(room) {
+    val snapshot = synchronized(room) {
         val online = room.hostId.isNotBlank() && room.members.containsKey(room.hostId)
-        online to room.members.values.map { it.name to it.isHost }
+        Triple(online, room.members.values.map { it.name to it.isHost }, room.queueItems.size to room.playing)
     }
+    val (hostOnline, members, queueState) = snapshot
+    val (queueCount, statePlaying) = queueState
     return buildJsonObject {
         put("code", room.code)
         put("name", room.name)
@@ -295,7 +338,7 @@ private fun roomSummary(room: Room): JsonObject {
                 })
             }
         })
-        put("queueCount", room.queue.lineSequence().count { it.isNotBlank() })
+        put("queueCount", queueCount)
         put("chatCount", roomChatMessagesForExport(room).size)
         put("playing", statePlaying)
     }
@@ -359,6 +402,296 @@ private val webHtml: String by lazy {
         object {}.javaClass.getResourceAsStream("/web/index.html")?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
     }.getOrNull() ?: "<h1>同聆屿 · 房间服务端</h1><p>Web 控制台资源缺失。</p>"
 }
+
+private val panelBlockedHtml: String by lazy {
+    runCatching {
+        object {}.javaClass.getResourceAsStream("/web/blocked.html")?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+    }.getOrNull() ?: "<h1>需要面板 GUI 安全口令</h1><p>请在服务器地址和端口后附加 /安全口令 访问。</p>"
+}
+
+// ---------------------------------------------------------------- Web 控制台管理员鉴权（路径安全入口 + 管理员账号密码）
+
+private fun validatePanelEntryPath(raw: String): Result<String> {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) {
+        return Result.failure(IllegalArgumentException("面板安全口令不能为空，请重新输入。"))
+    }
+    val lower = trimmed.lowercase()
+    if (!PANEL_ENTRY_ALLOWED.matches(lower)) {
+        val badChars = lower.filterNot { it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' }
+            .toSet()
+            .take(6)
+            .joinToString(" ") { ch -> if (ch.isWhitespace()) "空格" else "'$ch'" }
+        return Result.failure(
+            IllegalArgumentException(
+                "检测到浏览器网址栏不支持或易冲突的特殊字符（$badChars）。" +
+                    "面板安全口令仅支持英文字母（自动转为小写）、数字、短横线(-)和下划线(_)，" +
+                    "不能包含空格、斜杠、问号、井号、中文或其它符号，请重新输入！",
+            ),
+        )
+    }
+    if (lower.length !in 2..32) {
+        return Result.failure(IllegalArgumentException("面板安全口令长度需在 2–32 位之间，请重新输入。"))
+    }
+    if (lower in PANEL_ENTRY_RESERVED) {
+        return Result.failure(IllegalArgumentException("「$lower」为服务端保留路径，请换一个安全口令重新输入。"))
+    }
+    return Result.success(lower)
+}
+
+private fun randomTokenHex(byteCount: Int): String {
+    val bytes = ByteArray(byteCount)
+    secureRandom.nextBytes(bytes)
+    return bytes.joinToString("") { "%02x".format(it) }
+}
+
+private fun randomReadableSecret(length: Int): String {
+    val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+    return buildString(length) {
+        repeat(length) { append(alphabet[secureRandom.nextInt(alphabet.length)]) }
+    }
+}
+
+private fun pbkdf2Hex(secret: String, saltHex: String): String {
+    val salt = ByteArray(saltHex.length / 2) { i ->
+        saltHex.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+    }
+    val spec = PBEKeySpec(secret.toCharArray(), salt, ADMIN_PBKDF2_ITERATIONS, 256)
+    val bytes = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+    return bytes.joinToString("") { "%02x".format(it) }
+}
+
+private fun constantTimeEquals(a: String, b: String): Boolean =
+    MessageDigest.isEqual(a.toByteArray(Charsets.UTF_8), b.toByteArray(Charsets.UTF_8))
+
+private fun hashCredential(raw: String): Pair<String, String> {
+    val salt = randomTokenHex(16)
+    return salt to pbkdf2Hex(raw, salt)
+}
+
+private fun verifyCredential(raw: String, saltHex: String, expectedHash: String): Boolean {
+    if (raw.isEmpty() || saltHex.length < 16 || expectedHash.isBlank()) return false
+    return runCatching { constantTimeEquals(pbkdf2Hex(raw, saltHex), expectedHash) }.getOrDefault(false)
+}
+
+private fun loadAdminAuthFromDisk(): AdminAuthConfig? {
+    if (!adminFile.isFile) return null
+    return runCatching {
+        val obj = Json.parseToJsonElement(adminFile.readText(Charsets.UTF_8)).jsonObject
+        val username = obj["username"]?.jsonPrimitive?.content?.trim().orEmpty()
+        val passwordSalt = obj["passwordSalt"]?.jsonPrimitive?.content?.trim().orEmpty()
+        val passwordHash = obj["passwordHash"]?.jsonPrimitive?.content?.trim().orEmpty()
+        val entryPath = obj["panelEntryPath"]?.jsonPrimitive?.content?.trim()?.lowercase().orEmpty()
+        val entryEnabled = obj["panelEntryEnabled"]?.jsonPrimitive?.content?.toBooleanStrictOrNull()
+            ?: entryPath.isNotBlank()
+        if (username.isBlank() || passwordSalt.isBlank() || passwordHash.isBlank()) {
+            null
+        } else {
+            val validPath = if (entryEnabled) validatePanelEntryPath(entryPath).getOrNull().orEmpty() else ""
+            AdminAuthConfig(
+                username = username,
+                passwordSalt = passwordSalt,
+                passwordHash = passwordHash,
+                panelEntryEnabled = entryEnabled && validPath.isNotBlank(),
+                panelEntryPath = validPath,
+            )
+        }
+    }.onFailure { log.warn("admin.json 读取失败：{}", it.message) }.getOrNull()
+}
+
+@Synchronized
+private fun saveAdminAuth(auth: AdminAuthConfig) {
+    runCatching {
+        val root = buildJsonObject {
+            put("username", auth.username)
+            put("passwordSalt", auth.passwordSalt)
+            put("passwordHash", auth.passwordHash)
+            put("panelEntryEnabled", auth.panelEntryEnabled)
+            put("panelEntryPath", auth.panelEntryPath)
+        }
+        val tmp = File(adminFile.absoluteFile.parentFile, "${adminFile.name}.tmp")
+        tmp.writeText(root.toString(), Charsets.UTF_8)
+        Files.move(tmp.toPath(), adminFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+    }.onFailure { log.warn("admin.json 写入失败：{}", it.message) }
+}
+
+/** 首次启动交互式终端向导：询问是否启用 /安全口令 并校验输入。 */
+private fun promptPanelEntryInteractive(): Pair<Boolean, String> {
+    if (System.getProperty("rf.nonInteractive")?.equals("true", ignoreCase = true) == true) {
+        return false to ""
+    }
+    val reader = java.io.BufferedReader(java.io.InputStreamReader(System.`in`))
+    println()
+    println("========================================================")
+    println("首次启动向导 · Web 控制台路径安全口令")
+    println("启用后，只有访问 http://<地址>:<端口>/<安全口令> 才能进入控制台，")
+    println("直接访问 http://<地址>:<端口>/ 会被拦截。")
+    println("========================================================")
+    while (true) {
+        print("是否启用面板 GUI 安全口令？(y/n): ")
+        System.out.flush()
+        val answer = runCatching { reader.readLine() }.getOrNull() ?: run {
+            log.info("未检测到交互式终端输入，默认不启用路径安全口令（可在 server.conf 中配置 panel_secret 启用）")
+            return false to ""
+        }
+        when (answer.trim().lowercase()) {
+            "n", "no" -> {
+                println("已跳过面板 GUI 安全口令，直接访问根路径 / 即可打开管理员登录页。")
+                return false to ""
+            }
+            "y", "yes" -> {
+                while (true) {
+                    print("请输入面板 GUI 安全口令（例如 my-panel，大写自动转为小写）: ")
+                    System.out.flush()
+                    val raw = runCatching { reader.readLine() }.getOrNull() ?: return false to ""
+                    val check = validatePanelEntryPath(raw)
+                    if (check.isSuccess) {
+                        val normalized = check.getOrThrow()
+                        if (raw.trim() != normalized) {
+                            println("提示：输入中包含大写字母，已自动转为小写：$normalized")
+                        }
+                        println("面板 GUI 安全入口已设置为：/$normalized")
+                        return true to normalized
+                    } else {
+                        println("输入无效：${check.exceptionOrNull()?.message}")
+                    }
+                }
+            }
+            else -> println("请输入 y 或 n。")
+        }
+    }
+}
+
+private fun initAdminAuth(config: Map<String, String>, host: String, port: Int) {
+    val envUser = System.getenv("RF_ADMIN_USER")?.trim()?.takeIf { it.isNotBlank() }
+        ?: config["admin_user"]?.trim()?.takeIf { it.isNotBlank() }
+    val envPass = System.getenv("RF_ADMIN_PASSWORD")?.trim()?.takeIf { it.isNotBlank() }
+        ?: config["admin_password"]?.trim()?.takeIf { it.isNotBlank() }
+    val envEntry = System.getenv("RF_PANEL_SECRET")?.trim()?.takeIf { it.isNotBlank() }
+        ?: config["panel_secret"]?.trim()?.takeIf { it.isNotBlank() }
+
+    val existing = loadAdminAuthFromDisk()
+    if (existing != null && envUser == null && envPass == null && envEntry == null) {
+        adminAuth = existing
+        val entryTip = if (existing.panelEntryEnabled) "/${existing.panelEntryPath}" else "/"
+        log.info("已加载 Web 控制台管理员配置：admin={} 入口={}", existing.username, entryTip)
+        return
+    }
+
+    val username = (envUser ?: existing?.username ?: "admin").take(32)
+    val generatedPass = if (envPass == null && existing == null) randomReadableSecret(12) else null
+    val (passSalt, passHash) = when {
+        envPass != null -> hashCredential(envPass)
+        existing != null -> existing.passwordSalt to existing.passwordHash
+        else -> hashCredential(generatedPass!!)
+    }
+
+    val (entryEnabled, entryPath) = when {
+        envEntry != null -> {
+            if (envEntry.equals("off", true) || envEntry.equals("none", true) || envEntry.equals("false", true)) {
+                false to ""
+            } else {
+                val res = validatePanelEntryPath(envEntry)
+                if (res.isSuccess) {
+                    true to res.getOrThrow()
+                } else {
+                    log.warn("配置中的 panel_secret 无效（{}），已忽略该覆盖项", res.exceptionOrNull()?.message)
+                    (existing?.panelEntryEnabled ?: false) to (existing?.panelEntryPath.orEmpty())
+                }
+            }
+        }
+        existing != null -> existing.panelEntryEnabled to existing.panelEntryPath
+        else -> promptPanelEntryInteractive()
+    }
+
+    val next = AdminAuthConfig(
+        username = username,
+        passwordSalt = passSalt,
+        passwordHash = passHash,
+        panelEntryEnabled = entryEnabled,
+        panelEntryPath = entryPath,
+    )
+    adminAuth = next
+    saveAdminAuth(next)
+
+    val displayHost = if (host == "0.0.0.0") "127.0.0.1" else host
+    val entryUrl = if (entryEnabled && entryPath.isNotBlank()) "http://$displayHost:$port/$entryPath" else "http://$displayHost:$port/"
+    if (generatedPass != null || existing == null) {
+        log.info("========================================================")
+        log.info("Web 控制台初始化完成（配置已加密保存至 admin.json）：")
+        log.info("  控制台入口：{}", entryUrl)
+        log.info("  管理员账号：{}", username)
+        if (generatedPass != null) log.info("  管理员密码：{}", generatedPass)
+        log.info("可在 Web 控制台「安全设置」随时修改，或在 server.conf 覆盖重置")
+        log.info("========================================================")
+    } else {
+        log.info("已应用配置中的 Web 控制台凭据：admin={} 入口={}", username, entryUrl)
+    }
+}
+
+private fun cleanupExpiredAdminSessions() {
+    val now = System.currentTimeMillis()
+    adminSessions.entries.removeIf { it.value.expiresAt <= now }
+}
+
+private fun io.ktor.server.routing.RoutingContext.hasValidPanelEntry(): Boolean {
+    val auth = adminAuth ?: return true
+    if (!auth.panelEntryEnabled || auth.panelEntryPath.isBlank()) return true
+    val cookie = call.request.cookies[PANEL_ENTRY_COOKIE]?.trim().orEmpty()
+    if (cookie.isNotBlank() && constantTimeEquals(cookie, panelEntryCookieToken)) return true
+    val header = call.request.headers["X-Panel-Entry"]?.trim()?.lowercase().orEmpty()
+    if (header.isNotBlank() && constantTimeEquals(header, auth.panelEntryPath)) return true
+    return false
+}
+
+private fun io.ktor.server.routing.RoutingContext.setPanelEntryCookie(token: String, maxAgeSeconds: Int) {
+    call.response.header(
+        HttpHeaders.SetCookie,
+        "$PANEL_ENTRY_COOKIE=$token; Path=/; HttpOnly; SameSite=Strict; Max-Age=$maxAgeSeconds",
+    )
+}
+
+private fun io.ktor.server.routing.RoutingContext.extractAdminToken(): String? {
+    val header = call.request.headers["X-Admin-Token"]?.trim()?.takeIf { it.isNotBlank() }
+    if (header != null) return header
+    return call.request.cookies[ADMIN_SESSION_COOKIE]?.trim()?.takeIf { it.isNotBlank() }
+}
+
+private fun io.ktor.server.routing.RoutingContext.currentAdminSession(): AdminSession? {
+    val token = extractAdminToken() ?: return null
+    val session = adminSessions[token] ?: return null
+    val now = System.currentTimeMillis()
+    if (session.expiresAt <= now) {
+        adminSessions.remove(token, session)
+        return null
+    }
+    session.expiresAt = now + ADMIN_SESSION_TTL_MS
+    return session
+}
+
+private suspend fun io.ktor.server.routing.RoutingContext.requireAdminSession(): AdminSession? {
+    val session = currentAdminSession()
+    if (session == null) {
+        call.respondText(
+            """{"ok":false,"error":"请先登录管理员账号"}""",
+            ContentType.Application.Json,
+            HttpStatusCode.Unauthorized,
+        )
+        return null
+    }
+    return session
+}
+
+private fun io.ktor.server.routing.RoutingContext.setAdminCookie(token: String, maxAgeSeconds: Int) {
+    call.response.header(
+        HttpHeaders.SetCookie,
+        "$ADMIN_SESSION_COOKIE=$token; Path=/; HttpOnly; SameSite=Strict; Max-Age=$maxAgeSeconds",
+    )
+}
+
+private fun io.ktor.server.routing.RoutingContext.clientRateKey(): String =
+    call.request.headers["X-Forwarded-For"]?.substringBefore(',')?.trim()?.takeIf { it.isNotBlank() }
+        ?: call.request.local.remoteAddress
 
 // ---------------------------------------------------------------- 服务器公告（文字 / 服主上传的图片）
 
@@ -460,6 +793,11 @@ private fun Application.installServer() {
     }
     routing {
         get("/") {
+            val auth = adminAuth
+            if (auth != null && auth.panelEntryEnabled && auth.panelEntryPath.isNotBlank()) {
+                call.respondText(panelBlockedHtml, ContentType.Text.Html, HttpStatusCode.Forbidden)
+                return@get
+            }
             call.respondText(webHtml, ContentType.Text.Html)
         }
         get("/favicon.ico") {
@@ -471,10 +809,190 @@ private fun Application.installServer() {
                 ContentType.Application.Json,
             )
         }
+        get("/api/admin/status") {
+            cleanupExpiredAdminSessions()
+            if (!hasValidPanelEntry()) {
+                call.respondText(
+                    """{"authenticated":false,"entryRequired":true,"error":"需要面板 GUI 安全口令"}""",
+                    ContentType.Application.Json,
+                    HttpStatusCode.Forbidden,
+                )
+                return@get
+            }
+            val session = currentAdminSession()
+            val auth = adminAuth
+            val payload = buildJsonObject {
+                put("authenticated", session != null)
+                if (session != null) {
+                    put("username", session.username)
+                    put("panelEntryEnabled", auth?.panelEntryEnabled == true)
+                    put("panelEntryPath", auth?.panelEntryPath.orEmpty())
+                }
+            }
+            call.respondText(payload.toString(), ContentType.Application.Json)
+        }
+        post("/api/admin/login") {
+            cleanupExpiredAdminSessions()
+            if (!hasValidPanelEntry()) {
+                call.respondText(
+                    """{"ok":false,"error":"请先通过面板 GUI 安全入口（/安全口令）访问"}""",
+                    ContentType.Application.Json,
+                    HttpStatusCode.Forbidden,
+                )
+                return@post
+            }
+            val key = clientRateKey()
+            val now = System.currentTimeMillis()
+            val attempt = loginAttempts.computeIfAbsent(key) { LoginAttempt() }
+            val lockedRemaining = synchronized(attempt) {
+                if (attempt.lockedUntil > now) (attempt.lockedUntil - now + 999) / 1000 else 0L
+            }
+            if (lockedRemaining > 0L) {
+                call.respondText(
+                    """{"ok":false,"error":"验证失败次数过多，请 ${lockedRemaining} 秒后再试"}""",
+                    ContentType.Application.Json,
+                    HttpStatusCode.TooManyRequests,
+                )
+                return@post
+            }
+            val body = runCatching {
+                Json.parseToJsonElement(call.receiveText()).jsonObject
+            }.getOrNull()
+            val username = body?.get("username")?.jsonPrimitive?.content?.trim().orEmpty()
+            val password = body?.get("password")?.jsonPrimitive?.content.orEmpty()
+            val auth = adminAuth
+            val ok = auth != null &&
+                constantTimeEquals(username, auth.username) &&
+                verifyCredential(password, auth.passwordSalt, auth.passwordHash)
+            if (!ok) {
+                val locked = synchronized(attempt) {
+                    attempt.fails++
+                    if (attempt.fails >= ADMIN_MAX_LOGIN_FAILS) {
+                        attempt.fails = 0
+                        attempt.lockedUntil = now + ADMIN_LOCKOUT_MS
+                        true
+                    } else {
+                        false
+                    }
+                }
+                val msg = if (locked) "验证失败次数过多，已暂时锁定 60 秒" else "管理员账号或密码不正确"
+                call.respondText(
+                    """{"ok":false,"error":"$msg"}""",
+                    ContentType.Application.Json,
+                    HttpStatusCode.Unauthorized,
+                )
+                return@post
+            }
+            loginAttempts.remove(key)
+            val token = randomTokenHex(32)
+            adminSessions[token] = AdminSession(token, auth!!.username, now + ADMIN_SESSION_TTL_MS)
+            setAdminCookie(token, (ADMIN_SESSION_TTL_MS / 1000L).toInt())
+            log.info("Web 控制台管理员登录成功：user={} from={}", auth.username, key)
+            val payload = buildJsonObject {
+                put("ok", true)
+                put("username", auth.username)
+                put("panelEntryEnabled", auth.panelEntryEnabled)
+                put("panelEntryPath", auth.panelEntryPath)
+            }
+            call.respondText(payload.toString(), ContentType.Application.Json)
+        }
+        post("/api/admin/logout") {
+            extractAdminToken()?.let { adminSessions.remove(it) }
+            setAdminCookie("", 0)
+            call.respondText("""{"ok":true}""", ContentType.Application.Json)
+        }
+        post("/api/admin/credentials") {
+            val session = requireAdminSession() ?: return@post
+            val auth = adminAuth ?: return@post
+            val body = runCatching {
+                Json.parseToJsonElement(call.receiveText()).jsonObject
+            }.getOrNull()
+            val currentPassword = body?.get("currentPassword")?.jsonPrimitive?.content.orEmpty()
+            if (!verifyCredential(currentPassword, auth.passwordSalt, auth.passwordHash)) {
+                call.respondText(
+                    """{"ok":false,"error":"当前管理员密码不正确"}""",
+                    ContentType.Application.Json,
+                    HttpStatusCode.Forbidden,
+                )
+                return@post
+            }
+            val newUsername = body?.get("newUsername")?.jsonPrimitive?.content?.trim().orEmpty()
+                .ifBlank { auth.username }
+            val newPassword = body?.get("newPassword")?.jsonPrimitive?.content.orEmpty()
+            val wantEntryEnabled = body?.get("panelEntryEnabled")?.jsonPrimitive?.content?.toBooleanStrictOrNull()
+                ?: auth.panelEntryEnabled
+            val rawEntryPath = body?.get("panelEntryPath")?.jsonPrimitive?.content?.trim().orEmpty()
+            if (newUsername.length !in 2..32) {
+                call.respondText(
+                    """{"ok":false,"error":"管理员账号长度需要 2–32 位"}""",
+                    ContentType.Application.Json,
+                    HttpStatusCode.BadRequest,
+                )
+                return@post
+            }
+            if (newPassword.isNotEmpty() && newPassword.length < 4) {
+                call.respondText(
+                    """{"ok":false,"error":"新管理员密码至少需要 4 位"}""",
+                    ContentType.Application.Json,
+                    HttpStatusCode.BadRequest,
+                )
+                return@post
+            }
+            val finalEntryPath = if (wantEntryEnabled) {
+                val candidate = rawEntryPath.ifBlank { auth.panelEntryPath }
+                val checked = validatePanelEntryPath(candidate)
+                if (checked.isFailure) {
+                    val err = checked.exceptionOrNull()?.message ?: "面板安全口令格式不正确"
+                    call.respondText(
+                        buildJsonObject { put("ok", false); put("error", err) }.toString(),
+                        ContentType.Application.Json,
+                        HttpStatusCode.BadRequest,
+                    )
+                    return@post
+                }
+                checked.getOrThrow()
+            } else {
+                ""
+            }
+            val (pSalt, pHash) = if (newPassword.isNotEmpty()) hashCredential(newPassword) else auth.passwordSalt to auth.passwordHash
+            val updated = AdminAuthConfig(
+                username = newUsername,
+                passwordSalt = pSalt,
+                passwordHash = pHash,
+                panelEntryEnabled = wantEntryEnabled,
+                panelEntryPath = finalEntryPath,
+            )
+            val entryChanged = updated.panelEntryEnabled != auth.panelEntryEnabled || updated.panelEntryPath != auth.panelEntryPath
+            adminAuth = updated
+            saveAdminAuth(updated)
+            if (entryChanged) {
+                panelEntryCookieToken = randomTokenHex(24)
+                if (updated.panelEntryEnabled) {
+                    setPanelEntryCookie(panelEntryCookieToken, (ADMIN_SESSION_TTL_MS / 1000L).toInt())
+                } else {
+                    setPanelEntryCookie("", 0)
+                }
+            }
+            session.username = newUsername
+            adminSessions.keys.removeIf { it != session.token }
+            log.info(
+                "Web 控制台安全设置已更新：user={} entry={}",
+                newUsername,
+                if (updated.panelEntryEnabled) "/${updated.panelEntryPath}" else "/",
+            )
+            val payload = buildJsonObject {
+                put("ok", true)
+                put("username", newUsername)
+                put("panelEntryEnabled", updated.panelEntryEnabled)
+                put("panelEntryPath", updated.panelEntryPath)
+            }
+            call.respondText(payload.toString(), ContentType.Application.Json)
+        }
         get("/api/notice") {
             call.respondText(noticePayload().toString(), ContentType.Application.Json)
         }
         post("/api/notice") {
+            if (requireAdminSession() == null) return@post
             val body = runCatching {
                 Json.parseToJsonElement(call.receiveText()).jsonObject
             }.getOrNull()
@@ -500,6 +1018,7 @@ private fun Application.installServer() {
             call.respondBytes(bytes, noticeImageContentType(image.name))
         }
         post("/api/notice/images") {
+            if (requireAdminSession() == null) return@post
             val body = runCatching {
                 Json.parseToJsonElement(call.receiveText()).jsonObject
             }.getOrNull()
@@ -539,6 +1058,7 @@ private fun Application.installServer() {
             call.respondText(noticePayload().toString(), ContentType.Application.Json)
         }
         delete("/api/notice/images/{name}") {
+            if (requireAdminSession() == null) return@delete
             val file = noticeImageFile(call.parameters["name"].orEmpty())
             if (file == null || !file.isFile || !file.delete()) {
                 call.respondText(
@@ -552,6 +1072,7 @@ private fun Application.installServer() {
             call.respondText(noticePayload().toString(), ContentType.Application.Json)
         }
         get("/api/rooms") {
+            if (requireAdminSession() == null) return@get
             val payload = buildJsonObject {
                 put("rooms", buildJsonArray {
                     rooms.values.sortedByDescending { it.createdAt }.forEach { add(roomSummary(it)) }
@@ -560,6 +1081,7 @@ private fun Application.installServer() {
             call.respondText(payload.toString(), ContentType.Application.Json)
         }
         post("/api/rooms/begin") {
+            if (requireAdminSession() == null) return@post
             val body = runCatching {
                 Json.parseToJsonElement(call.receiveText()).jsonObject
             }.getOrNull()
@@ -588,6 +1110,7 @@ private fun Application.installServer() {
             call.respondText(payload.toString(), ContentType.Application.Json)
         }
         post("/api/rooms/{code}/totp/begin") {
+            if (requireAdminSession() == null) return@post
             val code = call.parameters["code"].orEmpty()
             val room = rooms[code]
             if (room == null || !room.persistent || room.publicRoom) {
@@ -613,6 +1136,7 @@ private fun Application.installServer() {
             call.respondText(payload.toString(), ContentType.Application.Json)
         }
         post("/api/totp/confirm") {
+            if (requireAdminSession() == null) return@post
             val body = runCatching {
                 Json.parseToJsonElement(call.receiveText()).jsonObject
             }.getOrNull()
@@ -685,6 +1209,7 @@ private fun Application.installServer() {
             call.respondText(payload.toString(), ContentType.Application.Json)
         }
         delete("/api/rooms/{code}") {
+            if (requireAdminSession() == null) return@delete
             val code = call.parameters["code"].orEmpty()
             if (rooms[code]?.publicRoom == true) {
                 call.respondText(
@@ -714,6 +1239,7 @@ private fun Application.installServer() {
             call.respondText("""{"ok":true}""", ContentType.Application.Json)
         }
         get("/api/rooms/{code}/chat/export") {
+            if (requireAdminSession() == null) return@get
             val code = call.parameters["code"].orEmpty().trim()
             val room = rooms[code]
             if (room == null) {
@@ -791,6 +1317,23 @@ private fun Application.installServer() {
             call.respondText(payload.toString(), ContentType.Application.Json)
         }
         webSocket("/ws") { handleSession() }
+        // 面板 GUI 路径安全入口（例如 /my-panel）：必须放在固定路由之后以免截获内置接口。
+        val handlePanelEntry: suspend io.ktor.server.routing.RoutingContext.() -> Unit = {
+            val segment = call.parameters["entry"].orEmpty().trim().lowercase()
+            val auth = adminAuth
+            if (auth != null && auth.panelEntryEnabled && auth.panelEntryPath.isNotBlank()) {
+                if (constantTimeEquals(segment, auth.panelEntryPath)) {
+                    setPanelEntryCookie(panelEntryCookieToken, (ADMIN_SESSION_TTL_MS / 1000L).toInt())
+                    call.respondText(webHtml, ContentType.Text.Html)
+                } else {
+                    call.respondText(panelBlockedHtml, ContentType.Text.Html, HttpStatusCode.Forbidden)
+                }
+            } else {
+                call.respondText("Not Found", ContentType.Text.Plain, HttpStatusCode.NotFound)
+            }
+        }
+        get("/{entry}") { handlePanelEntry() }
+        get("/{entry}/") { handlePanelEntry() }
     }
 }
 
@@ -800,6 +1343,18 @@ private class Member(
     val session: io.ktor.server.websocket.DefaultWebSocketServerSession,
     var isHost: Boolean,
 )
+
+private data class ServerQueueItem(
+    val itemId: String,
+    val source: String,
+    val id: String,
+    val mediaId: String,
+    val addedById: String,
+    val addedByName: String,
+    val addedAt: Long,
+)
+
+private fun nextQueueItemId(): String = "q${queueItemSequence.incrementAndGet()}"
 
 private class Room(
     val code: String,
@@ -817,12 +1372,38 @@ private class Room(
     var hostName: String = ""
     var memberControl: Boolean = true
     var addControl: Boolean = true
-    var stateJson: String? = null
+    /** 是否允许普通成员直接点播/插播切歌；关闭时点击歌曲自动转为加入待播队尾。 */
+    var playNowControl: Boolean = false
     var queueRev: Int = 0
-    var queue: String = ""
+    val queueItems = mutableListOf<ServerQueueItem>()
+    var currentItemId: String = ""
+    /** 每次切歌或重新从头开播自增，用于客户端区分同曲连播/单曲循环重启与普通进度同步。 */
+    var playSeq: Long = 0L
+    var playing: Boolean = false
+    var positionMs: Long = 0L
+    var positionAtMs: Long = 0L
+    var repeatMode: String = "ALL"
+    var shuffle: Boolean = false
     val members = LinkedHashMap<String, Member>()
     /** 内置聊天记录缓冲（无聊天插件或插件未实现导出时使用）。 */
     val chatLog = ArrayDeque<RoomChatMessage>()
+
+    fun projectedPositionMsLocked(now: Long): Long {
+        if (currentItemId.isBlank()) return 0L
+        if (!playing || positionAtMs <= 0L) return positionMs.coerceAtLeast(0L)
+        val elapsed = (now - positionAtMs).coerceIn(0L, 600_000L)
+        return (positionMs + elapsed).coerceAtLeast(0L)
+    }
+
+    fun resetPlaybackAndQueueLocked() {
+        queueItems.clear()
+        currentItemId = ""
+        playSeq++
+        playing = false
+        positionMs = 0L
+        positionAtMs = 0L
+        queueRev++
+    }
 }
 
 // ---------------------------------------------------------------- 房间聊天（内置转发 + 服务端插件）
@@ -1084,27 +1665,7 @@ private suspend fun io.ktor.server.websocket.DefaultWebSocketServerSession.handl
             val text = frame.readText()
             val obj = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return@consumeEach
             when (obj["type"]?.jsonPrimitive?.content) {
-                "state" -> {
-                    if (!room.members[uid]?.isHost.orFalse()) return@consumeEach
-                    room.stateJson = text
-                    broadcast(room, text, except = uid)
-                }
-                "queue" -> {
-                    if (!room.members[uid]?.isHost.orFalse()) return@consumeEach
-                    room.queueRev = obj["rev"]?.jsonPrimitive?.content?.toIntOrNull() ?: (room.queueRev + 1)
-                    room.queue = obj["tracks"]?.jsonPrimitive?.content.orEmpty()
-                    broadcast(room, text, except = uid)
-                }
-                "req" -> {
-                    val member = room.members[uid] ?: return@consumeEach
-                    if (member.isHost) return@consumeEach
-                    val op = obj["req"]?.jsonObject?.get("op")?.jsonPrimitive?.content
-                    val allowed = if (op == "ADD_TRACK") room.addControl else room.memberControl
-                    if (!allowed) return@consumeEach
-                    // 请求只转给一位房主；其他成员不需要看到 / 处理别人的控制请求。
-                    val host = synchronized(room) { room.members.values.firstOrNull { it.isHost } }
-                    if (host != null) runCatching { host.session.send(text) }
-                }
+                "room_cmd" -> handleRoomCommand(room, uid, obj, this)
                 "chat" -> {
                     val sender = room.members[uid] ?: return@consumeEach
                     val rawText = obj["text"]?.jsonPrimitive?.content.orEmpty().trim()
@@ -1161,13 +1722,24 @@ private suspend fun io.ktor.server.websocket.DefaultWebSocketServerSession.handl
                     }
                 }
                 "allow" -> {
-                    if (!room.members[uid]?.isHost.orFalse()) return@consumeEach
-                    room.memberControl = obj["value"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
+                    if (!synchronized(room) { room.members[uid]?.isHost.orFalse() }) return@consumeEach
+                    synchronized(room) {
+                        room.memberControl = obj["value"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
+                    }
                     broadcastMembers(room)
                 }
                 "allowAdd" -> {
-                    if (!room.members[uid]?.isHost.orFalse()) return@consumeEach
-                    room.addControl = obj["value"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
+                    if (!synchronized(room) { room.members[uid]?.isHost.orFalse() }) return@consumeEach
+                    synchronized(room) {
+                        room.addControl = obj["value"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
+                    }
+                    broadcastMembers(room)
+                }
+                "allowPlayNow" -> {
+                    if (!synchronized(room) { room.members[uid]?.isHost.orFalse() }) return@consumeEach
+                    synchronized(room) {
+                        room.playNowControl = obj["value"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false
+                    }
                     broadcastMembers(room)
                 }
                 "ping" -> send("""{"type":"pong","t":${obj["t"]?.jsonPrimitive?.content ?: "0"}}""")
@@ -1181,7 +1753,8 @@ private suspend fun io.ktor.server.websocket.DefaultWebSocketServerSession.handl
         if (hostGone) {
             if (room.requiresTotp && rooms[code] === room) {
                 // TOTP 房间允许多个房主：主房主离开时交给下一位已验证成员；
-                // 一个房主都不在时也只清空播放状态，普通成员可以继续留在房间里。
+                // 一个房主都不在时清空播放状态和房间队列，普通成员可以继续留在房间里。
+                var resetQueuePayload: String? = null
                 val nextHost = synchronized(room) {
                     val remaining = room.members.values.firstOrNull { it.isHost }
                     if (remaining != null) {
@@ -1190,14 +1763,14 @@ private suspend fun io.ktor.server.websocket.DefaultWebSocketServerSession.handl
                     } else {
                         room.hostId = ""
                         room.hostName = ""
-                        room.stateJson = null
-                        room.queue = ""
-                        room.queueRev = 0
+                        room.resetPlaybackAndQueueLocked()
+                        resetQueuePayload = queueSyncPayloadLocked(room)
                     }
                     remaining
                 }
                 if (nextHost == null) {
                     log.info("TOTP 房间暂无房主，普通成员继续留在房间 room={} members={}", code, room.members.size)
+                    resetQueuePayload?.let { broadcast(room, it, except = null) }
                 } else {
                     log.info("TOTP 房间房主移交：{} -> {} ({})", uid, nextHost.id, nextHost.name)
                 }
@@ -1206,29 +1779,29 @@ private suspend fun io.ktor.server.websocket.DefaultWebSocketServerSession.handl
                 // 公共房间不关闭：把房主交给下一位成员，播放状态和队列原样保留。
                 val next = synchronized(room) {
                     room.members.values.forEach { it.isHost = false }
-                    room.members.values.firstOrNull()?.also { candidate ->
-                        candidate.isHost = true
-                        room.hostId = candidate.id
-                        room.hostName = candidate.name
+                    val candidate = room.members.values.firstOrNull()?.also {
+                        it.isHost = true
+                        room.hostId = it.id
+                        room.hostName = it.name
                     }
+                    if (candidate == null) {
+                        room.hostId = ""
+                        room.hostName = ""
+                        room.resetPlaybackAndQueueLocked()
+                    }
+                    candidate
                 }
-                if (next == null) {
-                    room.hostId = ""
-                    room.hostName = ""
-                    room.stateJson = null
-                    room.queue = ""
-                    room.queueRev = 0
-                } else {
+                if (next != null) {
                     log.info("公共房间房主移交：{} -> {} ({})", uid, next.id, next.name)
                 }
                 broadcastMembers(room)
             } else if (room.persistent) {
                 if (rooms[code] === room) {
-                    room.hostId = ""
-                    room.hostName = ""
-                    room.stateJson = null
-                    room.queue = ""
-                    room.queueRev = 0
+                    synchronized(room) {
+                        room.hostId = ""
+                        room.hostName = ""
+                        room.resetPlaybackAndQueueLocked()
+                    }
                     broadcast(room, """{"type":"closed","reason":"房主已离开，房间仍保留"}""", except = null)
                     val targets = synchronized(room) { room.members.values.toList() }
                     for (member in targets) {
@@ -1250,20 +1823,453 @@ private suspend fun io.ktor.server.websocket.DefaultWebSocketServerSession.handl
     }
 }
 
-private fun welcomeMessage(room: Room, uid: String, isHost: Boolean, hostSecret: String? = null): String = buildJsonObject {
-    put("type", "welcome")
-    put("room", room.code)
-    put("uid", uid)
-    put("host", isHost)
-    put("totp", room.requiresTotp)
-    put("memberControl", room.memberControl)
-    put("addControl", room.addControl)
-    put("members", memberArray(room))
-    hostSecret?.takeIf { isHost }?.let { put("hostSecret", it) }
-    room.stateJson?.let { raw -> Json.parseToJsonElement(raw).jsonObject["state"]?.let { el -> put("state", el) } }
+private fun queueItemsJsonLocked(room: Room): JsonArray = buildJsonArray {
+    room.queueItems.forEach { item ->
+        add(
+            buildJsonObject {
+                put("itemId", item.itemId)
+                put("source", item.source)
+                put("id", item.id)
+                if (item.mediaId.isNotBlank()) put("mediaId", item.mediaId)
+                if (item.addedById.isNotBlank()) put("addedById", item.addedById)
+                if (item.addedByName.isNotBlank()) put("addedByName", item.addedByName)
+                if (item.addedAt > 0L) put("addedAt", item.addedAt)
+            },
+        )
+    }
+}
+
+private fun playbackJsonLocked(room: Room, now: Long = System.currentTimeMillis()): JsonObject = buildJsonObject {
+    put("currentItemId", room.currentItemId)
+    put("playSeq", room.playSeq)
+    put("playing", room.playing)
+    put("pos", room.projectedPositionMsLocked(now))
+    put("at", now)
+    put("repeat", room.repeatMode)
+    put("shuffle", room.shuffle)
     put("queueRev", room.queueRev)
-    if (room.queue.isNotEmpty()) put("queue", room.queue)
+}
+
+private fun queueSyncPayloadLocked(room: Room, now: Long = System.currentTimeMillis()): String = buildJsonObject {
+    put("type", "queue_v2")
+    put("rev", room.queueRev)
+    put("items", queueItemsJsonLocked(room))
+    put("playback", playbackJsonLocked(room, now))
 }.toString()
+
+private fun playbackSyncPayloadLocked(room: Room, now: Long = System.currentTimeMillis()): String = buildJsonObject {
+    put("type", "playback")
+    put("playback", playbackJsonLocked(room, now))
+}.toString()
+
+private fun noticePayload(message: String, isError: Boolean = true): String = buildJsonObject {
+    put("type", "notice")
+    put("level", if (isError) "error" else "info")
+    put("message", message)
+}.toString()
+
+/**
+ * 服务端权威队列与播放指令仲裁：
+ * 所有成员（含多个 TOTP 房主）都发原子指令，由服务端统一鉴权、生成全局唯一 itemId 并广播。
+ */
+private suspend fun handleRoomCommand(
+    room: Room,
+    uid: String,
+    obj: JsonObject,
+    session: io.ktor.server.websocket.DefaultWebSocketServerSession,
+) {
+    val op = obj["op"]?.jsonPrimitive?.content?.uppercase().orEmpty()
+    if (op.isBlank()) return
+    val now = System.currentTimeMillis()
+    var broadcastAll: String? = null
+    var broadcastExceptSender: String? = null
+    var replyNotice: Pair<String, Boolean>? = null
+
+    synchronized(room) {
+        val member = room.members[uid] ?: return
+        val isHost = member.isHost
+
+        fun parseTrack(target: JsonObject): Triple<String, String, String>? {
+            val source = target["source"]?.jsonPrimitive?.content?.trim().orEmpty()
+            val id = target["id"]?.jsonPrimitive?.content?.trim().orEmpty()
+            val mediaId = target["mediaId"]?.jsonPrimitive?.content?.trim().orEmpty()
+            if (source.isBlank() || id.isBlank()) return null
+            return Triple(source, id, mediaId)
+        }
+
+        fun appendToTailLocked(source: String, id: String, mediaId: String): Boolean {
+            if (room.queueItems.size >= MAX_ROOM_QUEUE_SIZE) {
+                replyNotice = "房间队列已达上限（最多 $MAX_ROOM_QUEUE_SIZE 首）" to true
+                return false
+            }
+            val item = ServerQueueItem(
+                itemId = nextQueueItemId(),
+                source = source,
+                id = id,
+                mediaId = mediaId,
+                addedById = member.id,
+                addedByName = member.name,
+                addedAt = now,
+            )
+            room.queueItems.add(item)
+            if (room.currentItemId.isBlank() || room.queueItems.none { it.itemId == room.currentItemId }) {
+                room.currentItemId = item.itemId
+                room.playSeq++
+                room.playing = true
+                room.positionMs = 0L
+                room.positionAtMs = now
+            }
+            room.queueRev++
+            broadcastAll = queueSyncPayloadLocked(room, now)
+            return true
+        }
+
+        when (op) {
+            "ADD_TAIL" -> {
+                if (!isHost && !room.addControl) {
+                    replyNotice = "房主还没有开放成员添加歌曲" to true
+                    return@synchronized
+                }
+                val (source, id, mediaId) = parseTrack(obj) ?: return@synchronized
+                appendToTailLocked(source, id, mediaId)
+            }
+            "PLAY_NOW" -> {
+                val (source, id, mediaId) = parseTrack(obj) ?: return@synchronized
+                if (!isHost && !room.playNowControl) {
+                    if (room.addControl) {
+                        if (appendToTailLocked(source, id, mediaId)) {
+                            replyNotice = "未开放直接点播，已加入待播放队列" to false
+                        }
+                    } else {
+                        replyNotice = "房主还没有开放成员点歌" to true
+                    }
+                    return@synchronized
+                }
+                val curIdx = room.queueItems.indexOfFirst { it.itemId == room.currentItemId }
+                if (curIdx < 0 && room.queueItems.size >= MAX_ROOM_QUEUE_SIZE) {
+                    replyNotice = "房间队列已达上限（最多 $MAX_ROOM_QUEUE_SIZE 首）" to true
+                    return@synchronized
+                }
+                val item = ServerQueueItem(
+                    itemId = nextQueueItemId(),
+                    source = source,
+                    id = id,
+                    mediaId = mediaId,
+                    addedById = member.id,
+                    addedByName = member.name,
+                    addedAt = now,
+                )
+                if (curIdx >= 0) {
+                    // 直接点播只替换当前正在播放的这一条实例，保留前后待播队列不清空也不堆积。
+                    room.queueItems[curIdx] = item
+                } else {
+                    room.queueItems.add(item)
+                }
+                room.currentItemId = item.itemId
+                room.playSeq++
+                room.playing = true
+                room.positionMs = 0L
+                room.positionAtMs = now
+                room.queueRev++
+                broadcastAll = queueSyncPayloadLocked(room, now)
+            }
+            "PLAY_ITEM" -> {
+                if (!isHost && !room.playNowControl) {
+                    replyNotice = "房主还没有开放成员直接点播" to true
+                    return@synchronized
+                }
+                val itemId = obj["itemId"]?.jsonPrimitive?.content?.trim().orEmpty()
+                if (itemId.isBlank() || room.queueItems.none { it.itemId == itemId }) {
+                    replyNotice = "该歌曲已不在房间队列中" to false
+                    return@synchronized
+                }
+                room.currentItemId = itemId
+                room.playSeq++
+                room.playing = true
+                room.positionMs = 0L
+                room.positionAtMs = now
+                broadcastAll = playbackSyncPayloadLocked(room, now)
+            }
+            "REPLACE_QUEUE" -> {
+                if (!isHost) {
+                    replyNotice = "仅房主可替换整个房间队列" to true
+                    return@synchronized
+                }
+                val rawTracks = obj["tracks"] as? JsonArray ?: return@synchronized
+                val items = rawTracks.take(MAX_ROOM_QUEUE_SIZE).mapNotNull { el ->
+                    val t = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
+                    val (source, id, mediaId) = parseTrack(t) ?: return@mapNotNull null
+                    ServerQueueItem(
+                        itemId = nextQueueItemId(),
+                        source = source,
+                        id = id,
+                        mediaId = mediaId,
+                        addedById = member.id,
+                        addedByName = member.name,
+                        addedAt = now,
+                    )
+                }
+                if (items.isEmpty()) return@synchronized
+                val startIndex = (obj["startIndex"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0)
+                    .coerceIn(0, items.lastIndex)
+                obj["shuffle"]?.jsonPrimitive?.content?.toBooleanStrictOrNull()?.let { room.shuffle = it }
+                room.queueItems.clear()
+                room.queueItems.addAll(items)
+                room.currentItemId = items[startIndex].itemId
+                room.playSeq++
+                room.playing = true
+                room.positionMs = 0L
+                room.positionAtMs = now
+                room.queueRev++
+                broadcastAll = queueSyncPayloadLocked(room, now)
+            }
+            "REMOVE_ITEM" -> {
+                val itemId = obj["itemId"]?.jsonPrimitive?.content?.trim().orEmpty()
+                val idx = room.queueItems.indexOfFirst { it.itemId == itemId }
+                if (idx < 0) return@synchronized
+                val target = room.queueItems[idx]
+                if (!isHost) {
+                    if (target.addedById != member.id) {
+                        replyNotice = "只能移除自己点的歌曲" to true
+                        return@synchronized
+                    }
+                    if (target.itemId == room.currentItemId && !room.memberControl && !room.playNowControl) {
+                        replyNotice = "正在播放中的歌曲仅房主可移除" to true
+                        return@synchronized
+                    }
+                }
+                val wasCurrent = target.itemId == room.currentItemId
+                val wasPlaying = room.playing
+                room.queueItems.removeAt(idx)
+                if (wasCurrent) {
+                    if (room.queueItems.isEmpty()) {
+                        room.currentItemId = ""
+                        room.playSeq++
+                        room.playing = false
+                        room.positionMs = 0L
+                        room.positionAtMs = now
+                    } else {
+                        val nextIdx = when {
+                            idx < room.queueItems.size -> idx
+                            room.repeatMode == "ALL" -> 0
+                            else -> room.queueItems.lastIndex
+                        }
+                        room.currentItemId = room.queueItems[nextIdx].itemId
+                        room.playSeq++
+                        room.playing = wasPlaying
+                        room.positionMs = 0L
+                        room.positionAtMs = now
+                    }
+                }
+                room.queueRev++
+                broadcastAll = queueSyncPayloadLocked(room, now)
+            }
+            "CLEAR_QUEUE" -> {
+                if (!isHost) {
+                    replyNotice = "仅房主可清空房间队列" to true
+                    return@synchronized
+                }
+                val upcomingOnly = obj["upcomingOnly"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false
+                if (upcomingOnly) {
+                    val curIdx = room.queueItems.indexOfFirst { it.itemId == room.currentItemId }
+                    if (curIdx >= 0) {
+                        if (curIdx < room.queueItems.lastIndex) {
+                            room.queueItems.subList(curIdx + 1, room.queueItems.size).clear()
+                        }
+                    } else {
+                        room.queueItems.clear()
+                        room.currentItemId = ""
+                        room.playSeq++
+                        room.playing = false
+                        room.positionMs = 0L
+                        room.positionAtMs = now
+                    }
+                } else {
+                    room.queueItems.clear()
+                    room.currentItemId = ""
+                    room.playSeq++
+                    room.playing = false
+                    room.positionMs = 0L
+                    room.positionAtMs = now
+                }
+                room.queueRev++
+                broadcastAll = queueSyncPayloadLocked(room, now)
+            }
+            "TOGGLE" -> {
+                if (!isHost && !room.memberControl) {
+                    replyNotice = "房主还没有开放播放控制" to true
+                    return@synchronized
+                }
+                val wantPlay = obj["playing"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: !room.playing
+                val clientPos = obj["pos"]?.jsonPrimitive?.longOrNull
+                if (room.currentItemId.isBlank() || room.queueItems.none { it.itemId == room.currentItemId }) {
+                    if (room.queueItems.isEmpty()) return@synchronized
+                    room.currentItemId = room.queueItems.first().itemId
+                    room.playSeq++
+                    room.playing = wantPlay
+                    room.positionMs = 0L
+                    room.positionAtMs = now
+                } else {
+                    room.playing = wantPlay
+                    room.positionMs = (clientPos ?: room.projectedPositionMsLocked(now)).coerceAtLeast(0L)
+                    room.positionAtMs = now
+                }
+                broadcastAll = playbackSyncPayloadLocked(room, now)
+            }
+            "SEEK" -> {
+                if (!isHost && !room.memberControl) {
+                    replyNotice = "房主还没有开放播放控制" to true
+                    return@synchronized
+                }
+                if (room.currentItemId.isBlank()) return@synchronized
+                val pos = (obj["pos"]?.jsonPrimitive?.longOrNull ?: 0L).coerceAtLeast(0L)
+                room.positionMs = pos
+                room.positionAtMs = now
+                broadcastAll = playbackSyncPayloadLocked(room, now)
+            }
+            "NEXT" -> {
+                val auto = obj["auto"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false
+                val fromItemId = obj["fromItemId"]?.jsonPrimitive?.content?.trim().orEmpty()
+                if (auto) {
+                    if (!isHost) return@synchronized
+                    // 幂等保护：多个 TOTP 房主几乎同时播完时，只有第一个到达的切歌请求生效。
+                    if (fromItemId.isNotBlank() && fromItemId != room.currentItemId) return@synchronized
+                } else if (!isHost && !room.memberControl) {
+                    replyNotice = "房主还没有开放播放控制" to true
+                    return@synchronized
+                }
+                val size = room.queueItems.size
+                if (size == 0) {
+                    room.currentItemId = ""
+                    room.playing = false
+                    room.positionMs = 0L
+                    room.positionAtMs = now
+                    broadcastAll = playbackSyncPayloadLocked(room, now)
+                    return@synchronized
+                }
+                if (auto && room.repeatMode == "ONE" && room.currentItemId.isNotBlank()) {
+                    room.playSeq++
+                    room.playing = true
+                    room.positionMs = 0L
+                    room.positionAtMs = now
+                    broadcastAll = playbackSyncPayloadLocked(room, now)
+                    return@synchronized
+                }
+                val curIdx = room.queueItems.indexOfFirst { it.itemId == room.currentItemId }
+                val nextIdx = when {
+                    room.shuffle && size > 1 -> {
+                        var pick = curIdx
+                        repeat(8) {
+                            val candidate = (0 until size).random()
+                            if (candidate != curIdx) {
+                                pick = candidate
+                                return@repeat
+                            }
+                        }
+                        if (pick == curIdx) (curIdx + 1) % size else pick
+                    }
+                    else -> {
+                        val raw = if (curIdx < 0) 0 else curIdx + 1
+                        when {
+                            raw in 0 until size -> raw
+                            room.repeatMode == "ALL" -> 0
+                            else -> {
+                                if (auto) {
+                                    room.playing = false
+                                    room.positionAtMs = now
+                                    broadcastAll = playbackSyncPayloadLocked(room, now)
+                                } else {
+                                    replyNotice = "已经是队列最后一首了" to false
+                                }
+                                return@synchronized
+                            }
+                        }
+                    }
+                }
+                room.currentItemId = room.queueItems[nextIdx].itemId
+                room.playSeq++
+                room.playing = true
+                room.positionMs = 0L
+                room.positionAtMs = now
+                broadcastAll = playbackSyncPayloadLocked(room, now)
+            }
+            "PREV" -> {
+                if (!isHost && !room.memberControl) {
+                    replyNotice = "房主还没有开放播放控制" to true
+                    return@synchronized
+                }
+                val size = room.queueItems.size
+                if (size == 0) return@synchronized
+                val curIdx = room.queueItems.indexOfFirst { it.itemId == room.currentItemId }
+                val prevIdx = when {
+                    curIdx > 0 -> curIdx - 1
+                    room.repeatMode == "ALL" -> size - 1
+                    else -> 0
+                }
+                room.currentItemId = room.queueItems[prevIdx].itemId
+                room.playSeq++
+                room.playing = true
+                room.positionMs = 0L
+                room.positionAtMs = now
+                broadcastAll = playbackSyncPayloadLocked(room, now)
+            }
+            "SET_MODE" -> {
+                if (!isHost && !room.memberControl) {
+                    replyNotice = "房主还没有开放播放控制" to true
+                    return@synchronized
+                }
+                obj["repeat"]?.jsonPrimitive?.content?.uppercase()
+                    ?.takeIf { it == "OFF" || it == "ALL" || it == "ONE" }
+                    ?.let { room.repeatMode = it }
+                obj["shuffle"]?.jsonPrimitive?.content?.toBooleanStrictOrNull()?.let { room.shuffle = it }
+                broadcastAll = playbackSyncPayloadLocked(room, now)
+            }
+            "HEARTBEAT" -> {
+                if (!isHost) return@synchronized
+                if (room.hostId.isBlank() || !room.members.containsKey(room.hostId)) {
+                    room.hostId = uid
+                    room.hostName = member.name
+                }
+                if (room.hostId != uid) return@synchronized
+                val itemId = obj["currentItemId"]?.jsonPrimitive?.content?.trim().orEmpty()
+                val isPlaying = obj["playing"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false
+                val pos = obj["pos"]?.jsonPrimitive?.longOrNull ?: return@synchronized
+                if (itemId.isNotBlank() && itemId == room.currentItemId && isPlaying == room.playing) {
+                    room.positionMs = pos.coerceAtLeast(0L)
+                    room.positionAtMs = now
+                    broadcastExceptSender = playbackSyncPayloadLocked(room, now)
+                }
+            }
+        }
+    }
+
+    replyNotice?.let { (message, isError) ->
+        runCatching { session.send(noticePayload(message, isError)) }
+    }
+    broadcastAll?.let { broadcast(room, it, except = null) }
+    broadcastExceptSender?.let { broadcast(room, it, except = uid) }
+}
+
+private fun welcomeMessage(room: Room, uid: String, isHost: Boolean, hostSecret: String? = null): String =
+    synchronized(room) {
+        val now = System.currentTimeMillis()
+        buildJsonObject {
+            put("type", "welcome")
+            put("room", room.code)
+            put("uid", uid)
+            put("host", isHost)
+            put("hostId", room.hostId)
+            put("totp", room.requiresTotp)
+            put("memberControl", room.memberControl)
+            put("addControl", room.addControl)
+            put("playNowControl", room.playNowControl)
+            put("members", memberArray(room))
+            hostSecret?.takeIf { isHost }?.let { put("hostSecret", it) }
+            put("queueRev", room.queueRev)
+            put("queueItems", queueItemsJsonLocked(room))
+            put("playback", playbackJsonLocked(room, now))
+        }.toString()
+    }
 
 private fun memberArray(room: Room) = buildJsonArray {
     room.members.values.forEach { member ->
@@ -1278,14 +2284,17 @@ private fun memberArray(room: Room) = buildJsonArray {
 }
 
 private suspend fun broadcastMembers(room: Room) {
-    val payload = buildJsonObject {
-        put("type", "members")
-        put("totp", room.requiresTotp)
-        put("memberControl", room.memberControl)
-        put("addControl", room.addControl)
-        put("hostId", room.hostId)
-        put("members", memberArray(room))
-    }.toString()
+    val payload = synchronized(room) {
+        buildJsonObject {
+            put("type", "members")
+            put("totp", room.requiresTotp)
+            put("memberControl", room.memberControl)
+            put("addControl", room.addControl)
+            put("playNowControl", room.playNowControl)
+            put("hostId", room.hostId)
+            put("members", memberArray(room))
+        }.toString()
+    }
     broadcast(room, payload, except = null)
 }
 

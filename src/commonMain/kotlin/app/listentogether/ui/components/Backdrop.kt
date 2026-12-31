@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
@@ -64,8 +65,22 @@ fun rememberCoverMood(coverUrl: String, enabled: Boolean): CoverMoodState {
     val active = enabled && moodPlugin != null && app.config.moodBackdropEnabled
     val intensity = app.config.moodBackdropIntensity.coerceIn(0.4f, 1.6f)
 
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, coverUrl) {
-        value = if (coverUrl.isBlank()) null else runCatching { loader.load(coverUrl) }.getOrNull()
+    val cachedBitmap = remember(coverUrl, loader) {
+        if (coverUrl.isBlank()) null else loader.peek(coverUrl)
+    }
+    val bitmap by produceState<ImageBitmap?>(initialValue = cachedBitmap, coverUrl) {
+        if (coverUrl.isBlank()) {
+            value = null
+            return@produceState
+        }
+        val hit = loader.peek(coverUrl)
+        if (hit != null) {
+            value = hit
+            return@produceState
+        }
+        // 切歌时新封面尚未到达，立刻清掉上一首封面，避免氛围背景短暂残留旧图。
+        value = null
+        value = runCatching { loader.load(coverUrl) }.getOrNull()
     }
 
     val palette by produceState<BackdropMoodPalette?>(
@@ -181,7 +196,7 @@ fun Backdrop(
 
         AppTheme.GLASS -> {
             if (transparent && acrylic) {
-                Box(Modifier.fillMaxSize().background(Color(0x550B0912))) {
+                Box(Modifier.fillMaxSize().background(Color(0xA60B0912))) {
                     Glow(
                         primary = glowPrimary,
                         secondary = glowSecondary,
@@ -239,7 +254,7 @@ fun Backdrop(
 
         AppTheme.LIGHT -> {
             val fill = when {
-                transparent && acrylic -> Color(0x4DFFFFFF)
+                transparent && acrylic -> Color(0xC8F7F4FC)
                 transparent -> Color(0xF2F2EFF7)
                 else -> AppColors.bg
             }

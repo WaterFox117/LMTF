@@ -13,6 +13,10 @@ interface Storage {
     fun writeText(name: String, text: String)
     /** 返回一个缓存文件路径（父目录会被创建）。 */
     fun cachePath(name: String): String
+    /** 当前实际生效的缓存目录。 */
+    fun cacheDir(): String = "${appDir()}/cache"
+    /** 更改自定义缓存目录；传空串恢复默认 `<appDir>/cache`。返回目录是否可写生效。 */
+    fun setCacheDir(path: String): Boolean = false
     fun cacheSizeBytes(): Long
     fun clearCache()
 }
@@ -50,6 +54,15 @@ data class AppConfig(
     /** 音乐情绪沉浸插件设置（仅安装 mood-backdrop-plugin 后生效）。 */
     val moodBackdropEnabled: Boolean = true,
     val moodBackdropIntensity: Float = 1.0f,
+    /** 季节主题装扮插件设置（仅安装并启用季节插件如 season-snow-plugin 后生效）。 */
+    val seasonThemeEnabled: Boolean = true,
+    val seasonSnowDensity: Float = 1.0f,
+    /** 在设置中手动禁用的插件 ID 列表（实时生效，无需删除 jar）。 */
+    val disabledPlugins: List<String> = emptyList(),
+    /** 自定义缓存目录；空串表示使用默认 `<appDir>/cache`。 */
+    val cacheDir: String = "",
+    /** 按下播放/恢复前先送出极短静音流唤醒休眠中的蓝牙耳机，避免前奏被吞。 */
+    val bluetoothWakeupEnabled: Boolean = true,
     val quality: String = "exhigh",
     /** 设置页上次停留的分组（账号/播放/外观/一起听/关于）。 */
     val settingsSection: Int = 0,

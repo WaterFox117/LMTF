@@ -51,4 +51,7 @@ interface AudioEngine {
 
     /** 插件注册的 PCM 后处理器；不支持后处理的实现可以不覆写。 */
     fun setAudioProcessors(processors: List<app.listentogether.core.plugin.AudioProcessor>) {}
+
+    /** 按下播放或恢复前播放极短静音以唤醒休眠中的蓝牙耳机，避免前奏开头被截断。 */
+    fun setBluetoothWakeupEnabled(enabled: Boolean) {}
 }

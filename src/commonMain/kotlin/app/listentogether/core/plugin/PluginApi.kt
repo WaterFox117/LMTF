@@ -55,6 +55,9 @@ interface PluginContext {
 
     /** 注册音乐情绪沉浸背景扩展；安装后在「设置 → 外观」出现开关与浓度设置。 */
     fun registerBackdropMood(plugin: BackdropMoodPlugin)
+
+    /** 注册季节主题装扮扩展（如底部播放胶囊落雪与积雪）；安装后在「设置 → 外观」可调节。 */
+    fun registerSeasonTheme(plugin: SeasonThemePlugin) {}
 }
 
 /**
@@ -149,6 +152,37 @@ interface BackdropMoodPlugin {
 
 open class BackdropMoodAdapter : BackdropMoodPlugin {
     override fun extractMood(argbPixels: IntArray, width: Int, height: Int, isLight: Boolean): BackdropMoodPalette? = null
+}
+
+/** 底部播放胶囊上的季节主题装扮参数（由季节主题插件提供，宿主负责动画绘制）。 */
+data class SeasonCapsuleTheme(
+    /** 主题类型标识：当前内置 "snow"（冬日落雪与胶囊顶部积雪）。 */
+    val kind: String = "snow",
+    /** 飘落粒子数量（建议 18..64）。 */
+    val particleCount: Int = 36,
+    /** 是否在播放胶囊顶边铺设起伏积雪帽。 */
+    val showTopDrift: Boolean = true,
+    /** 顶部积雪高度（dp，建议 6f..14f）。 */
+    val driftHeightDp: Float = 9.5f,
+    /** 胶囊上方飘雪呼吸空间高度（dp）。 */
+    val skyHeightDp: Float = 44f,
+    /** 粒子下落速度倍率。 */
+    val speedScale: Float = 1.0f,
+)
+
+/**
+ * 季节主题插件扩展点（客户端可选插件）。
+ *
+ * 安装并启用后，在底部播放胶囊卡片（PlayerBar）上渲染季节落雪与积雪装扮。
+ */
+interface SeasonThemePlugin {
+    val title: String get() = "冬日落雪 · 季节主题"
+    val description: String get() = "在底部播放胶囊上方飘落细雪并覆上一层柔和起伏积雪，营造冬日氛围。"
+    fun capsuleTheme(isLight: Boolean): SeasonCapsuleTheme
+}
+
+open class SeasonThemeAdapter : SeasonThemePlugin {
+    override fun capsuleTheme(isLight: Boolean): SeasonCapsuleTheme = SeasonCapsuleTheme()
 }
 
 /**

@@ -1,6 +1,8 @@
 package app.listentogether.core.party
 
 import app.listentogether.core.MusicSource
+import app.listentogether.core.QueueItem
+import app.listentogether.core.RepeatMode
 import app.listentogether.core.Track
 import kotlinx.coroutines.flow.StateFlow
 
@@ -21,23 +23,17 @@ data class PartyChatMessage(
     val fromId: String = "",
 )
 
-/** 房主在某一时刻的播放状态。atEpochMs 使用房主本机时间。 */
+/** 房间当前的权威播放与队列快照。 */
 data class PartySnapshot(
     val track: Track? = null,
+    val currentItemId: String = "",
+    val playSeq: Long = 0L,
     val positionMs: Long = 0L,
     val playing: Boolean = false,
-    val queue: List<Track> = emptyList(),
+    val queue: List<QueueItem> = emptyList(),
+    val repeat: RepeatMode = RepeatMode.ALL,
+    val shuffle: Boolean = false,
     val atEpochMs: Long = 0L,
-)
-
-enum class PartyCommandKind { PLAY_TRACK, ADD_TRACK, TOGGLE, SEEK, NEXT, PREV }
-
-data class PartyCommand(
-    val kind: PartyCommandKind,
-    val track: Track? = null,
-    val queue: List<Track> = emptyList(),
-    val positionMs: Long = 0L,
-    val playing: Boolean = false,
 )
 
 /** 一起听大厅的两类房间：服务端启动时自带的公共房间，以及需要口令的私人房间。 */
@@ -103,12 +99,16 @@ data class PartyUiState(
     val myName: String = "",
     /** 本机成员 id；和聊天消息的 fromId 比较判断是否自己。 */
     val myId: String = "",
+    /** 服务端当前指定的主房主 id（用于主时钟心跳同步）。 */
+    val hostId: String = "",
     val members: List<PartyMember> = emptyList(),
     val chats: List<PartyChatMessage> = emptyList(),
     val interactions: List<PartyInteractionEvent> = emptyList(),
     val snapshot: PartySnapshot? = null,
     val allowGuestControl: Boolean = true,
     val allowGuestAddToQueue: Boolean = true,
+    /** 允许普通成员直接点播/插播切歌；关闭时成员点击歌曲自动改为加入待播队尾。 */
+    val allowGuestPlayNow: Boolean = false,
     val connecting: Boolean = false,
     val status: String = "",
     val error: String? = null,
@@ -116,11 +116,12 @@ data class PartyUiState(
     val notice: PartyNotice = PartyNotice(),
 )
 
-/** 播放器实现这个接口，供“一起听”把远端状态应用到本地播放。 */
+/** 播放器实现这个接口，供“一起听”把服务端权威状态应用到本地播放，并隔离进出房间时的本地队列。 */
 interface PartyPlayback {
+    fun onEnterPartyRoom() {}
+    fun onLeavePartyRoom() {}
     fun applyRemoteSnapshot(snapshot: PartySnapshot)
-    fun handleRemoteCommand(command: PartyCommand)
-    fun currentSnapshot(): PartySnapshot
+    fun onPartyNotice(message: String, isError: Boolean = false) {}
 }
 
 /**
@@ -150,21 +151,36 @@ interface PartyService {
 
     fun leave()
 
-    /** 房主在本地状态变化后调用，广播给房间成员。 */
-    fun publish(snapshot: PartySnapshot)
+    /** 把歌曲追加到房间待播放队列队尾（服务端生成唯一 itemId，不去重）。 */
+    fun roomAddToTail(track: Track) {}
 
-    fun requestPlayTrack(track: Track, queue: List<Track>)
+    /** 在当前播放曲目后立即插播此歌并切换播放（不清空原队列）。 */
+    fun roomPlayNow(track: Track) {}
 
-    /** 客人请求把一首歌加进待播放队列；房主收到后按自己的权限决定是否加入。 */
-    fun requestAddToQueue(track: Track) {}
+    /** 跳转到房间队列中的指定点歌实例。 */
+    fun roomPlayItem(itemId: String) {}
 
-    fun requestToggle(playing: Boolean, positionMs: Long)
+    /** 房主专用：用整张歌单替换房间队列并从 startIndex 开播。 */
+    fun roomReplaceQueue(tracks: List<Track>, startIndex: Int = 0, shuffle: Boolean? = null) {}
 
-    fun requestSeek(positionMs: Long)
+    /** 移除房间队列中的指定点歌实例（房主可删任意，成员可撤回自己点的歌）。 */
+    fun roomRemoveItem(itemId: String) {}
 
-    fun requestNext()
+    /** 房主专用：清空房间队列（upcomingOnly = true 时只清空当前曲之后的待播项）。 */
+    fun roomClearQueue(upcomingOnly: Boolean = false) {}
 
-    fun requestPrevious()
+    fun roomToggle(playing: Boolean, positionMs: Long) {}
+
+    fun roomSeek(positionMs: Long) {}
+
+    fun roomNext(fromItemId: String = "", auto: Boolean = false) {}
+
+    fun roomPrevious() {}
+
+    fun roomSetMode(repeat: RepeatMode? = null, shuffle: Boolean? = null) {}
+
+    /** 主房主定时向服务端上报播放位置，用于全房漂移校准。 */
+    fun roomHeartbeat(currentItemId: String, playing: Boolean, positionMs: Long) {}
 
     fun sendChat(text: String)
 
@@ -179,8 +195,11 @@ interface PartyService {
 
     fun setAllowGuestControl(allow: Boolean)
 
-    /** 房主是否允许成员把歌曲加入待播放队列；和播放控制权限互相独立。 */
+    /** 房主是否允许成员把歌曲加入待播放队列。 */
     fun setAllowGuestAddToQueue(allow: Boolean) {}
+
+    /** 房主是否允许成员直接点播/插播切歌；关闭时成员点击歌曲会自动加入待播队尾。 */
+    fun setAllowGuestPlayNow(allow: Boolean) {}
 
     /** 房间服务器地址（`ws://host:port` 或 `wss://`）。 */
     fun updateServerConfig(url: String) {}

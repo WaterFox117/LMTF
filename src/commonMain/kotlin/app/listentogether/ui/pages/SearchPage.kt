@@ -25,6 +25,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +35,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,9 +66,32 @@ fun SearchPage() {
     val app = LocalApp.current
     val search = app.search
     val player by app.player.state.collectAsState()
+    // 1 = 房间外（添加下一首播放）；2 = 房间内有直接点播与加歌权限（加入待播队尾）；0 = 隐藏（点击歌曲行本身即入队尾或无权限）
+    val queueActionMode by remember(app.party) {
+        app.party.state.map { ps ->
+            when {
+                !ps.inRoom -> 1
+                ps.isHost || (ps.allowGuestPlayNow && ps.allowGuestAddToQueue) -> 2
+                else -> 0
+            }
+        }.distinctUntilChanged()
+    }.collectAsState(
+        initial = app.party.state.value.let { ps ->
+            when {
+                !ps.inRoom -> 1
+                ps.isHost || (ps.allowGuestPlayNow && ps.allowGuestAddToQueue) -> 2
+                else -> 0
+            }
+        },
+    )
     val compact = LocalIsCompact.current
     Column(
-        Modifier.fillMaxSize().padding(horizontal = if (compact) 20.dp else 30.dp, vertical = 24.dp),
+        Modifier.fillMaxSize().padding(
+            start = if (compact) 20.dp else 30.dp,
+            end = if (compact) 20.dp else 30.dp,
+            top = 24.dp,
+            bottom = if (compact) 24.dp else 0.dp,
+        ),
     ) {
         Text("搜索", style = MaterialTheme.typography.headlineLarge, color = AppColors.text)
         Spacer(Modifier.height(5.dp))
@@ -165,7 +192,7 @@ fun SearchPage() {
                         )
                         SourceBadge(search.source)
                     }
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = if (compact) 24.dp else 120.dp)) {
                         itemsIndexed(search.playlists, key = { _, p -> "${p.source}-${p.id}" }) { _, playlist ->
                             PlaylistResultRow(playlist)
                         }
@@ -187,16 +214,17 @@ fun SearchPage() {
                     )
                     SourceBadge(search.source)
                 }
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                    itemsIndexed(search.results, key = { _, t -> t.key }) { index, track ->
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = if (compact) 24.dp else 120.dp)) {
+                    itemsIndexed(search.results, key = { index, t -> "${t.key}-$index" }) { index, track ->
                         TrackRow(
                             track = track,
                             index = index,
                             isCurrent = player.current?.key == track.key,
                             isPlaying = player.playing,
-                            // 已在待播放列表里 → 列表内切歌；不在才把这一首作为单曲队列。
                             onClick = { app.player.playFromList(track) },
-                            onAddToQueue = { app.player.addToQueue(track) },
+                            onAddToQueue = if (queueActionMode == 0) null else ({ app.player.addToQueue(track) }),
+                            addToQueueIcon = if (queueActionMode == 2) Icons.Rounded.PlaylistAdd else Icons.Rounded.QueuePlayNext,
+                            addToQueueDescription = if (queueActionMode == 2) "加入房间队列" else "添加下一首播放",
                         )
                     }
                 }

@@ -2,31 +2,26 @@ package app.listentogether.party
 
 import app.listentogether.core.Log
 import app.listentogether.core.MusicSource
+import app.listentogether.core.QueueItem
+import app.listentogether.core.RepeatMode
 import app.listentogether.core.Storage
 import app.listentogether.core.Track
+import app.listentogether.core.TrackMetaCache
 import app.listentogether.core.party.ChatHistoryStore
-import app.listentogether.core.party.CloudRequest
-import app.listentogether.core.party.CloudState
+import app.listentogether.core.party.CloudPlaybackState
+import app.listentogether.core.party.CloudQueueItem
 import app.listentogether.core.party.PartyChatMessage
-import app.listentogether.core.party.PartyCommand
-import app.listentogether.core.party.PartyCommandKind
 import app.listentogether.core.party.PartyDefaults
 import app.listentogether.core.party.PartyInteractionEvent
 import app.listentogether.core.party.PartyMember
 import app.listentogether.core.party.PartyNotice
+import app.listentogether.core.party.PartyNoticeImage
 import app.listentogether.core.party.PartyNoticeMode
 import app.listentogether.core.party.PartyPlayback
 import app.listentogether.core.party.PartyService
 import app.listentogether.core.party.PartySnapshot
-import app.listentogether.core.party.PartyNoticeImage
 import app.listentogether.core.party.PartyTrackResolver
 import app.listentogether.core.party.PartyUiState
-import app.listentogether.core.party.TrackRef
-import app.listentogether.core.party.decodeTrackRefs
-import app.listentogether.core.party.encodeTrackRefs
-import app.listentogether.core.party.toCloudRequest
-import app.listentogether.core.party.toCommand
-import app.listentogether.core.party.toCloudState
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.websocket.WebSockets
@@ -41,33 +36,34 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.intOrNull
 import java.io.File
 import kotlin.random.Random
 
 /**
- * 自建服务器房间。
+ * 自建服务器房间客户端实现。
  *
- * 走一条 WebSocket，只传歌曲身份 + 播放位置，歌名封面由客户端自己查缓存或回源
- * （[CloudState] / [CloudRequest]）。
- *
- *  - `state.at` 由**服务端**盖时间戳，两端时钟不同步也不会漂；
- *  - 普通房间在服务端内存里，房主一走房间就关；
- *  - 服务端启动时创建的公共房间是常驻房间，第一个进入的成员成为房主，不需要口令。
+ * 走一条 WebSocket，采用服务端权威队列模型：
+ *  - 队列里的每首歌都是带全局唯一 `itemId` 的点歌实例，不去重；
+ *  - 所有成员（包括房主）通过原子 `room_cmd` 向服务端发起点歌、插播、切歌、删歌等指令，
+ *    由服务端统一校验权限并广播最新权威状态；
+ *  - 协议只传歌曲身份（`source / id / mediaId`），歌名封面由客户端本地缓存或回源补齐。
  */
 class ServerPartyService(private val storage: Storage) : PartyService {
 
@@ -92,11 +88,10 @@ class ServerPartyService(private val storage: Storage) : PartyService {
     private var nickname = ""
     private var roomCode = ""
     private var isHost = false
-    private var lastState: CloudState? = null
     private var queueRev = 0
-    private var sentQueueRev = -1
-    private var remoteQueue: List<Track> = emptyList()
-    private var lastPingAt = 0L
+    private var remoteQueue: List<QueueItem> = emptyList()
+    private var lastPlayback: CloudPlaybackState? = null
+    private var enteredPlaybackRoom = false
     private val noticeDownloads = mutableSetOf<String>()
     private val totpVault = TotpVault(storage)
     private val chatHistory = ChatHistoryStore(storage)
@@ -150,6 +145,7 @@ class ServerPartyService(private val storage: Storage) : PartyService {
                 address = baseUrl,
                 myName = this.nickname,
                 myId = uid,
+                hostId = "",
                 connecting = true,
                 error = null,
                 status = "正在连接服务器…",
@@ -180,7 +176,6 @@ class ServerPartyService(private val storage: Storage) : PartyService {
                         }
                     }
                 }
-                // 正常关闭（比如服务端踢掉）
                 if (!latch.isCompleted) latch.complete(Result.failure(Exception("服务器关闭了连接")))
                 handleDisconnected("连接已断开")
             } catch (e: Exception) {
@@ -190,7 +185,6 @@ class ServerPartyService(private val storage: Storage) : PartyService {
                 socket = null
             }
         }
-        // 等握手成功或失败，最多 12 秒
         return kotlinx.coroutines.withTimeoutOrNull(12_000L) { latch.await() }
             ?: Result.failure(Exception("连接服务器超时，请确认地址和端口"))
     }
@@ -199,16 +193,18 @@ class ServerPartyService(private val storage: Storage) : PartyService {
         connectJob?.cancel()
         connectJob = null
         socket = null
+        val wasEntered = enteredPlaybackRoom
+        enteredPlaybackRoom = false
         roomCode = ""
         isHost = false
-        lastState = null
         queueRev = 0
-        sentQueueRev = -1
         remoteQueue = emptyList()
+        lastPlayback = null
         usedCachedSecret = false
         _state.update {
             PartyUiState(myName = nickname, address = baseUrl)
         }
+        if (wasEntered) playback?.onLeavePartyRoom()
     }
 
     override fun clearError() {
@@ -217,7 +213,11 @@ class ServerPartyService(private val storage: Storage) : PartyService {
 
     private fun handleDisconnected(reason: String) {
         val wasInRoom = _state.value.inRoom
+        val wasEntered = enteredPlaybackRoom
+        enteredPlaybackRoom = false
         socket = null
+        remoteQueue = emptyList()
+        lastPlayback = null
         _state.update {
             it.copy(
                 inRoom = false,
@@ -226,6 +226,7 @@ class ServerPartyService(private val storage: Storage) : PartyService {
                 error = if (wasInRoom) reason else it.error ?: reason,
             )
         }
+        if (wasEntered) playback?.onLeavePartyRoom()
     }
 
     private fun ensureHttpClient(): HttpClient =
@@ -233,10 +234,6 @@ class ServerPartyService(private val storage: Storage) : PartyService {
             install(WebSockets) { pingIntervalMillis = 20_000 }
         }.also { client = it }
 
-    /**
-     * 拉取服务器公告。只拿清单，不主动下载图片：
-     * 文字模式不产生图片流量；图片模式也只把已经缓存过的图填进 path，没缓存的留给 UI 真正要显示时再拉。
-     */
     private suspend fun refreshNotice(expectedRoom: String) {
         runCatching {
             val http = ensureHttpClient()
@@ -283,7 +280,6 @@ class ServerPartyService(private val storage: Storage) : PartyService {
     private fun noticeCacheDir(): File =
         File(storage.cachePath("notice_images/${serverCacheKey()}/.keep")).parentFile
 
-    /** 轮播图懒加载：只有当前这一张真正要显示时，才按哈希下载并写回对应图片的本地路径。 */
     override fun ensureNoticeImage(hash: String) {
         if (hash.isBlank()) return
         val current = _state.value.notice
@@ -356,13 +352,21 @@ class ServerPartyService(private val storage: Storage) : PartyService {
                 if (errorCode == "TOTP_INVALID") totpVault.remove(totpScope())
                 _state.update { it.copy(error = message.ifBlank { "服务器拒绝了连接" }) }
             }
+            "notice" -> {
+                val message = obj["message"]?.jsonPrimitive?.content.orEmpty()
+                val isError = obj["level"]?.jsonPrimitive?.content != "info"
+                if (message.isNotBlank()) playback?.onPartyNotice(message, isError)
+            }
             "welcome" -> {
                 isHost = obj["host"]?.jsonPrimitive?.content?.toBoolean() ?: false
                 if (!isHost && usedCachedSecret) {
-                    // 本地缓存的密钥已经对不上了：清掉，下次加入需要重新填验证码。
                     totpVault.remove(totpScope())
                 }
                 usedCachedSecret = false
+                if (!enteredPlaybackRoom) {
+                    enteredPlaybackRoom = true
+                    playback?.onEnterPartyRoom()
+                }
                 _state.update {
                     it.copy(
                         inRoom = true,
@@ -378,45 +382,23 @@ class ServerPartyService(private val storage: Storage) : PartyService {
                 updateMembers(obj)
                 val expectedRoom = roomCode
                 scope.launch { refreshNotice(expectedRoom) }
-                obj["queue"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }?.let { raw ->
-                    remoteQueue = resolveQueue(decodeTrackRefs(raw).refs)
-                }
-                obj["state"]?.let { element ->
-                    runCatching { json.decodeFromJsonElement(CloudState.serializer(), element) }
-                        .getOrNull()?.let { applyState(it) }
-                }
+                queueRev = obj["queueRev"]?.jsonPrimitive?.intOrNull ?: 0
+                val cloudItems = parseQueueItems(obj["queueItems"])
+                remoteQueue = resolveQueueItems(cloudItems)
+                val pb = parsePlayback(obj["playback"]) ?: CloudPlaybackState(queueRev = queueRev)
+                applyRoomSnapshot(pb)
             }
             "members" -> updateMembers(obj)
-            "state" -> {
-                obj["state"]?.let { element ->
-                    runCatching { json.decodeFromJsonElement(CloudState.serializer(), element) }
-                        .getOrNull()?.let { applyState(it) }
-                }
+            "queue_v2" -> {
+                queueRev = obj["rev"]?.jsonPrimitive?.intOrNull ?: queueRev
+                val cloudItems = parseQueueItems(obj["items"])
+                remoteQueue = resolveQueueItems(cloudItems)
+                val pb = parsePlayback(obj["playback"]) ?: lastPlayback ?: CloudPlaybackState(queueRev = queueRev)
+                applyRoomSnapshot(pb)
             }
-            "queue" -> {
-                queueRev = obj["rev"]?.jsonPrimitive?.content?.toIntOrNull() ?: queueRev
-                val refs = decodeTrackRefs(obj["tracks"]?.jsonPrimitive?.content.orEmpty()).refs
-                remoteQueue = resolveQueue(refs)
-                pushSnapshot()
-            }
-            "req" -> {
-                obj["req"]?.let { element ->
-                    runCatching { json.decodeFromJsonElement(CloudRequest.serializer(), element) }.getOrNull()
-                        ?.takeIf {
-                            it.by != uid && isHost && if (it.op == "ADD_TRACK") {
-                                _state.value.allowGuestAddToQueue
-                            } else {
-                                _state.value.allowGuestControl
-                            }
-                        }
-                        ?.let { request ->
-                            val command = request.toCommand(
-                                resolveOne = { source, id, mediaId -> resolveTrack(source, id, mediaId) },
-                                resolveQueue = { refs -> resolveQueue(refs) },
-                            )
-                            playback?.handleRemoteCommand(command)
-                        }
-                }
+            "playback" -> {
+                val pb = parsePlayback(obj["playback"]) ?: return
+                applyRoomSnapshot(pb)
             }
             "chat" -> {
                 val message = PartyChatMessage(
@@ -469,13 +451,49 @@ class ServerPartyService(private val storage: Storage) : PartyService {
         }
     }
 
+    private fun parseQueueItems(element: kotlinx.serialization.json.JsonElement?): List<CloudQueueItem> {
+        if (element == null) return emptyList()
+        return runCatching {
+            json.decodeFromJsonElement(ListSerializer(CloudQueueItem.serializer()), element)
+        }.getOrDefault(emptyList())
+    }
+
+    private fun parsePlayback(element: kotlinx.serialization.json.JsonElement?): CloudPlaybackState? {
+        if (element == null) return null
+        return runCatching {
+            json.decodeFromJsonElement(CloudPlaybackState.serializer(), element)
+        }.getOrNull()
+    }
+
+    private suspend fun resolveQueueItems(items: List<CloudQueueItem>): List<QueueItem> {
+        if (items.isEmpty()) return emptyList()
+        val resolvedTracks = resolver?.resolveMany(items.map { it.toTrackRef() }).orEmpty()
+        return items.mapIndexed { index, raw ->
+            val track = resolvedTracks.getOrNull(index) ?: Track(
+                source = runCatching { MusicSource.valueOf(raw.source) }.getOrDefault(MusicSource.NETEASE),
+                id = raw.id,
+                name = "",
+                artists = "",
+                mediaId = raw.mediaId,
+            )
+            QueueItem(
+                itemId = raw.itemId,
+                track = track,
+                addedById = raw.addedById,
+                addedByName = raw.addedByName,
+                addedAt = raw.addedAt,
+            )
+        }
+    }
+
     private fun updateMembers(obj: JsonObject) {
         val allow = obj["memberControl"]?.jsonPrimitive?.content?.toBoolean() ?: true
         val allowAdd = obj["addControl"]?.jsonPrimitive?.content?.toBoolean() ?: true
+        val allowPlayNow = obj["playNowControl"]?.jsonPrimitive?.content?.toBoolean() ?: false
         val hostId = obj["hostId"]?.jsonPrimitive?.content.orEmpty()
         val members = runCatching {
             json.parseToJsonElement(obj["members"].toString()).let { element ->
-                (element as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { item ->
+                (element as? JsonArray).orEmpty().mapNotNull { item ->
                     val m = item.jsonObject
                     val id = m["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
                     PartyMember(
@@ -486,128 +504,148 @@ class ServerPartyService(private val storage: Storage) : PartyService {
                 }
             }
         }.getOrDefault(emptyList())
-        // TOTP 房间允许多个房主：自己的权限看成员列表里自己的 host 标记，不再只看单一 hostId。
         members.firstOrNull { it.id == uid }?.let { isHost = it.isHost }
         _state.update {
             it.copy(
                 members = members,
+                hostId = hostId,
                 allowGuestControl = allow,
                 allowGuestAddToQueue = allowAdd,
+                allowGuestPlayNow = allowPlayNow,
                 isHost = isHost,
             )
         }
     }
 
-    private suspend fun applyState(state: CloudState) {
-        lastState = state
-        val track = resolveStateTrack(state) ?: return
-        // 服务端已经给 at 盖了时间戳，这里的 pos 就是「服务端收到那一刻」的位置，
-        // 网络往返只有几十毫秒，不需要再按本地时钟补偿。
+    private fun applyRoomSnapshot(pb: CloudPlaybackState) {
+        lastPlayback = pb
+        val currentTrack = remoteQueue.firstOrNull { it.itemId == pb.currentItemId }?.track
         val snapshot = PartySnapshot(
-            track = track,
-            positionMs = state.pos,
-            playing = state.playing,
-            queue = remoteQueue.ifEmpty { listOf(track) },
-            atEpochMs = state.at,
+            track = currentTrack,
+            currentItemId = pb.currentItemId,
+            playSeq = pb.playSeq,
+            positionMs = pb.pos,
+            playing = pb.playing,
+            queue = remoteQueue,
+            repeat = pb.repeatMode(),
+            shuffle = pb.shuffle,
+            atEpochMs = pb.at,
         )
         _state.update { it.copy(snapshot = snapshot) }
         playback?.applyRemoteSnapshot(snapshot)
     }
 
-    /** 队列拉取成功后把最新快照推给播放器（换歌单时用）。 */
-    private fun pushSnapshot() {
-        val st = _state.value.snapshot ?: return
-        val track = st.track ?: return
-        val merged = st.copy(queue = remoteQueue.ifEmpty { listOf(track) })
-        _state.update { it.copy(snapshot = merged) }
-        playback?.applyRemoteSnapshot(merged)
-    }
+    // ---------------------------------------------------------------- 发消息（原子房间指令）
 
-    private suspend fun resolveStateTrack(state: CloudState): Track? {
-        val source = runCatching { MusicSource.valueOf(state.source) }.getOrDefault(MusicSource.NETEASE)
-        val id = state.nativeId.ifBlank { state.trackId.takeIf { it > 0 }?.toString().orEmpty() }
-        if (id.isBlank()) return null
-        return resolveTrack(source, id, state.mediaId)
-    }
-
-    private suspend fun resolveTrack(source: MusicSource, id: String, mediaId: String): Track? =
-        resolver?.resolveOne(source, id, mediaId)
-
-    private suspend fun resolveQueue(refs: List<TrackRef>): List<Track> =
-        resolver?.resolveMany(refs).orEmpty()
-
-    // ---------------------------------------------------------------- 发消息
-
-    override fun publish(snapshot: PartySnapshot) {
+    private fun sendRoomCmd(op: String, build: JsonObjectBuilder.() -> Unit = {}) {
         val socket = socket ?: return
-        if (!isHost) return
         scope.launch {
             runCatching {
-                val state = snapshot.copy(atEpochMs = System.currentTimeMillis()).toCloudState()
-                lastState = state
-                val message = buildJsonObject {
-                    put("type", "state")
-                    put("state", json.encodeToJsonElement(CloudState.serializer(), state))
+                val payload = buildJsonObject {
+                    put("type", "room_cmd")
+                    put("op", op)
+                    build()
                 }
-                socket.send(Frame.Text(message.toString()))
-                // 队列只在变化时发一次，避免每几秒重复几 KB
-                val refs = snapshot.queue
-                if (refs.isNotEmpty() && refs.hashCode() != sentQueueRev) {
-                    sentQueueRev = refs.hashCode()
-                    val queueMessage = buildJsonObject {
-                        put("type", "queue")
-                        put("rev", ++queueRev)
-                        put("tracks", encodeTrackRefs(refs))
-                    }
-                    socket.send(Frame.Text(queueMessage.toString()))
-                }
-            }.onFailure { Log.e("server party publish 失败", it) }
+                socket.send(Frame.Text(payload.toString()))
+            }.onFailure { Log.e("server party 指令发送失败 op=$op", it) }
         }
     }
 
-    override fun requestPlayTrack(track: Track, queue: List<Track>) {
-        sendCommand(PartyCommand(PartyCommandKind.PLAY_TRACK, track = track, queue = queue))
-    }
-
-    override fun requestAddToQueue(track: Track) {
-        sendCommand(PartyCommand(PartyCommandKind.ADD_TRACK, track = track))
-    }
-
-    override fun requestToggle(playing: Boolean, positionMs: Long) {
-        sendCommand(PartyCommand(PartyCommandKind.TOGGLE, positionMs = positionMs, playing = playing))
-    }
-
-    override fun requestSeek(positionMs: Long) {
-        sendCommand(PartyCommand(PartyCommandKind.SEEK, positionMs = positionMs))
-    }
-
-    override fun requestNext() = sendCommand(PartyCommand(PartyCommandKind.NEXT))
-
-    override fun requestPrevious() = sendCommand(PartyCommand(PartyCommandKind.PREV))
-
-    private fun sendCommand(command: PartyCommand) {
-        val socket = socket ?: return
-        if (isHost) return
-        val allowed = if (command.kind == PartyCommandKind.ADD_TRACK) {
-            _state.value.allowGuestAddToQueue
-        } else {
-            _state.value.allowGuestControl
+    override fun roomAddToTail(track: Track) {
+        TrackMetaCache.remember(track)
+        sendRoomCmd("ADD_TAIL") {
+            put("source", track.source.name)
+            put("id", track.id)
+            if (track.mediaId.isNotBlank()) put("mediaId", track.mediaId)
         }
-        if (!allowed) return
-        scope.launch {
-            runCatching {
-                val request = command.toCloudRequest(
-                    id = "$uid-${System.nanoTime()}",
-                    by = uid,
-                    byName = nickname,
-                    now = System.currentTimeMillis(),
-                )
-                val message = buildJsonObject {
-                    put("type", "req")
-                    put("req", json.encodeToJsonElement(CloudRequest.serializer(), request))
+    }
+
+    override fun roomPlayNow(track: Track) {
+        TrackMetaCache.remember(track)
+        sendRoomCmd("PLAY_NOW") {
+            put("source", track.source.name)
+            put("id", track.id)
+            if (track.mediaId.isNotBlank()) put("mediaId", track.mediaId)
+        }
+    }
+
+    override fun roomPlayItem(itemId: String) {
+        if (itemId.isBlank()) return
+        sendRoomCmd("PLAY_ITEM") {
+            put("itemId", itemId)
+        }
+    }
+
+    override fun roomReplaceQueue(tracks: List<Track>, startIndex: Int, shuffle: Boolean?) {
+        if (tracks.isEmpty()) return
+        TrackMetaCache.rememberAll(tracks)
+        sendRoomCmd("REPLACE_QUEUE") {
+            put("startIndex", startIndex.coerceIn(0, tracks.lastIndex))
+            shuffle?.let { put("shuffle", it) }
+            put("tracks", buildJsonArray {
+                tracks.forEach { t ->
+                    add(
+                        buildJsonObject {
+                            put("source", t.source.name)
+                            put("id", t.id)
+                            if (t.mediaId.isNotBlank()) put("mediaId", t.mediaId)
+                        },
+                    )
                 }
-                socket.send(Frame.Text(message.toString()))
-            }.onFailure { Log.e("server party 指令发送失败", it) }
+            })
+        }
+    }
+
+    override fun roomRemoveItem(itemId: String) {
+        if (itemId.isBlank()) return
+        sendRoomCmd("REMOVE_ITEM") {
+            put("itemId", itemId)
+        }
+    }
+
+    override fun roomClearQueue(upcomingOnly: Boolean) {
+        sendRoomCmd("CLEAR_QUEUE") {
+            put("upcomingOnly", upcomingOnly)
+        }
+    }
+
+    override fun roomToggle(playing: Boolean, positionMs: Long) {
+        sendRoomCmd("TOGGLE") {
+            put("playing", playing)
+            put("pos", positionMs.coerceAtLeast(0L))
+        }
+    }
+
+    override fun roomSeek(positionMs: Long) {
+        sendRoomCmd("SEEK") {
+            put("pos", positionMs.coerceAtLeast(0L))
+        }
+    }
+
+    override fun roomNext(fromItemId: String, auto: Boolean) {
+        sendRoomCmd("NEXT") {
+            if (fromItemId.isNotBlank()) put("fromItemId", fromItemId)
+            put("auto", auto)
+        }
+    }
+
+    override fun roomPrevious() {
+        sendRoomCmd("PREV")
+    }
+
+    override fun roomSetMode(repeat: RepeatMode?, shuffle: Boolean?) {
+        sendRoomCmd("SET_MODE") {
+            repeat?.let { put("repeat", it.name) }
+            shuffle?.let { put("shuffle", it) }
+        }
+    }
+
+    override fun roomHeartbeat(currentItemId: String, playing: Boolean, positionMs: Long) {
+        if (!isHost || currentItemId.isBlank()) return
+        sendRoomCmd("HEARTBEAT") {
+            put("currentItemId", currentItemId)
+            put("playing", playing)
+            put("pos", positionMs.coerceAtLeast(0L))
         }
     }
 
@@ -676,7 +714,17 @@ class ServerPartyService(private val storage: Storage) : PartyService {
         }
     }
 
-    /** 只测房间服务器（`/health`）。 */
+    override fun setAllowGuestPlayNow(allow: Boolean) {
+        val socket = socket ?: return
+        if (!isHost) return
+        _state.update { it.copy(allowGuestPlayNow = allow) }
+        scope.launch {
+            runCatching {
+                socket.send(Frame.Text(buildJsonObject { put("type", "allowPlayNow"); put("value", allow) }.toString()))
+            }
+        }
+    }
+
     override suspend fun testConnection(): Result<String> {
         val url = baseUrl
         if (url.isBlank()) return Result.failure(Exception("还没有填服务器地址"))
@@ -731,7 +779,6 @@ class ServerPartyService(private val storage: Storage) : PartyService {
         java.net.URLEncoder.encode(value, "UTF-8")
 
     private companion object {
-        /** 所有客户端共用的默认服务端，定义在 commonMain 的 PartyDefaults 里。 */
-        val DEFAULT_SERVER = app.listentogether.core.party.PartyDefaults.SERVER_URL
+        val DEFAULT_SERVER = PartyDefaults.SERVER_URL
     }
 }
