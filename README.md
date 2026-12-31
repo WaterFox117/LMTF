@@ -17,10 +17,11 @@
 
 到 [Releases](https://github.com/WaterFox117/ResonantFennec/releases) 下载，第一次用建议装 MSI，装完从开始菜单就能打开：
 
-- `ResonantFennec-1.8.0.msi`：Windows 安装包（推荐）；
-- `ResonantFennec-windows-x64-1.8.0.zip`：免安装版，解压后双击 `ResonantFennec.exe`（Windows x64）；
-- `resonant-fennec-server-1.8.0.zip`：同聆屿房间服务端（自建服务器用；Windows / Linux / macOS / Docker 都可跑）；
+- `ResonantFennec-1.9.1.msi`：Windows 安装包（推荐）；
+- `ResonantFennec-windows-x64-1.9.1.zip`：免安装版，解压后双击 `ResonantFennec.exe`（Windows x64）；
+- `resonant-fennec-server-1.9.1.zip`：同聆屿房间服务端（自建服务器用；Windows / Linux / macOS / Docker 都可跑）；
 - `dock-tooltip-plugin.jar`：可选客户端插件（放进客户端根目录 `plugins/` 启用左侧 Dock 悬停名称提示）；
+- `season-snow-plugin.jar`：冬日落雪季节主题插件（官方客户端安装包与便携版已内置，也单独提供便于按需取用）；
 - `SHA256SUMS.txt`：校验值，介意完整性可以核一下。
 
 > 不用装 Java：两个包都自带运行时。1.5.3 起不再发布 jar。
@@ -87,8 +88,8 @@ gradlew.bat run
 
 Release 里的 Windows x64 便携版是一个 zip，解压后得到 `ResonantFennec-windows-x64/`：
 
-- `ResonantFennec-windows-x64-1.8.0.zip`：免安装版，解压后双击 `ResonantFennec.exe`；
-- `ResonantFennec-1.8.0.msi`：系统级安装包，安装/卸载会弹 UAC 管理员确认；
+- `ResonantFennec-windows-x64-1.9.1.zip`：免安装版，解压后双击 `ResonantFennec.exe`；
+- `ResonantFennec-1.9.1.msi`：系统级安装包，安装/卸载会弹 UAC 管理员确认；
 - 需要自己打包时，便携版用 `pwsh tools/package-portable.ps1`，安装包用 `pwsh tools/package-msi.ps1`。
 
 整个 `ResonantFennec-windows-x64` 文件夹可以拷贝到其他 Windows 电脑直接运行，不需要安装 JDK。

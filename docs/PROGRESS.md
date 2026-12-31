@@ -2,7 +2,7 @@
 
 > 目的：新会话不必翻聊天记录就能接上进度。这里只记「现状 / 为什么 / 下一步」，
 > 设计层面的硬规则在 [DESIGN.md](DESIGN.md)，分层与协议在 [ARCHITECTURE.md](ARCHITECTURE.md)。
-> 最近更新：2026-12-28，版本 1.8.0。
+> 最近更新：2026-12-31，版本 1.9.1。
 
 ## 一、现在长什么样
 
@@ -472,3 +472,17 @@ adb install -r build/outputs/apk/debug/listentogether-debug.apk
   - 服务端可执行包与 Docker 镜像升级为 `resonant-fennec-server.jar` / `resonant-fennec-server`，Web 控制台标题、月牙音符 SVG favicon、TOTP 标签及聊天记录导出 `.txt` 同步更新；环境变量和 JVM 属性保持新旧双兼容（`RF_PORT`/`LMTF_PORT`、`RF_HOST`/`LMTF_HOST`、`RF_PLUGINS`/`LMTF_PLUGINS`、`-Drf.config`/`-Dlmtf.config`）。
   - 构建产物与安装器升级为 `ResonantFennec.exe`、`ResonantFennec-<ver>.msi`、`ResonantFennec-windows-x64-<ver>.zip`、`resonant-fennec-server-<ver>.zip`；保留 `app.listentogether` 底层包名与 `LmtfPlugin` / `ServerPlugin` 接口兼容。
 - **新版 App 图标（暮月听屿 · Moonlit Isle）**：导出 512×512 无损 `icon.png` 与 7 帧多分辨率 `icon.ico`（16/24/32/48/64/128/256）。
+
+
+## 二十三、2026-12-31 1.9.1
+
+- **一起听权威队列与精细权限**：
+  - 服务端协议升级为权威队列 `queue_v2` + 轻量 `playback` + 原子指令 `room_cmd`（支持队尾入队不去重、当前曲后立即插播、按 `itemId` 跳播与撤回自己点的歌、多房主自动切歌幂等）；
+  - 房主新增「允许成员直接点播」独立开关，房间权限开关全面重构为 32×18dp 迷你定制胶囊开关，不再撑高顶部房间卡片。
+- **服务端 Web 控制台安全保护**：
+  - 内置路径安全入口（`/<安全口令>`）+ 管理员账号/密码（PBKDF2-HMAC-SHA256 加盐加密、HttpOnly Session、防爆破限流），支持控制台在线修改安全设置及 `server.conf` 覆盖重置。
+- **冬日落雪季节主题插件与插件管理**：
+  - 新增第一方客户端插件 `season-snow-plugin`（默认随便携版与 MSI 打包），在底部播放胶囊上方飘落雪花并覆盖起伏积雪，可在 设置 → 外观 开关与调节雪花密度；
+  - 设置 → 关于 → 插件 升级为卡片式独立开关管理，支持单独启用/禁用已加载插件。
+- **播放胶囊与列表视觉打磨**：
+  - 页面内容自然延伸至悬浮播放胶囊后方，播放胶囊全主题采用 100% 不透明实底防透字并拦截空白区误点；内容区底部采用藏在胶囊背面的 `DstIn` 精准渐隐裁切，彻底消除割裂白边与胶囊底缝漏字。

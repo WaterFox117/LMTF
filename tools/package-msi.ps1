@@ -124,19 +124,23 @@ $config = Join-Path $tmp 'config'
 $pluginJar = Join-Path $root 'room-chat-plugin\build\libs\room-chat-plugin.jar'
 $interactPluginJar = Join-Path $root 'room-interact-plugin\build\libs\room-interact-plugin.jar'
 $moodPluginJar = Join-Path $root 'mood-backdrop-plugin\build\libs\mood-backdrop-plugin.jar'
+$snowPluginJar = Join-Path $root 'season-snow-plugin\build\libs\season-snow-plugin.jar'
 if (-not (Test-Path $pluginJar)) { throw "找不到插件 jar：$pluginJar（createDistributable 应已构建 room-chat-plugin）" }
 if (-not (Test-Path $interactPluginJar)) { throw "找不到插件 jar：$interactPluginJar（createDistributable 应已构建 room-interact-plugin）" }
 if (-not (Test-Path $moodPluginJar)) { throw "找不到插件 jar：$moodPluginJar（createDistributable 应已构建 mood-backdrop-plugin）" }
+if (-not (Test-Path $snowPluginJar)) { throw "找不到插件 jar：$snowPluginJar（createDistributable 应已构建 season-snow-plugin）" }
 $imagePlugins = Join-Path $imageDir 'plugins'
 New-Item -ItemType Directory -Force -Path $imagePlugins | Out-Null
 Copy-Item $pluginJar $imagePlugins -Force
 Copy-Item $interactPluginJar $imagePlugins -Force
 Copy-Item $moodPluginJar $imagePlugins -Force
+Copy-Item $snowPluginJar $imagePlugins -Force
 $pluginWixobj = Join-Path $wixobj 'chat-plugin.wixobj'
 & (Join-Path $wix 'candle.exe') -nologo -arch x64 `
     "-dRoomChatPluginJar=$pluginJar" `
     "-dRoomInteractPluginJar=$interactPluginJar" `
     "-dMoodBackdropPluginJar=$moodPluginJar" `
+    "-dSeasonSnowPluginJar=$snowPluginJar" `
     -out $pluginWixobj (Join-Path $customWix 'chat-plugin.wxs')
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $pluginWixobj)) { throw "插件 WiX 片段编译失败（$LASTEXITCODE）" }
 

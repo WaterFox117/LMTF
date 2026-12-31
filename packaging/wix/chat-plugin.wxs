@@ -28,12 +28,20 @@
             Source="$(var.MoodBackdropPluginJar)"
             KeyPath="yes" />
         </Component>
+        <Component Id="SeasonSnowPluginComponent" Guid="C4D9E2F1-6B38-4A57-8D21-7F0B9E3C2A64" Win64="yes">
+          <File
+            Id="SeasonSnowPluginJar"
+            Name="season-snow-plugin.jar"
+            Source="$(var.SeasonSnowPluginJar)"
+            KeyPath="yes" />
+        </Component>
       </Directory>
     </DirectoryRef>
     <Feature Id="RoomChatPluginFeature" Title="内置插件" Level="1">
       <ComponentRef Id="RoomChatPluginComponent" />
       <ComponentRef Id="RoomInteractPluginComponent" />
       <ComponentRef Id="MoodBackdropPluginComponent" />
+      <ComponentRef Id="SeasonSnowPluginComponent" />
     </Feature>
   </Fragment>
 </Wix>

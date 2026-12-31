@@ -6,7 +6,7 @@ import app.listentogether.core.plugin.PluginContext;
  * 最小插件示例：把 PCM 音量减半，并打印一次日志。
  *
  * 编译（在项目根目录）：
- *   javac -encoding UTF-8 -cp build/compose/jars/ResonantFennec-windows-x64-1.8.0.jar -d out DemoPlugin.java
+ *   javac -encoding UTF-8 -cp build/compose/jars/ResonantFennec-windows-x64-1.9.1.jar -d out DemoPlugin.java
  *   jar --create --file demo-plugin.jar -C out . -C resources META-INF
  * 然后把 demo-plugin.jar 放进 <程序根目录>/plugins/（与 ResonantFennec.exe 同级），重启程序。
  * 设置 → 关于 → 插件 里会看到「演示插件 v1.0.0」。

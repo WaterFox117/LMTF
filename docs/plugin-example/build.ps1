@@ -1,8 +1,8 @@
 ﻿# 一键编译示例插件（在项目根目录执行）
 #   .\docs\plugin-example\build.ps1
-#   .\docs\plugin-example\build.ps1 -Jar build\compose\jars\ResonantFennec-windows-x64-1.8.0.jar
+#   .\docs\plugin-example\build.ps1 -Jar build\compose\jars\ResonantFennec-windows-x64-1.9.1.jar
 param(
-    [string]$Jar = "build/compose/jars/ResonantFennec-windows-x64-1.8.0.jar",
+    [string]$Jar = "build/compose/jars/ResonantFennec-windows-x64-1.9.1.jar",
     [string]$JavaHome = $env:JAVA_HOME
 )
 

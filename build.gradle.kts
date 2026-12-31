@@ -9,7 +9,7 @@ plugins {
 }
 
 group = "app.listentogether"
-version = "1.8.0"
+version = "1.9.1"
 
 kotlin {
     jvm("desktop") {
@@ -73,7 +73,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb)
             packageName = "ResonantFennec"
-            packageVersion = "1.8.0"
+            packageVersion = "1.9.1"
             description = "同聆屿 · Resonant Fennec - 网易云 / QQ 音乐桌面播放器"
             vendor = "Resonant Fennec"
             modules("java.desktop", "java.net.http", "jdk.unsupported")

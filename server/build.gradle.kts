@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "app.listentogether"
-version = "1.8.0"
+version = "1.9.1"
 
 repositories {
     mavenCentral()
