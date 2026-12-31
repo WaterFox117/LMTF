@@ -166,6 +166,90 @@ docker compose -f server/docker-compose.yml up -d --build
 
 镜像基于 `eclipse-temurin:21-jre-alpine`，Linux / macOS / Windows（Docker Desktop）都能跑。
 
+### Linux 一键更新与自动拉起脚本（`~/update_rf.sh`）
+
+取决于目前是用 Java（`start.sh`）直接运行还是 Docker 运行，可将两种模式整合进 `~/update_rf.sh`（默认 `RUN_MODE="java"` 使用 `nohup` 后台拉起并自动清理 Windows 换行符；Docker 部署将第 5 行改为 `RUN_MODE="docker"`）：
+
+```bash
+cat << 'EOF' > ~/update_rf.sh
+#!/bin/bash
+set -e
+
+# 运行模式：直接跑 start.sh 填 "java"，用 docker compose 填 "docker"
+RUN_MODE="java"
+
+VERSION="$1"
+if [ -z "$VERSION" ]; then
+  echo "用法: ./update_rf.sh 版本号（例如: ./update_rf.sh 1.9.1）"
+  exit 1
+fi
+
+APP_DIR="$HOME/resonant-fennec-server"
+TMP_DIR="$HOME/rf-update-tmp"
+ZIP_FILE="$HOME/resonant-fennec-server-${VERSION}.zip"
+URL="https://github.com/WaterFox117/ResonantFennec/releases/download/v${VERSION}/resonant-fennec-server-${VERSION}.zip"
+
+echo "==> 1. 正在下载 v${VERSION}..."
+wget -O "$ZIP_FILE" "$URL"
+
+echo "==> 2. 正在解压到临时目录..."
+rm -rf "$TMP_DIR"
+unzip -q "$ZIP_FILE" -d "$TMP_DIR"
+
+echo "==> 3. 正在停止旧服务..."
+if [ "$RUN_MODE" = "docker" ]; then
+  if [ -f "$APP_DIR/docker-compose.yml" ]; then
+    (cd "$APP_DIR" && docker compose down) || true
+  fi
+else
+  pkill -f "resonant-fennec-server.jar" || true
+  # 等待旧进程完全退出并释放端口
+  sleep 2
+fi
+
+echo "==> 4. 清空旧目录并部署新版本..."
+rm -rf "$APP_DIR"
+mkdir -p "$APP_DIR"
+
+SUB_DIR=$(find "$TMP_DIR" -mindepth 1 -maxdepth 1 -type d)
+ITEM_COUNT=$(find "$TMP_DIR" -mindepth 1 -maxdepth 1 | wc -l)
+if [ "$ITEM_COUNT" -eq 1 ] && [ -n "$SUB_DIR" ]; then
+  cp -a "$SUB_DIR"/. "$APP_DIR"/
+else
+  cp -a "$TMP_DIR"/. "$APP_DIR"/
+fi
+
+if [ -f "$APP_DIR/start.sh" ]; then
+  sed -i 's/\r$//' "$APP_DIR/start.sh"
+  chmod +x "$APP_DIR/start.sh"
+fi
+
+echo "==> 5. 清理临时文件..."
+rm -rf "$TMP_DIR" "$ZIP_FILE"
+
+echo "==> 6. 正在后台启动新版本..."
+cd "$APP_DIR"
+if [ "$RUN_MODE" = "docker" ]; then
+  docker compose up -d --build
+else
+  nohup ./start.sh > "$APP_DIR/server.log" 2>&1 < /dev/null &
+  sleep 2
+fi
+
+echo "==> v${VERSION} 更新并启动完成！"
+EOF
+
+chmod +x ~/update_rf.sh
+```
+
+验证 `head -n 8 ~/update_rf.sh` 和 `ls -l ~/update_rf.sh` 无误后，执行即可一键更新并拉起：
+
+```bash
+~/update_rf.sh 1.9.1
+```
+
+> 若保留有自定义 `server.conf`、`rooms.json`、`admin.json`、`notice.json` 或 `notice-images/`，请先备份再覆盖。
+
 ### 开发时直接跑
 
 ```bash
