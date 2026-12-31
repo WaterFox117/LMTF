@@ -180,32 +180,72 @@ Cookie 只保存在本机配置目录，不会上传，也不会在“一起听�
 2. 在播放器“设置 → 一起听 → 房间服务器”填入地址，例如 `ws://1.2.3.4:8848`，点“保存地址”，再点“测试连接”确认能通。
 3. 回到“一起听”页面，服务器探测通过后即可进入公共房间或创建 / 加入私人房间。
 
-#### Linux 服务端一键更新与自动拉起（`~/update_rf.sh`）
+#### Web 控制台安全入口与管理员账号密码
 
-取决于你目前是用 Java（`start.sh`）直接运行还是 Docker 运行，自动启动的命令有所不同。下面将两种模式整合进了同一个 `~/update_rf.sh` 脚本中，只需在脚本开头指定运行模式，就能实现一键更新并后台自动拉起服务。
+服务端 Web 控制台内置**路径安全入口（`/<安全口令>`）+ 管理员账号/密码**双重保护，凭据加盐加密保存在启动目录的 `admin.json`：
 
-##### 配置自动启动更新脚本
+- **首次启动获取初始凭据**：默认管理员账号为 `admin`，首次启动会自动生成 12 位随机密码并打印在终端日志里（用 `systemd` 后台运行时可执行 `journalctl -u resonant-fennec -n 50 --no-pager` 查看）。交互式终端启动时会询问是否启用路径安全口令；后台无交互启动默认不启用，可按下面任一方式开启。
+- **方式一：在 Web 控制台在线修改（推荐）**
+  1. 浏览器打开控制台入口（未设口令时为 `http://<服务器>:8848/`，已设口令时为 `http://<服务器>:8848/<安全口令>`）并登录；
+  2. 点击页面右上角 **「安全设置」**，即可直接修改管理员账号、登录密码以及开启 / 更换 / 关闭路径安全口令；
+  3. 点击保存后立即加密写入 `admin.json`；若修改了路径安全口令，页面会自动跳转到新入口。
+- **方式二：通过 `server.conf` 修改或忘记密码 / 口令时重置**
+  1. 编辑服务端目录下的 `server.conf`，在末尾填入需要覆盖的项（留空的项保持原值不变）：
 
-写入带自动启动功能的 `~/update_rf.sh`（默认设为 `java` 模式，使用 `nohup` 后台启动并将日志输出到 `server.log`，同时自动清理 Windows 换行符避免 `start.sh` 报错；如果你是用 Docker 跑的，把第 5 行的 `RUN_MODE="java"` 改成 `RUN_MODE="docker"` 即可）：
+     ```ini
+     admin_user=admin
+     admin_password=你的新密码
+     # 启用或修改路径安全入口（自动转小写，仅支持字母、数字、-、_）；填 off 可关闭路径入口
+     panel_secret=my-panel
+     ```
+
+  2. 保存后重启服务端（如 `sudo systemctl restart resonant-fennec` 或重新运行 `start.sh` / `start.bat`），新凭据会自动加密写入 `admin.json`；
+  3. **安全建议**：确认新账号密码能正常登录后，建议把 `server.conf` 里的 `admin_password=` 清空保存，避免明文密码长期留在配置文件里。
+- **方式三：通过环境变量覆盖（适合 Docker / systemd）**
+  - 支持环境变量 `RF_ADMIN_USER`、`RF_ADMIN_PASSWORD`、`RF_PANEL_SECRET`（优先级高于 `server.conf`，`RF_PANEL_SECRET=off` 表示关闭路径入口），在 `docker-compose.yml` 的 `environment:` 或 `systemd` 服务配置里填写并重启即可生效。
+
+> 客户端进房与同步所需的 `/health`、`/api/notice`（只读）、`/room/{code}` 和 `/ws` 始终免登录，不受控制台密码与路径入口影响。
+
+#### Linux 服务端一键自动更新脚本（`~/update_rf.sh`）
+
+下面脚本不依赖额外工具（无需安装 `jq`，直接用系统自带的 `wget`、`grep` 和 `sed` 解析 GitHub API）：**不传参数时自动拉取 `WaterFox117/ResonantFennec` 最新的正式 Release**，传入版本号时按指定版本部署（兼容 `1.9.1` 和 `v1.9.1` 两种写法），并配合 `systemd` 服务 `resonant-fennec` 自动停启与查状态。
+
+##### 写入脚本并验证
+
+在终端直接运行以下命令写入 `~/update_rf.sh`：
 
 ```bash
 cat << 'EOF' > ~/update_rf.sh
 #!/bin/bash
 set -e
 
-# 运行模式：直接跑 start.sh 填 "java"，用 docker compose 填 "docker"
-RUN_MODE="java"
-
-VERSION="$1"
-if [ -z "$VERSION" ]; then
-  echo "用法: ./update_rf.sh 版本号（例如: ./update_rf.sh 1.9.1）"
-  exit 1
-fi
-
+REPO="WaterFox117/ResonantFennec"
+SERVICE_NAME="resonant-fennec"
 APP_DIR="$HOME/resonant-fennec-server"
 TMP_DIR="$HOME/rf-update-tmp"
+
+if [ -n "$1" ]; then
+  # 兼容手动传入 1.9.1 或 v1.9.1
+  VERSION="${1#v}"
+  echo "==> 使用指定版本: v${VERSION}"
+else
+  echo "==> 未指定版本号，正在从 GitHub 获取最新 Release..."
+  API_URL="https://api.github.com/repos/${REPO}/releases/latest"
+  LATEST_TAG=$(wget -qO- --header="Accept: application/vnd.github+json" "$API_URL" \
+    | grep -m1 '"tag_name":' \
+    | sed -E 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/')
+
+  if [ -z "$LATEST_TAG" ]; then
+    echo "错误：无法获取最新 Release 版本号（请检查网络、仓库是否已发布正式 Release，或手动传入版本号）。"
+    exit 1
+  fi
+
+  VERSION="${LATEST_TAG#v}"
+  echo "==> 检测到最新版本: v${VERSION}"
+fi
+
 ZIP_FILE="$HOME/resonant-fennec-server-${VERSION}.zip"
-URL="https://github.com/WaterFox117/ResonantFennec/releases/download/v${VERSION}/resonant-fennec-server-${VERSION}.zip"
+URL="https://github.com/${REPO}/releases/download/v${VERSION}/resonant-fennec-server-${VERSION}.zip"
 
 echo "==> 1. 正在下载 v${VERSION}..."
 wget -O "$ZIP_FILE" "$URL"
@@ -214,16 +254,8 @@ echo "==> 2. 正在解压到临时目录..."
 rm -rf "$TMP_DIR"
 unzip -q "$ZIP_FILE" -d "$TMP_DIR"
 
-echo "==> 3. 正在停止旧服务..."
-if [ "$RUN_MODE" = "docker" ]; then
-  if [ -f "$APP_DIR/docker-compose.yml" ]; then
-    (cd "$APP_DIR" && docker compose down) || true
-  fi
-else
-  pkill -f "resonant-fennec-server.jar" || true
-  # 等待旧进程完全退出并释放端口
-  sleep 2
-fi
+echo "==> 3. 正在停止服务 (${SERVICE_NAME})..."
+sudo systemctl stop "$SERVICE_NAME"
 
 echo "==> 4. 清空旧目录并部署新版本..."
 rm -rf "$APP_DIR"
@@ -245,34 +277,36 @@ fi
 echo "==> 5. 清理临时文件..."
 rm -rf "$TMP_DIR" "$ZIP_FILE"
 
-echo "==> 6. 正在后台启动新版本..."
-cd "$APP_DIR"
-if [ "$RUN_MODE" = "docker" ]; then
-  docker compose up -d --build
-else
-  nohup ./start.sh > "$APP_DIR/server.log" 2>&1 < /dev/null &
-  sleep 2
-fi
+echo "==> 6. 正在启动服务 (${SERVICE_NAME})..."
+sudo systemctl start "$SERVICE_NAME"
+sleep 2
 
-echo "==> v${VERSION} 更新并启动完成！"
+echo "==> 7. 当前运行状态："
+systemctl status "$SERVICE_NAME" --no-pager -l
 EOF
 
 chmod +x ~/update_rf.sh
 ```
 
-> **验证**：运行 `head -n 8 ~/update_rf.sh` 确认 `RUN_MODE` 与你实际的部署方式一致，且 `ls -l ~/update_rf.sh` 显示具备 `x` 执行权限。
->
-> **提示**：脚本第 4 步会清空旧的 `~/resonant-fennec-server` 目录；如果你保留有自定义 `server.conf`、常驻房间 `rooms.json`、控制台账密 `admin.json`、公告 `notice.json` 与 `notice-images/`，请先做好备份并在更新后还原。
+> **验证**：运行 `bash -n ~/update_rf.sh`，终端无任何报错即说明语法正确。
 
-##### 执行更新并检查服务是否已拉起
+##### 执行脚本进行自动更新
 
-GitHub Release 发布新版本（例如 `1.9.1`）后，直接运行：
+以后升级只需运行不带参数的命令：
 
 ```bash
-~/update_rf.sh 1.9.1
+~/update_rf.sh
 ```
 
-随后可通过 `curl http://127.0.0.1:8848/health` 或 `tail -n 30 ~/resonant-fennec-server/server.log` 检查服务是否正常拉起。
+若偶尔需要回退或安装指定版本，仍可执行 `~/update_rf.sh 1.9.1`（或 `~/update_rf.sh v1.9.1`）。
+
+> **验证**：终端先打印 `检测到最新版本: v1.9.1`（或当前最新版本号），随后自动下载、重启服务，并在最后显示 `Active: active (running)`。
+
+##### 注意事项
+
+- **仅识别正式 Release**：GitHub 的 `/releases/latest` 接口默认只返回最新的正式版，会自动忽略勾选了 Pre-release 或 Draft 的版本；如果测试时发了预发布版，手动传版本号运行即可。
+- **API 频次限制**：GitHub 对未登录 IP 的 API 限制为每小时 60 次请求，日常手动更新完全够用；如果之后要放进 `crontab` 定时自动检查更新，建议间隔设为 10 分钟以上，并加上“本地版本号比对”避免无新版本时反复重启服务。
+- **服主数据保留**：脚本第 4 步会清空旧的 `~/resonant-fennec-server` 目录；如果你保留有自定义 `server.conf`、常驻房间 `rooms.json`、控制台账密 `admin.json`、公告 `notice.json` 与 `notice-images/`，请先备份并在更新后还原。
 
 #### 公共房间
 
