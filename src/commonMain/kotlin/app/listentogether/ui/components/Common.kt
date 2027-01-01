@@ -40,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -132,6 +133,29 @@ fun CoverArt(
 ) {
     val loader = LocalImageLoader.current
     val imageUrl = url.trim()
+    if (imageUrl == "local:liked") {
+        Box(
+            modifier
+                .clip(RoundedCornerShape(corner))
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            AppColors.accent.copy(alpha = if (AppColors.isLight) 0.92f else 0.88f),
+                            AppColors.violet.copy(alpha = if (AppColors.isLight) 0.82f else 0.78f),
+                        ),
+                    ),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Rounded.Favorite,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.94f),
+                modifier = Modifier.fillMaxSize(0.46f),
+            )
+        }
+        return
+    }
     val cached = remember(imageUrl, loader) {
         if (imageUrl.isBlank()) null else loader.peek(imageUrl)
     }

@@ -49,6 +49,7 @@ class AppState(
     val netease = NeteaseApi(http)
     val qq = QqApi(http)
     private val configManager = ConfigManager(storage)
+    private val userPlaylistsCache = UserPlaylistsCache(storage)
 
     var config by mutableStateOf(initialConfig)
         private set
@@ -112,8 +113,19 @@ class AppState(
     )
     var search by mutableStateOf(SearchUiState(source = initialConfig.sourceOrDefault()))
     var playlistUi by mutableStateOf(PlaylistUiState())
-    var userPlaylists by mutableStateOf<List<Playlist>>(emptyList())
-    var userPlaylistsLoading by mutableStateOf(false)
+    var userPlaylistsBySource by mutableStateOf<Map<MusicSource, List<Playlist>>>(emptyMap())
+        private set
+    var userPlaylistsLoadingSource by mutableStateOf<MusicSource?>(null)
+        private set
+    var userPlaylistsErrorBySource by mutableStateOf<Map<MusicSource, String>>(emptyMap())
+        private set
+    private var userPlaylistsLoadedSources = emptySet<MusicSource>()
+
+    val userPlaylists: List<Playlist>
+        get() = userPlaylistsFor(search.source)
+
+    val userPlaylistsLoading: Boolean
+        get() = userPlaylistsLoadingSource == search.source
 
     var queueOpen by mutableStateOf(false)
     var nowPlayingOpen by mutableStateOf(false)
@@ -145,9 +157,12 @@ class AppState(
     private var neteaseProfileJob: Job? = null
     private var playlistJob: Job? = null
     private var qqProfileJob: Job? = null
-    /** 网易云登录态版本号：登录 / 导入 / 退出时 +1，旧请求回来发现版本变了就不再写回。 */
+    /** 网易云 / QQ 登录态版本号：登录 / 导入 / 退出时 +1，旧请求回来发现版本变了就不再写回。 */
     private var neteaseSession = 0
+    private var qqSession = 0
     private var qqProfileVersion = 0
+    /** 用户歌单加载版本号：切换登录态 / 来源 / 开关时 +1，作废在途请求。 */
+    private var userPlaylistsVersion = 0
 
     init {
         TrackMetaCache.attach(storage)
@@ -184,7 +199,31 @@ class AppState(
         qq.setRenewal(config.qqRenewal)
         neteaseLoggedIn = netease.loggedIn
         qqLoggedIn = qq.loggedIn
+        // 兼容老配置：尚未记录首个登录平台时，按当前已登录平台补齐，优先尊重仅登录单一平台的用户。
+        if (config.firstLoginSource.isBlank() ||
+            (config.firstLoginSource.equals("NETEASE", ignoreCase = true) && !neteaseLoggedIn) ||
+            (config.firstLoginSource.equals("QQ", ignoreCase = true) && !qqLoggedIn)
+        ) {
+            val inferred = when {
+                neteaseLoggedIn && !qqLoggedIn -> "NETEASE"
+                qqLoggedIn && !neteaseLoggedIn -> "QQ"
+                neteaseLoggedIn && qqLoggedIn -> config.lastSource.uppercase().takeIf { it == "QQ" || it == "NETEASE" } ?: "NETEASE"
+                else -> ""
+            }
+            if (inferred != config.firstLoginSource) {
+                config = config.copy(firstLoginSource = inferred)
+                scrub = true
+            }
+        }
         if (scrub) saveConfigNow()
+        // 开启搜索页歌单展示时，初始搜索平台默认对齐到默认展示平台（单账号即已登录平台，双账号按设置）。
+        if (config.showSearchUserPlaylists) {
+            defaultSearchPlaylistSource?.let { defaultSource ->
+                if (search.source != defaultSource) {
+                    search = search.copy(source = defaultSource)
+                }
+            }
+        }
         Log.i("init appDir=${storage.appDir()} cookieLen=${savedNeteaseCookie.length} loggedIn=${netease.loggedIn} nickname=${config.nickname}")
 
         login = NeteaseQrLogin(netease, qrRenderer, scope) { cookie, name ->
@@ -193,15 +232,17 @@ class AppState(
             runCatching { storage.writeText("netease_cookie.txt", cookie) }
                 .onFailure { Log.e("netease_cookie.txt 写入失败", it) }
             Log.i("netease login success name=$name cookieLen=${cookie.length}")
+            val nextFirst = resolveFirstLoginAfterSignIn(MusicSource.NETEASE)
             config = config.copy(
                 neteaseCookie = cookie,
                 neteaseNickname = name,
                 neteaseAvatar = netease.avatarUrl,
+                firstLoginSource = nextFirst,
             )
             saveConfigNow()
             neteaseLoggedIn = netease.loggedIn
             toast("已登录网易云音乐：$name", ToastKind.SUCCESS)
-            refreshUserPlaylists()
+            onUserPlaylistAuthChanged(MusicSource.NETEASE, signedIn = true)
             loginOpen = false
         }
         qqLogin = QqQrLogin(qq, http, images, qrRenderer, scope) { cookie, name ->
@@ -210,16 +251,19 @@ class AppState(
             Log.i("QQ login success name=$name cookieLen=${cookie.length}")
             runCatching { storage.writeText("qq_cookie.txt", cookie) }
                 .onFailure { Log.e("qq_cookie.txt 写入失败", it) }
+            val nextFirst = resolveFirstLoginAfterSignIn(MusicSource.QQ)
             config = config.copy(
                 qqCookie = cookie,
                 qqNickname = name,
                 qqAvatar = qq.avatarUrl,
                 qqRenewal = qq.renewalJson(),
+                firstLoginSource = nextFirst,
             )
             qqLoggedIn = qq.loggedIn
             saveConfigNow()
             startQqRenewal()
             toast("已登录 QQ 音乐：$name", ToastKind.SUCCESS)
+            onUserPlaylistAuthChanged(MusicSource.QQ, signedIn = true)
             loginOpen = false
         }
 
@@ -282,7 +326,6 @@ class AppState(
 
         cacheBytes = runCatching { storage.cacheSizeBytes() }.getOrDefault(0L)
         loadHome()
-        refreshUserPlaylists()
         if (netease.loggedIn) syncNeteaseAccount()
         if (qq.loggedIn && (config.qqNickname.isBlank() || config.qqNickname == "QQ 用户" || config.qqAvatar.isBlank())) {
             syncQqProfile()
@@ -516,18 +559,20 @@ class AppState(
         toast(if (enabled) "已启用插件：$label" else "已禁用插件：$label", ToastKind.INFO)
     }
 
-    /** 更改缓存目录；传入空字符串恢复默认目录。 */
+    /** 更改缓存目录；传入空字符串或 [Storage.DEFAULT_CACHE_DIR] 恢复默认 `<appDir>/cache`。 */
     fun setCacheDir(path: String) {
         val clean = path.trim()
-        if (!storage.setCacheDir(clean)) {
+        val restoreBuiltIn = clean.isBlank() || clean.equals(Storage.DEFAULT_CACHE_DIR, ignoreCase = true)
+        val storageTarget = if (restoreBuiltIn) Storage.DEFAULT_CACHE_DIR else clean
+        if (!storage.setCacheDir(storageTarget)) {
             toast("所选缓存目录不可写，请换一个目录", ToastKind.ERROR)
             return
         }
-        config = config.copy(cacheDir = clean)
+        config = config.copy(cacheDir = if (restoreBuiltIn) Storage.DEFAULT_CACHE_DIR else clean)
         saveConfigNow()
         refreshCacheSize()
         toast(
-            if (clean.isBlank()) "已恢复默认缓存目录" else "缓存目录已更新：${storage.cacheDir()}",
+            if (restoreBuiltIn) "已恢复默认缓存目录：${storage.cacheDir()}" else "缓存目录已更新：${storage.cacheDir()}",
             ToastKind.SUCCESS,
         )
     }
@@ -657,7 +702,11 @@ class AppState(
         )
         config = config.copy(lastSource = source.name)
         saveConfig()
-        if (search.query.isNotBlank()) performSearch()
+        if (search.query.isNotBlank()) {
+            performSearch()
+        } else if (config.showSearchUserPlaylists && page is Page.Search) {
+            ensureSearchUserPlaylistsLoaded(source)
+        }
     }
 
     fun switchSearchKind(kind: SearchKind) {
@@ -799,26 +848,226 @@ class AppState(
         }
     }
 
-    fun refreshUserPlaylists() {
+    val bothMusicAccountsLoggedIn: Boolean
+        get() = neteaseLoggedIn && qqLoggedIn
+
+    fun isSourceLoggedIn(source: MusicSource): Boolean = when (source) {
+        MusicSource.NETEASE -> neteaseLoggedIn
+        MusicSource.QQ -> qqLoggedIn
+    }
+
+    fun userPlaylistsFor(source: MusicSource): List<Playlist> =
+        if (isSourceLoggedIn(source)) userPlaylistsBySource[source].orEmpty() else emptyList()
+
+    fun isUserPlaylistsLoading(source: MusicSource): Boolean =
+        userPlaylistsLoadingSource == source
+
+    /**
+     * 搜索页默认展示哪一平台的自建歌单：
+     * - 仅登录单一平台时，自动默认展示该平台；
+     * - 双账号都登录时，按设置项（首个登录平台 / 网易云 / QQ 音乐）决定默认展示平台；
+     * - 均未登录时返回 null。
+     */
+    val defaultSearchPlaylistSource: MusicSource?
+        get() = when {
+            bothMusicAccountsLoggedIn -> when (config.searchPlaylistSource.uppercase()) {
+                "NETEASE" -> MusicSource.NETEASE
+                "QQ" -> MusicSource.QQ
+                else -> if (config.firstLoginSource.equals("QQ", ignoreCase = true)) {
+                    MusicSource.QQ
+                } else {
+                    MusicSource.NETEASE
+                }
+            }
+            neteaseLoggedIn -> MusicSource.NETEASE
+            qqLoggedIn -> MusicSource.QQ
+            else -> null
+        }
+
+    /** 开关搜索页用户歌单；关闭时立刻取消在途请求并清空缓存，确保零资源浪费。 */
+    fun setShowSearchUserPlaylists(enabled: Boolean) {
+        if (config.showSearchUserPlaylists == enabled) return
+        config = config.copy(showSearchUserPlaylists = enabled)
+        saveConfigNow()
+        if (!enabled) {
+            clearAllUserPlaylistsState()
+        } else {
+            if (search.query.isBlank() && !search.searched) {
+                defaultSearchPlaylistSource?.let { defaultSource ->
+                    if (search.source != defaultSource) {
+                        search = search.copy(source = defaultSource)
+                    }
+                }
+            }
+            if (page is Page.Search) {
+                ensureSearchUserPlaylistsLoaded(search.source)
+            }
+        }
+    }
+
+    /** 设置双平台均登录时，搜索页默认展示哪一平台的自建歌单：AUTO（首个登录平台）/ NETEASE / QQ。 */
+    fun setSearchPlaylistSource(source: String) {
+        if (!bothMusicAccountsLoggedIn) return
+        val next = when (source.uppercase()) {
+            "NETEASE" -> "NETEASE"
+            "QQ" -> "QQ"
+            else -> "AUTO"
+        }
+        if (config.searchPlaylistSource.equals(next, ignoreCase = true)) return
+        config = config.copy(searchPlaylistSource = next)
+        saveConfigNow()
+        val targetDefault = defaultSearchPlaylistSource
+        if (targetDefault != null && search.query.isBlank() && !search.searched && search.source != targetDefault) {
+            search = search.copy(source = targetDefault)
+        }
+        if (config.showSearchUserPlaylists && page is Page.Search) {
+            ensureSearchUserPlaylistsLoaded(search.source)
+        }
+    }
+
+    private fun resolveFirstLoginAfterSignIn(signedIn: MusicSource): String {
+        val cur = config.firstLoginSource.uppercase()
+        val curValid = (cur == "NETEASE" && neteaseLoggedIn) || (cur == "QQ" && qqLoggedIn)
+        return if (curValid) cur else signedIn.name
+    }
+
+    private fun resolveFirstLoginAfterLogout(loggedOut: MusicSource): String {
+        val cur = config.firstLoginSource.uppercase()
+        if (cur != loggedOut.name && ((cur == "NETEASE" && neteaseLoggedIn) || (cur == "QQ" && qqLoggedIn))) {
+            return cur
+        }
+        return when {
+            loggedOut != MusicSource.NETEASE && neteaseLoggedIn -> "NETEASE"
+            loggedOut != MusicSource.QQ && qqLoggedIn -> "QQ"
+            else -> ""
+        }
+    }
+
+    private fun clearAllUserPlaylistsState() {
+        userPlaylistsVersion++
         playlistJob?.cancel()
-        val session = neteaseSession
-        if (!netease.loggedIn) {
-            userPlaylists = emptyList()
-            userPlaylistsLoading = false
+        playlistJob = null
+        userPlaylistsBySource = emptyMap()
+        userPlaylistsLoadingSource = null
+        userPlaylistsErrorBySource = emptyMap()
+        userPlaylistsLoadedSources = emptySet()
+    }
+
+    private fun clearUserPlaylistsState(source: MusicSource, purgeDisk: Boolean = false) {
+        if (userPlaylistsLoadingSource == source) {
+            userPlaylistsVersion++
+            playlistJob?.cancel()
+            playlistJob = null
+            userPlaylistsLoadingSource = null
+        }
+        if (source in userPlaylistsBySource) {
+            userPlaylistsBySource = userPlaylistsBySource - source
+        }
+        if (source in userPlaylistsErrorBySource) {
+            userPlaylistsErrorBySource = userPlaylistsErrorBySource - source
+        }
+        userPlaylistsLoadedSources = userPlaylistsLoadedSources - source
+        if (purgeDisk) {
+            userPlaylistsCache.remove(source)
+        }
+    }
+
+    private fun accountCacheKeyFor(source: MusicSource): String = when (source) {
+        MusicSource.NETEASE -> netease.accountCacheKey()
+        MusicSource.QQ -> qq.accountCacheKey()
+    }
+
+    private fun onUserPlaylistAuthChanged(changedSource: MusicSource? = null, signedIn: Boolean = false) {
+        if (changedSource != null) {
+            clearUserPlaylistsState(changedSource, purgeDisk = true)
+        } else {
+            clearAllUserPlaylistsState()
+            userPlaylistsCache.remove(MusicSource.NETEASE)
+            userPlaylistsCache.remove(MusicSource.QQ)
+        }
+        if (search.query.isBlank() && !search.searched) {
+            val target = when {
+                changedSource != null && signedIn && !isSourceLoggedIn(search.source) -> changedSource
+                changedSource != null && !signedIn && search.source == changedSource -> defaultSearchPlaylistSource
+                changedSource == null -> defaultSearchPlaylistSource
+                else -> null
+            }
+            if (target != null && search.source != target) {
+                search = search.copy(source = target)
+            }
+        }
+        if (config.showSearchUserPlaylists && page is Page.Search) {
+            ensureSearchUserPlaylistsLoaded(search.source)
+        }
+    }
+
+    /** 仅在开启开关且进入搜索页展示区时按需加载指定平台的自建歌单：优先命中本地缓存，零流量秒出。 */
+    fun ensureSearchUserPlaylistsLoaded(source: MusicSource = search.source) {
+        if (!config.showSearchUserPlaylists) return
+        if (!isSourceLoggedIn(source)) return
+        if (userPlaylistsLoadingSource == source) return
+        if (source in userPlaylistsLoadedSources && source !in userPlaylistsErrorBySource) return
+        val accountKey = accountCacheKeyFor(source)
+        val cached = if (accountKey.isNotBlank()) userPlaylistsCache.get(source, accountKey) else null
+        if (!cached.isNullOrEmpty()) {
+            userPlaylistsBySource = userPlaylistsBySource + (source to cached)
+            userPlaylistsErrorBySource = userPlaylistsErrorBySource - source
+            userPlaylistsLoadedSources = userPlaylistsLoadedSources + source
             return
         }
-        userPlaylistsLoading = true
+        refreshUserPlaylists(source = source, force = true)
+    }
+
+    fun refreshUserPlaylists(source: MusicSource = search.source, force: Boolean = false) {
+        if (!config.showSearchUserPlaylists) {
+            clearAllUserPlaylistsState()
+            return
+        }
+        if (!isSourceLoggedIn(source)) {
+            clearUserPlaylistsState(source)
+            return
+        }
+        if (!force && page !is Page.Search) return
+        playlistJob?.cancel()
+        val version = ++userPlaylistsVersion
+        val neteaseVer = neteaseSession
+        val qqVer = qqSession
+        val accountKeyAtStart = accountCacheKeyFor(source)
+        userPlaylistsLoadingSource = source
+        if (source in userPlaylistsErrorBySource) {
+            userPlaylistsErrorBySource = userPlaylistsErrorBySource - source
+        }
         playlistJob = scope.launch {
             val result = try {
-                netease.userPlaylists()
+                val list = when (source) {
+                    MusicSource.NETEASE -> netease.userPlaylists()
+                    MusicSource.QQ -> qq.userPlaylists()
+                }
+                Result.success(list)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                emptyList()
+            } catch (e: Exception) {
+                Result.failure(e)
             }
-            if (!isActive || session != neteaseSession || !netease.loggedIn) return@launch
-            userPlaylists = result
-            userPlaylistsLoading = false
+            if (!isActive || version != userPlaylistsVersion || !config.showSearchUserPlaylists) return@launch
+            if (source == MusicSource.NETEASE && (neteaseVer != neteaseSession || !netease.loggedIn)) return@launch
+            if (source == MusicSource.QQ && (qqVer != qqSession || !qq.loggedIn)) return@launch
+            result.fold(
+                onSuccess = { list ->
+                    userPlaylistsBySource = userPlaylistsBySource + (source to list)
+                    userPlaylistsErrorBySource = userPlaylistsErrorBySource - source
+                    userPlaylistsLoadedSources = userPlaylistsLoadedSources + source
+                    if (accountKeyAtStart.isNotBlank()) {
+                        userPlaylistsCache.put(source, accountKeyAtStart, list, Platform.nowEpochMs())
+                    }
+                },
+                onFailure = { e ->
+                    userPlaylistsErrorBySource = userPlaylistsErrorBySource + (source to (e.message ?: "歌单加载失败，请稍后重试"))
+                },
+            )
+            if (userPlaylistsLoadingSource == source) {
+                userPlaylistsLoadingSource = null
+            }
         }
     }
 
@@ -832,17 +1081,16 @@ class AppState(
         neteaseSession++
         neteaseProfileJob?.cancel()
         neteaseProfileJob = null
-        playlistJob?.cancel()
-        playlistJob = null
-        userPlaylists = emptyList()
-        userPlaylistsLoading = false
+        clearUserPlaylistsState(MusicSource.NETEASE, purgeDisk = true)
     }
 
-    /** QQ 没有账号歌单；切换账号时只需要丢弃还在路上的资料刷新。 */
+    /** 切换 QQ 账号时作废在途资料刷新与歌单请求。 */
     private fun resetQqProfileSync() {
+        qqSession++
         qqProfileVersion++
         qqProfileJob?.cancel()
         qqProfileJob = null
+        clearUserPlaylistsState(MusicSource.QQ, purgeDisk = true)
     }
 
     /** QQ 扫码登录的 musickey 约三天到期；启动后按留存凭证在后台续期。 */
@@ -907,7 +1155,9 @@ class AppState(
                 neteaseAvatar = netease.avatarUrl,
             )
             saveConfigNow()
-            refreshUserPlaylists()
+            if (config.showSearchUserPlaylists && page is Page.Search && search.source == MusicSource.NETEASE) {
+                ensureSearchUserPlaylistsLoaded(MusicSource.NETEASE)
+            }
         }
     }
 
@@ -942,6 +1192,33 @@ class AppState(
         loginOpen = false
     }
 
+    /** 移动端内置网页登录捕获到 MUSIC_U Cookie 后直接完成网易云登录并同步资料。 */
+    fun signInNeteaseWithCookie(rawCookie: String): Boolean {
+        val clean = rawCookie.trim()
+        if (clean.isBlank()) return false
+        resetNeteaseSession()
+        player.forgetResolvedUrls(MusicSource.NETEASE)
+        netease.setCookie(clean)
+        if (!netease.loggedIn) {
+            netease.setCookie("")
+            return false
+        }
+        runCatching { storage.writeText("netease_cookie.txt", clean) }
+            .onFailure { Log.e("netease_cookie.txt 写入失败", it) }
+        val nextFirst = resolveFirstLoginAfterSignIn(MusicSource.NETEASE)
+        config = config.copy(
+            neteaseCookie = clean,
+            firstLoginSource = nextFirst,
+        )
+        neteaseLoggedIn = true
+        saveConfigNow()
+        syncNeteaseAccount()
+        onUserPlaylistAuthChanged(MusicSource.NETEASE, signedIn = true)
+        closeLogin()
+        toast("已登录网易云音乐", ToastKind.SUCCESS)
+        return true
+    }
+
     fun logoutNetease() {
         login.cancel()
         resetNeteaseSession()
@@ -949,9 +1226,15 @@ class AppState(
         player.forgetResolvedUrls(MusicSource.NETEASE)
         runCatching { storage.writeText("netease_cookie.txt", "") }
             .onFailure { Log.e("netease_cookie.txt 清空失败", it) }
-        config = config.copy(neteaseCookie = "", neteaseNickname = "", neteaseAvatar = "")
         neteaseLoggedIn = false
+        config = config.copy(
+            neteaseCookie = "",
+            neteaseNickname = "",
+            neteaseAvatar = "",
+            firstLoginSource = resolveFirstLoginAfterLogout(MusicSource.NETEASE),
+        )
         saveConfigNow()
+        onUserPlaylistAuthChanged(MusicSource.NETEASE, signedIn = false)
         Log.i("logout netease")
         toast("已退出网易云音乐", ToastKind.INFO)
     }
@@ -965,9 +1248,16 @@ class AppState(
         player.forgetResolvedUrls(MusicSource.QQ)
         runCatching { storage.writeText("qq_cookie.txt", "") }
             .onFailure { Log.e("qq_cookie.txt 清空失败", it) }
-        config = config.copy(qqCookie = "", qqNickname = "", qqAvatar = "", qqRenewal = "")
         qqLoggedIn = false
+        config = config.copy(
+            qqCookie = "",
+            qqNickname = "",
+            qqAvatar = "",
+            qqRenewal = "",
+            firstLoginSource = resolveFirstLoginAfterLogout(MusicSource.QQ),
+        )
         saveConfigNow()
+        onUserPlaylistAuthChanged(MusicSource.QQ, signedIn = false)
         Log.i("logout qq")
         toast("已清除 QQ 音乐登录", ToastKind.INFO)
     }
@@ -1044,8 +1334,18 @@ class AppState(
                 config = config.copy(qqCookie = "", qqNickname = "", qqAvatar = "", qqRenewal = "")
             }
         }
+        val nextFirst = when {
+            config.firstLoginSource.equals("NETEASE", ignoreCase = true) && neteaseLoggedIn -> "NETEASE"
+            config.firstLoginSource.equals("QQ", ignoreCase = true) && qqLoggedIn -> "QQ"
+            neteaseLoggedIn -> "NETEASE"
+            qqLoggedIn -> "QQ"
+            else -> ""
+        }
+        if (nextFirst != config.firstLoginSource) {
+            config = config.copy(firstLoginSource = nextFirst)
+        }
         saveConfigNow()
-        refreshUserPlaylists()
+        onUserPlaylistAuthChanged()
         if (netease.loggedIn) syncNeteaseAccount()
         if (imported.isNotEmpty()) {
             toast("已导入 ${imported.joinToString("、")} 登录状态，可以开始播放了", ToastKind.SUCCESS)

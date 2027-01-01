@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="suprematism">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1489,7 +1489,7 @@
   const LEGACY_THEME_KEY = 'lmtf-server-theme';
   let triggerSuprematismAssembly = () => {};
   function applyTheme(theme, animateAssembly) {
-    const next = ['suprematism', 'light', 'dark'].includes(theme) ? theme : 'dark';
+    const next = ['suprematism', 'light', 'dark'].includes(theme) ? theme : 'suprematism';
     const prev = document.documentElement.dataset.theme;
     document.documentElement.dataset.theme = next;
     document.querySelectorAll('[data-theme-btn]').forEach((btn) => {
@@ -1503,7 +1503,7 @@
   document.querySelectorAll('[data-theme-btn]').forEach((btn) => {
     btn.addEventListener('click', () => applyTheme(btn.dataset.themeBtn, true));
   });
-  applyTheme(new URLSearchParams(location.search).get('theme') || localStorage.getItem(THEME_KEY) || localStorage.getItem(LEGACY_THEME_KEY) || 'dark', false);
+  applyTheme(new URLSearchParams(location.search).get('theme') || localStorage.getItem(THEME_KEY) || localStorage.getItem(LEGACY_THEME_KEY) || 'suprematism', false);
 
   let currentTotp = null;
   let authed = false;

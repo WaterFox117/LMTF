@@ -53,6 +53,30 @@ class DesktopAudioEngine : AudioEngine {
     private var loadJob: Job? = null
     private var thread: PlaybackThread? = null
     private var streamLine: SourceDataLine? = null
+    /** 每次 stop/play 原子递增；所有旧下载任务与旧播放线程回调必须核对会话号，杜绝切歌残留串台。 */
+    private val playSession = AtomicLong(0L)
+
+    private fun isCurrentSession(session: Long): Boolean = playSession.get() == session
+
+    private fun emitBuffering(session: Long, progress: Float) {
+        if (isCurrentSession(session)) listener?.onBuffering(progress)
+    }
+
+    private fun emitStarted(session: Long) {
+        if (isCurrentSession(session)) listener?.onStarted()
+    }
+
+    private fun emitProgress(session: Long, positionMs: Long, durationMs: Long) {
+        if (isCurrentSession(session)) listener?.onProgress(positionMs, durationMs)
+    }
+
+    private fun emitEnded(session: Long) {
+        if (isCurrentSession(session)) listener?.onEnded()
+    }
+
+    private fun emitError(session: Long, message: String) {
+        if (isCurrentSession(session)) listener?.onError(message)
+    }
 
     @Volatile
     private var volume: Float = 0.8f
@@ -79,8 +103,8 @@ class DesktopAudioEngine : AudioEngine {
         autoPlay: Boolean,
     ) {
         stopInternal()
-        loadJob?.cancel()
-        listener?.onBuffering(0f)
+        val session = playSession.incrementAndGet()
+        emitBuffering(session, 0f)
         loadJob = scope.launch {
             try {
                 val target = File(cachePath)
@@ -89,9 +113,9 @@ class DesktopAudioEngine : AudioEngine {
                 // 1) 已经有完整缓存：直接播，零等待
                 if (target.isFile && target.length() > CACHE_MIN_BYTES) {
                     val duration = probeDuration(target)
-                    listener?.onBuffering(1f)
-                    if (!isActive) return@launch
-                    val player = PlaybackThread(target, startMs, autoPlay, duration)
+                    emitBuffering(session, 1f)
+                    if (!isActive || !isCurrentSession(session)) return@launch
+                    val player = PlaybackThread(session, target, startMs, autoPlay, duration)
                     thread = player
                     streamLine = null
                     player.start()
@@ -114,12 +138,12 @@ class DesktopAudioEngine : AudioEngine {
                 val source = GrowingSource(part)
                 val downloader = launch {
                     downloadInto(url, part, headers, source) { progress ->
-                        source.reportProgress(progress) { p -> listener?.onBuffering(p) }
+                        source.reportProgress(progress) { p -> emitBuffering(session, p) }
                     }
                 }
 
                 source.awaitBytes(START_BYTES, 15_000)
-                if (!isActive) return@launch
+                if (!isActive || !isCurrentSession(session)) return@launch
                 if (source.bytes() <= 0L) {
                     val cause = source.error()
                     throw MusicException(cause?.message ?: "音频缓冲超时，请检查网络")
@@ -139,7 +163,8 @@ class DesktopAudioEngine : AudioEngine {
 
                 // 时长先不探测：探测要读到文件尾，等于又回到「等下完」。进度按已播采样算，时长用元数据里的。
                 Log.i("audio.stream start bytes=${source.bytes()} file=${part.name}")
-                val player = PlaybackThread(part, startMs, autoPlay, 0L, source)
+                if (!isActive || !isCurrentSession(session)) return@launch
+                val player = PlaybackThread(session, part, startMs, autoPlay, 0L, source)
                 thread = player
                 streamLine = null
                 player.start()
@@ -148,22 +173,22 @@ class DesktopAudioEngine : AudioEngine {
                 val failure = source.error()
                 if (failure != null) {
                     Log.e("audio.stream 下载中断", failure)
-                    if (!source.playbackStarted && isActive) {
+                    if (!source.playbackStarted && isActive && isCurrentSession(session)) {
                         player.shutdown()
-                        listener?.onError(friendlyError(failure as? Exception ?: MusicException(failure.message ?: "音频下载失败")))
+                        emitError(session, friendlyError(failure as? Exception ?: MusicException(failure.message ?: "音频下载失败")))
                     }
                 } else {
                     // 下载已经 100% 完成，如果播放线程仍未出声，最多等 6 秒兜底，避免界面永远卡在「缓冲中 99%」
-                    if (!source.playbackStarted && isActive) {
+                    if (!source.playbackStarted && isActive && isCurrentSession(session)) {
                         val deadline = System.currentTimeMillis() + 6_000L
-                        while (!source.playbackStarted && player.isAlive && isActive && System.currentTimeMillis() < deadline) {
+                        while (!source.playbackStarted && player.isAlive && isActive && isCurrentSession(session) && System.currentTimeMillis() < deadline) {
                             kotlinx.coroutines.delay(100)
                         }
-                        if (!source.playbackStarted && isActive) {
+                        if (!source.playbackStarted && isActive && isCurrentSession(session)) {
                             Log.e("audio.stream 下载完成但解码超时 file=${part.name}")
                             player.shutdown()
                             runCatching { part.delete() }
-                            listener?.onError("音频解码超时，正在尝试重新获取音源")
+                            emitError(session, "音频解码超时，正在尝试重新获取音源")
                             return@launch
                         }
                     }
@@ -180,7 +205,7 @@ class DesktopAudioEngine : AudioEngine {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (isActive) listener?.onError(friendlyError(e))
+                if (isActive && isCurrentSession(session)) emitError(session, friendlyError(e))
             }
         }
     }
@@ -285,6 +310,8 @@ class DesktopAudioEngine : AudioEngine {
     override fun isPlaying(): Boolean = thread?.playing == true
 
     private fun stopInternal() {
+        // 先递增会话号，确保任何尚未退出循环的旧线程和在途下载立刻失声，不再上报回调。
+        playSession.incrementAndGet()
         loadJob?.cancel()
         loadJob = null
         val player = thread
@@ -554,6 +581,7 @@ class DesktopAudioEngine : AudioEngine {
     // ------------------------------------------------------------ 播放线程
 
     private inner class PlaybackThread(
+        private val session: Long,
         private val file: File,
         private val initialStartMs: Long,
         initialAutoPlay: Boolean,
@@ -638,31 +666,31 @@ class DesktopAudioEngine : AudioEngine {
 
         /** 播放线程真正开始出声（或暂停起播就绪）时通知 onStarted，并原子停掉缓冲百分比上报。 */
         private fun markStarted() {
-            if (started) return
+            if (started || stopRequested || !isCurrentSession(session)) return
             started = true
             val src = source
             if (src != null) {
-                src.markPlaybackStarted { listener?.onStarted() }
+                src.markPlaybackStarted { emitStarted(session) }
             } else {
-                listener?.onStarted()
+                emitStarted(session)
             }
         }
 
         override fun run() {
             var start = initialStartMs
             var auto = autoPlayInitially
-            while (!stopRequested) {
+            while (!stopRequested && isCurrentSession(session)) {
                 seekTarget = null
                 val completed = try {
                     playFrom(start, auto)
                 } catch (e: Exception) {
-                    if (!stopRequested) {
+                    if (!stopRequested && isCurrentSession(session)) {
                         if (source == null) runCatching { file.delete() }
-                        listener?.onError(friendlyError(e))
+                        emitError(session, friendlyError(e))
                     }
                     true
                 }
-                if (stopRequested) break
+                if (stopRequested || !isCurrentSession(session)) break
                 val seek = seekTarget
                 if (seek != null) {
                     start = seek
@@ -670,14 +698,14 @@ class DesktopAudioEngine : AudioEngine {
                     continue
                 }
                 if (completed) {
-                    if (!stopRequested) {
+                    if (!stopRequested && isCurrentSession(session)) {
                         if (!started) {
                             // 没解析出任何有效音频帧就读到 EOF：不能静默 onEnded 留下「缓冲中 99%」，
                             // 清理可能损坏的缓存文件并走 onError 触发自动重取流/降级重试。
                             if (source == null) runCatching { file.delete() }
-                            listener?.onError("音频解码失败，正在尝试重新获取音源")
+                            emitError(session, "音频解码失败，正在尝试重新获取音源")
                         } else {
-                            listener?.onEnded()
+                            emitEnded(session)
                         }
                     }
                     break
@@ -750,7 +778,7 @@ class DesktopAudioEngine : AudioEngine {
                         val newLine = openLine(format)
                         newLine.open(format, 64 * 1024)
                         line = newLine
-                        streamLine = newLine
+                        if (isCurrentSession(session)) streamLine = newLine
                         openedSampleRate = sample.sampleFrequency
                         openedChannels = sample.channelCount
                         applyVolume(volume)
@@ -776,8 +804,8 @@ class DesktopAudioEngine : AudioEngine {
                     if (now - lastReport > 200L) {
                         lastReport = now
                         if (!started && playing) markStarted()
-                        // 正在跳转时不要上报旧位置，否则界面会先跳到目标又被打回原处
-                        if (seekTarget == null) listener?.onProgress(positionMs, durationMs)
+                        // 正在跳转或已切歌时不要上报旧位置/旧时长
+                        if (seekTarget == null && !stopRequested) emitProgress(session, positionMs, durationMs)
                     }
                 }
                 if (!started && playing) markStarted()
@@ -808,6 +836,7 @@ class DesktopAudioEngine : AudioEngine {
             val bytesPerSample = ((info.bitsPerSample + 7) / 8).coerceAtLeast(2)
             val frameSize = bytesPerSample * channels
             val totalSamples = info.totalSamples
+            val streamDurationMs = if (durationMs > 0L) durationMs else if (totalSamples > 0L && sampleRate > 0) totalSamples * 1000L / sampleRate else 0L
             var skipFrames = startMs * sampleRate / 1000
             val baseMs = startMs
             var totalFrames = 0L
@@ -853,11 +882,11 @@ class DesktopAudioEngine : AudioEngine {
                         val newLine = try {
                             openLine(outFormat).also { it.open(outFormat, 128 * 1024) }
                         } catch (e: Exception) {
-                            listener?.onError("无法打开音频输出：${e.message}")
+                            emitError(session, "无法打开音频输出：${e.message}")
                             throw FlacStop()
                         }
                         line = newLine
-                        streamLine = newLine
+                        if (isCurrentSession(session)) streamLine = newLine
                         applyVolume(volume)
                         armPreroll(sampleRate, channels)
                         if (autoPlay && !paused) {
@@ -881,8 +910,8 @@ class DesktopAudioEngine : AudioEngine {
                     val now = System.currentTimeMillis()
                     if (now - lastReport > 200L) {
                         lastReport = now
-                        // 正在跳转时不要上报旧位置，否则界面会先跳到目标又被打回原处
-                        if (seekTarget == null) listener?.onProgress(positionMs, durationMs)
+                        // 正在跳转或已切歌时不要上报旧位置/旧时长
+                        if (seekTarget == null && !stopRequested) emitProgress(session, positionMs, streamDurationMs)
                     }
                 }
             })
@@ -967,11 +996,11 @@ class DesktopAudioEngine : AudioEngine {
                         val newLine = try {
                             openLine(outFormat).also { it.open(outFormat, 128 * 1024) }
                         } catch (e: Exception) {
-                            listener?.onError("无法打开音频输出：${e.message}")
+                            emitError(session, "无法打开音频输出：${e.message}")
                             throw FlacStop()
                         }
                         line = newLine
-                        streamLine = newLine
+                        if (isCurrentSession(session)) streamLine = newLine
                         applyVolume(volume)
                         armPreroll(sampleRate, channels)
                         if (autoPlay && !paused) {
@@ -996,8 +1025,8 @@ class DesktopAudioEngine : AudioEngine {
                     val now = System.currentTimeMillis()
                     if (now - lastReport > 200L) {
                         lastReport = now
-                        // 正在跳转时不要上报旧位置，否则界面会先跳到目标又被打回原处
-                        if (seekTarget == null) listener?.onProgress(positionMs, durationMs)
+                        // 正在跳转或已切歌时不要上报旧位置/旧时长
+                        if (seekTarget == null && !stopRequested) emitProgress(session, positionMs, durationMs)
                     }
                 }
             })

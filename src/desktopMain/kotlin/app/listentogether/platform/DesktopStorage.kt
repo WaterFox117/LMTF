@@ -23,14 +23,29 @@ class DesktopStorage : Storage {
     /** 便携版 zip 根目录放一个 portable.flag，数据固定写到同目录的 userdata。 */
     private val portableMode: Boolean = exeDir?.resolve("portable.flag")?.let { Files.isRegularFile(it) } ?: false
     private val dataDirPointer: Path? = exeDir?.resolve("data_dir.txt")
+    private val cacheDirPointer: Path? = exeDir?.resolve("cache_dir.txt")
     /** 读配置时是否还允许回退到旧目录；便携版和自定义目录明确指定后就不再跨目录找登录态。 */
     private var explicitRoot: Boolean = false
     private val root: Path = pickRoot()
+    /** 安装器写入的 cache_dir.txt（非便携模式且目录可写时作为初始默认缓存位置）。 */
+    private val installerCacheRoot: Path? = resolveInstallerCacheDir()
 
     @Volatile
     private var customCacheRoot: Path? = null
 
-    private fun activeCacheDir(): Path = customCacheRoot ?: root.resolve("cache")
+    @Volatile
+    private var useBuiltInDefaultCache: Boolean = false
+
+    private val cacheDirLock = Any()
+
+    @Volatile
+    private var verifiedCacheDir: Path? = null
+
+    private fun activeCacheDir(): Path = when {
+        customCacheRoot != null -> customCacheRoot!!
+        !useBuiltInDefaultCache && installerCacheRoot != null -> installerCacheRoot
+        else -> root.resolve("cache")
+    }
 
     init {
         val logFile = runCatching { root.resolve("app.log") }.getOrNull()
@@ -68,10 +83,21 @@ class DesktopStorage : Storage {
 
     override fun cacheDir(): String = activeCacheDir().toString()
 
+    override fun isDefaultCacheDir(): Boolean = activeCacheDir().normalize() == root.resolve("cache").normalize()
+
     override fun setCacheDir(path: String): Boolean {
         val raw = path.trim()
+        if (raw.equals(Storage.DEFAULT_CACHE_DIR, ignoreCase = true)) {
+            customCacheRoot = null
+            useBuiltInDefaultCache = true
+            verifiedCacheDir = null
+            Log.i("cacheDir 恢复内置默认：${activeCacheDir()}")
+            return true
+        }
         if (raw.isEmpty()) {
             customCacheRoot = null
+            useBuiltInDefaultCache = false
+            verifiedCacheDir = null
             Log.i("cacheDir 恢复默认：${activeCacheDir()}")
             return true
         }
@@ -83,6 +109,8 @@ class DesktopStorage : Storage {
             return false
         }
         customCacheRoot = candidate
+        useBuiltInDefaultCache = false
+        verifiedCacheDir = candidate
         Log.i("cacheDir 切换为：$candidate")
         return true
     }
@@ -90,9 +118,20 @@ class DesktopStorage : Storage {
     override fun cachePath(name: String): String {
         val cache = runCatching {
             val dir = activeCacheDir()
-            Files.createDirectories(dir)
-            ensureWritable(dir)
-            dir
+            if (verifiedCacheDir == dir && Files.isDirectory(dir)) {
+                dir
+            } else {
+                synchronized(cacheDirLock) {
+                    if (verifiedCacheDir == dir && Files.isDirectory(dir)) {
+                        dir
+                    } else {
+                        Files.createDirectories(dir)
+                        ensureWritable(dir)
+                        verifiedCacheDir = dir
+                        dir
+                    }
+                }
+            }
         }.getOrElse { error ->
             Log.e("cache dir 不可写，改用临时目录", error)
             val dir = Path.of(System.getProperty("java.io.tmpdir"), "ResonantFennec", "cache")
@@ -139,7 +178,7 @@ class DesktopStorage : Storage {
             // 安装器写入的 data_dir.txt（用户安装时选的路径）；缺省时继续用 APPDATA。
             val pointer = dataDirPointer
             if (pointer != null && Files.isRegularFile(pointer)) {
-                val raw = runCatching { Files.readString(pointer, StandardCharsets.UTF_8).trim() }.getOrNull().orEmpty()
+                val raw = readPointerText(pointer)
                 val expanded = expandEnv(raw)
                 if (expanded.isNotBlank()) {
                     val custom = runCatching { Path.of(expanded) }.getOrNull()
@@ -198,6 +237,39 @@ class DesktopStorage : Storage {
         }.onFailure { err ->
             probeNotes.add("旧目录迁移跳过（${err.message}），读取时仍会自动回退")
         }
+    }
+
+    private fun resolveInstallerCacheDir(): Path? {
+        if (portableMode) return null
+        val pointer = cacheDirPointer ?: return null
+        if (!Files.isRegularFile(pointer)) return null
+        val raw = readPointerText(pointer)
+        val expanded = expandEnv(raw)
+        if (expanded.isBlank()) return null
+        val candidate = runCatching { Path.of(expanded).toAbsolutePath().normalize() }.getOrNull() ?: return null
+        val error = probeError(candidate)
+        if (error != null) {
+            probeNotes.add("安装器指定的缓存目录不可写 $candidate（$error）")
+            return null
+        }
+        probeNotes.add("采用安装器指定的缓存目录：$candidate")
+        return candidate
+    }
+
+    /** 读取安装器生成的路径指针文件：同时兼容标准 UTF-8（含/不含 BOM）与老版 VBScript 写入的 UTF-16 LE。 */
+    private fun readPointerText(file: Path): String {
+        val bytes = runCatching { Files.readAllBytes(file) }.getOrNull() ?: return ""
+        if (bytes.isEmpty()) return ""
+        val decoded = when {
+            bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte() ->
+                String(bytes, 2, bytes.size - 2, StandardCharsets.UTF_16LE)
+            bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte() ->
+                String(bytes, 2, bytes.size - 2, StandardCharsets.UTF_16BE)
+            bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte() ->
+                String(bytes, 3, bytes.size - 3, StandardCharsets.UTF_8)
+            else -> String(bytes, StandardCharsets.UTF_8)
+        }
+        return decoded.lineSequence().firstOrNull()?.trim()?.trimStart('\uFEFF').orEmpty()
     }
 
     private fun expandEnv(raw: String): String {
@@ -260,9 +332,12 @@ class DesktopStorage : Storage {
 
     /** 真正落一次盘再删掉，比 Files.isWritable 可靠（沙箱 ACL 下 isWritable 会误报 false）。 */
     private fun ensureWritable(dir: Path) {
-        val probe = dir.resolve(".lt-write-probe")
-        Files.writeString(probe, "1", StandardCharsets.UTF_8)
-        Files.deleteIfExists(probe)
+        val probe = dir.resolve(".lt-write-probe-${Thread.currentThread().id}-${System.nanoTime()}")
+        try {
+            Files.writeString(probe, "1", StandardCharsets.UTF_8)
+        } finally {
+            runCatching { Files.deleteIfExists(probe) }
+        }
     }
 
     private fun canWrite(dir: Path): Boolean = runCatching {

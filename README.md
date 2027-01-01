@@ -19,9 +19,9 @@
 
 到 [Releases](https://github.com/WaterFox117/ResonantFennec/releases) 下载，第一次用建议装 MSI，装完从开始菜单就能打开：
 
-- `ResonantFennec-1.9.1.msi`：Windows 安装包（推荐）；
-- `ResonantFennec-windows-x64-1.9.1.zip`：免安装版，解压后双击 `ResonantFennec.exe`（Windows x64）；
-- `resonant-fennec-server-1.9.1.zip`：同聆屿房间服务端（自建服务器用；Windows / Linux / macOS / Docker 都可跑）；
+- `ResonantFennec-1.9.2.msi`：Windows 安装包（推荐）；
+- `ResonantFennec-windows-x64-1.9.2.zip`：免安装版，解压后双击 `ResonantFennec.exe`（Windows x64）；
+- `resonant-fennec-server-1.9.2.zip`：同聆屿房间服务端（自建服务器用；Windows / Linux / macOS / Docker 都可跑）；
 - `dock-tooltip-plugin.jar`：可选客户端插件（放进客户端根目录 `plugins/` 启用左侧 Dock 悬停名称提示）；
 - `season-snow-plugin.jar`：冬日落雪季节主题插件（官方客户端安装包与便携版已内置，也单独提供便于按需取用）；
 - `SHA256SUMS.txt`：校验值，介意完整性可以核一下。
@@ -44,7 +44,7 @@
 |:---:|:---:|
 | ![](docs/screenshots/party.png) | ![](docs/screenshots/settings.png) |
 
-> 以上截图为 **v1.9.1** 实机界面渲染（默认浅色主题，另有「液态玻璃」「深色」两套可选）；为规避第三方版权与隐私风险，展示中的封面、曲目与歌词均为原创演示素材。
+> 以上截图为 **v1.9.2** 实机界面渲染（默认浅色主题，另有「液态玻璃」「深色」两套可选）；为规避第三方版权与隐私风险，展示中的封面、曲目与歌词均为原创演示素材。
 
 ## 功能
 
@@ -87,8 +87,8 @@ gradlew.bat run
 
 Release 里的 Windows x64 便携版是一个 zip，解压后得到 `ResonantFennec-windows-x64/`：
 
-- `ResonantFennec-windows-x64-1.9.1.zip`：免安装版，解压后双击 `ResonantFennec.exe`；
-- `ResonantFennec-1.9.1.msi`：系统级安装包，安装/卸载会弹 UAC 管理员确认；
+- `ResonantFennec-windows-x64-1.9.2.zip`：免安装版，解压后双击 `ResonantFennec.exe`；
+- `ResonantFennec-1.9.2.msi`：系统级安装包，安装/卸载会弹 UAC 管理员确认；
 - 需要自己打包时，便携版用 `pwsh tools/package-portable.ps1`，安装包用 `pwsh tools/package-msi.ps1`。
 
 整个 `ResonantFennec-windows-x64` 文件夹可以拷贝到其他 Windows 电脑直接运行，不需要安装 JDK。
@@ -186,7 +186,7 @@ Cookie 只保存在本机配置目录，不会上传，也不会在“一起听�
    ```bash
    mkdir -p ~/resonant-fennec-server
    wget -O ~/resonant-fennec-server.zip \
-     https://github.com/WaterFox117/ResonantFennec/releases/download/v1.9.1/resonant-fennec-server-1.9.1.zip
+     https://github.com/WaterFox117/ResonantFennec/releases/download/v1.9.2/resonant-fennec-server-1.9.2.zip
    unzip -q -o ~/resonant-fennec-server.zip -d ~/resonant-fennec-server
    rm -f ~/resonant-fennec-server.zip
    sed -i 's/\r$//' ~/resonant-fennec-server/start.sh
@@ -231,7 +231,7 @@ Cookie 只保存在本机配置目录，不会上传，也不会在“一起听�
 
 ##### 方式 B：Windows 本机或 Docker 快速运行
 
-- **Windows**：从 [Releases](https://github.com/WaterFox117/ResonantFennec/releases) 下载 `resonant-fennec-server-1.9.1.zip`，解压后双击 `start.bat` 即可运行（需已安装 JRE 17+，或在同目录 `server.conf` 的 `java=` 中指定 Java 路径）。
+- **Windows**：从 [Releases](https://github.com/WaterFox117/ResonantFennec/releases) 下载 `resonant-fennec-server-1.9.2.zip`，解压后双击 `start.bat` 即可运行（需已安装 JRE 17+，或在同目录 `server.conf` 的 `java=` 中指定 Java 路径）。
 - **Docker**：解压服务端发布包后进入目录，直接运行 `docker compose up -d --build`。
 - **源码本地开发调试**：仅在已克隆本仓库进行开发调试时，才需要在仓库根目录运行 `./gradlew :server:run`。
 
@@ -270,7 +270,7 @@ Cookie 只保存在本机配置目录，不会上传，也不会在“一起听�
 
 #### Linux 服务端一键自动更新脚本（`~/update_rf.sh`）
 
-下面脚本不依赖额外工具（无需安装 `jq`，直接用系统自带的 `wget`、`grep` 和 `sed` 解析 GitHub API）：**不传参数时自动拉取 `WaterFox117/ResonantFennec` 最新的正式 Release**，传入版本号时按指定版本部署（兼容 `1.9.1` 和 `v1.9.1` 两种写法），并配合 `systemd` 服务 `resonant-fennec` 自动停启与查状态。
+下面脚本不依赖额外工具（无需安装 `jq`，直接用系统自带的 `wget`、`grep` 和 `sed` 解析 GitHub API）：**不传参数时自动拉取 `WaterFox117/ResonantFennec` 最新的正式 Release**，传入版本号时按指定版本部署（兼容 `1.9.2` 和 `v1.9.2` 两种写法），并配合 `systemd` 服务 `resonant-fennec` 自动停启与查状态。
 
 ##### 写入脚本并验证
 
@@ -287,7 +287,7 @@ APP_DIR="$HOME/resonant-fennec-server"
 TMP_DIR="$HOME/rf-update-tmp"
 
 if [ -n "$1" ]; then
-  # 兼容手动传入 1.9.1 或 v1.9.1
+  # 兼容手动传入 1.9.2 或 v1.9.2
   VERSION="${1#v}"
   echo "==> 使用指定版本: v${VERSION}"
 else
@@ -360,9 +360,9 @@ chmod +x ~/update_rf.sh
 ~/update_rf.sh
 ```
 
-若偶尔需要回退或安装指定版本，仍可执行 `~/update_rf.sh 1.9.1`（或 `~/update_rf.sh v1.9.1`）。
+若偶尔需要回退或安装指定版本，仍可执行 `~/update_rf.sh 1.9.2`（或 `~/update_rf.sh v1.9.2`）。
 
-> **验证**：终端先打印 `检测到最新版本: v1.9.1`（或当前最新版本号），随后自动下载、重启服务，并在最后显示 `Active: active (running)`。
+> **验证**：终端先打印 `检测到最新版本: v1.9.2`（或当前最新版本号），随后自动下载、重启服务，并在最后显示 `Active: active (running)`。
 
 ##### 注意事项
 

@@ -180,6 +180,49 @@ fun SettingsPage() {
             )
         }
 
+        SettingsCard("搜索页歌单") {
+            SettingLine(
+                "在搜索页显示我的歌单",
+                "开启后在搜索页右侧展示当前搜索平台下你自己创建的歌单；关闭时不请求歌单接口也不加载封面，绝不浪费额外资源。",
+                trailing = { IslandSwitch(app.config.showSearchUserPlaylists) { app.setShowSearchUserPlaylists(it) } },
+            )
+            if (app.config.showSearchUserPlaylists) {
+                val bothLoggedIn = app.bothMusicAccountsLoggedIn
+                val sourceMode = app.config.searchPlaylistSource.uppercase()
+                val defaultSource = app.defaultSearchPlaylistSource
+                val sourceDesc = if (!bothLoggedIn) {
+                    if (defaultSource != null) {
+                        "仅在同时登录网易云和 QQ 音乐时可设置；当前仅登录${defaultSource.label}，自动默认展示该平台的自建歌单。"
+                    } else {
+                        "仅在同时登录网易云和 QQ 音乐时可设置；双账号登录后可指定默认展示哪一平台的自建歌单。"
+                    }
+                } else {
+                    when (sourceMode) {
+                        "NETEASE" -> "默认展示网易云音乐自建歌单；在搜索页切换音源时，下方歌单也会同步切换。"
+                        "QQ" -> "默认展示 QQ 音乐自建歌单；在搜索页切换音源时，下方歌单也会同步切换。"
+                        else -> "默认展示首个登录平台的自建歌单（当前默认：${defaultSource?.label ?: "网易云"}）；在搜索页切换音源时，下方歌单也会同步切换。"
+                    }
+                }
+                SettingLine(
+                    "默认展示歌单平台",
+                    sourceDesc,
+                    trailing = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ChoicePill("默认（首个登录）", sourceMode != "NETEASE" && sourceMode != "QQ", enabled = bothLoggedIn) {
+                                app.setSearchPlaylistSource("AUTO")
+                            }
+                            ChoicePill("网易云", sourceMode == "NETEASE", enabled = bothLoggedIn) {
+                                app.setSearchPlaylistSource("NETEASE")
+                            }
+                            ChoicePill("QQ 音乐", sourceMode == "QQ", enabled = bothLoggedIn) {
+                                app.setSearchPlaylistSource("QQ")
+                            }
+                        }
+                    },
+                )
+            }
+        }
+
         SettingsCard("多设备登录") {
             Text(
                 "同一个网易云 / QQ 账号可以在多台设备同时登录。把这里的登录状态复制到另一台电脑，就不用重复扫码；两台设备再加入同一个一起听房间，就能同步播放进度。",
@@ -241,16 +284,19 @@ fun SettingsPage() {
                     GhostPill("清理缓存", { app.clearCache() }, icon = Icons.Rounded.DeleteOutline)
                 },
             )
+            val cacheDirTrigger = app.config.cacheDir
+            val currentCacheDir = remember(cacheDirTrigger) { app.storage.cacheDir() }
+            val isDefaultCache = remember(cacheDirTrigger) { app.storage.isDefaultCacheDir() }
             SettingLine(
                 "缓存目录",
-                app.storage.cacheDir(),
+                currentCacheDir,
                 trailing = {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         GhostPill("更改目录", { app.pickCacheDir() })
-                        if (app.config.cacheDir.isNotBlank()) {
+                        if (!isDefaultCache) {
                             GhostPill("恢复默认", { app.setCacheDir("") })
                         }
-                        GhostPill("打开", { app.openUrl("file:///" + app.storage.cacheDir().replace("\\", "/")) }, icon = Icons.Rounded.OpenInNew)
+                        GhostPill("打开", { app.openUrl("file:///" + currentCacheDir.replace("\\", "/")) }, icon = Icons.Rounded.OpenInNew)
                     }
                 },
             )
@@ -640,11 +686,11 @@ fun SettingsPage() {
                     "点胶囊本体时做什么。切歌时自动展开的是信息卡，只有主动点开才是带控制按钮的控制台；控制台里点封面只回主窗口的播放页，点空白处收回。",
                     trailing = {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            ChoicePill("回到主窗口", app.config.islandClickAction != "console") {
-                                app.updateIsland { it.copy(islandClickAction = "restore") }
-                            }
                             ChoicePill("展开控制台", app.config.islandClickAction == "console") {
                                 app.updateIsland { it.copy(islandClickAction = "console") }
+                            }
+                            ChoicePill("回到主窗口", app.config.islandClickAction != "console") {
+                                app.updateIsland { it.copy(islandClickAction = "restore") }
                             }
                         }
                     },
@@ -981,8 +1027,9 @@ private fun FontSettingsCard() {
     }
 }
 
-/** 选项胶囊：选中用强调色淡底 + 小圆点，和分组导航保持一致，不再靠勾号。 */@Composable
-private fun ChoicePill(label: String, selected: Boolean, onClick: () -> Unit) {
+/** 选项胶囊：选中用强调色淡底，和分组导航保持一致；不可用时弱化展示并屏蔽点击。 */
+@Composable
+private fun ChoicePill(label: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     Row(
@@ -990,6 +1037,8 @@ private fun ChoicePill(label: String, selected: Boolean, onClick: () -> Unit) {
             .clip(RoundedCornerShape(50))
             .background(
                 when {
+                    !enabled && selected -> AppColors.hover
+                    !enabled -> Color.Transparent
                     selected -> AppColors.accent.copy(alpha = if (AppColors.isLight) 0.14f else 0.2f)
                     hovered -> AppColors.hover
                     else -> Color.Transparent
@@ -997,17 +1046,32 @@ private fun ChoicePill(label: String, selected: Boolean, onClick: () -> Unit) {
             )
             .border(
                 1.dp,
-                if (selected) AppColors.accent.copy(alpha = 0.55f) else AppColors.border,
+                when {
+                    enabled && selected -> AppColors.accent.copy(alpha = 0.55f)
+                    enabled -> AppColors.border
+                    else -> AppColors.border.copy(alpha = AppColors.border.alpha * 0.6f)
+                },
                 RoundedCornerShape(50),
             )
-            .hoverable(interaction)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .then(
+                if (enabled) {
+                    Modifier
+                        .hoverable(interaction)
+                        .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            )
             .padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             label,
-            color = if (selected) AppColors.accent else AppColors.textDim,
+            color = when {
+                !enabled -> AppColors.textFaint.copy(alpha = AppColors.textFaint.alpha * 0.65f)
+                selected -> AppColors.accent
+                else -> AppColors.textDim
+            },
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
         )

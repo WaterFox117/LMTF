@@ -15,10 +15,16 @@ interface Storage {
     fun cachePath(name: String): String
     /** 当前实际生效的缓存目录。 */
     fun cacheDir(): String = "${appDir()}/cache"
-    /** 更改自定义缓存目录；传空串恢复默认 `<appDir>/cache`。返回目录是否可写生效。 */
+    /** 当前缓存目录是否就是默认 `<appDir>/cache`。 */
+    fun isDefaultCacheDir(): Boolean = true
+    /** 更改自定义缓存目录；传 [DEFAULT_CACHE_DIR] 恢复默认 `<appDir>/cache`。返回目录是否可写生效。 */
     fun setCacheDir(path: String): Boolean = false
     fun cacheSizeBytes(): Long
     fun clearCache()
+
+    companion object {
+        const val DEFAULT_CACHE_DIR = "DEFAULT"
+    }
 }
 
 @Serializable
@@ -37,6 +43,12 @@ data class AppConfig(
     val homeSource: String = "NETEASE",
     /** 用户头像来源：NETEASE（网易云）/ QQ（QQ 音乐）。 */
     val avatarSource: String = "NETEASE",
+    /** 是否在搜索页空态右侧展示已登录账号的自建歌单（关闭时零请求、零封面加载）。 */
+    val showSearchUserPlaylists: Boolean = true,
+    /** 双平台均登录时，搜索页默认展示哪一平台的自建歌单：AUTO（首个登录平台）/ NETEASE / QQ。 */
+    val searchPlaylistSource: String = "AUTO",
+    /** 记录用户最先登录的平台（NETEASE / QQ），用于双平台默认展示平台自动匹配。 */
+    val firstLoginSource: String = "",
     val roomPort: Int = 25888,
     val nickname: String = "",
     val accent: String = "pink",
@@ -79,14 +91,14 @@ data class AppConfig(
     val islandInfoShowArtist: Boolean = false,
     /** 点击穿透：开启后鼠标直接落到灵动岛后面的窗口。 */
     val islandClickThrough: Boolean = false,
-    /** 灵动岛整体缩放，0.8–1.4。 */
-    val islandScale: Float = 1f,
+    /** 灵动岛整体缩放，0.8–1.4（默认 0.85f 对应设置页「小」）。 */
+    val islandScale: Float = 0.85f,
     /** 切歌 / 暂停 / 继续时自动展开成卡片。 */
     val islandNotify: Boolean = true,
     /** 自动展开停留时长（毫秒）。 */
     val islandNotifyMs: Int = 3500,
-    /** 点击胶囊的行为：restore（回到主窗口）/ console（展开控制台）。 */
-    val islandClickAction: String = "restore",
+    /** 点击胶囊的行为：console（默认，展开控制台）/ restore（回到主窗口）。 */
+    val islandClickAction: String = "console",
     /** Java Sound Mixer 名称 / `asio:<驱动名>`；空 = 系统默认设备 */
     val audioDevice: String = "",
     /** 独占模式：只列出 ASIO 输出设备（ASIO 本身会独占声卡） */

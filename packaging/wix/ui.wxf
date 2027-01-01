@@ -1,33 +1,149 @@
-<?xml version="1.0" ?>
+<?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi" xmlns:util="http://schemas.microsoft.com/wix/UtilExtension">
   <Fragment>
     <Property Id="WIXUI_INSTALLDIR" Value="INSTALLDIR" />
+    <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+    <Property Id="WixUI_Mode" Value="InstallDir" />
+    <Property Id="ARPNOMODIFY" Value="1" />
 
     <UI Id="JpUI">
-      <UIRef Id="WixUI_InstallDir" />
+      <UIRef Id="WixUI_Common" />
+
+      <DialogRef Id="DiskCostDlg" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+      <DialogRef Id="InvalidDirDlg" />
+      <DialogRef Id="WelcomeDlg" />
+      <DialogRef Id="InstallDirDlg" />
+      <DialogRef Id="VerifyReadyDlg" />
+      <DialogRef Id="ExitDialog" />
+      <DialogRef Id="MaintenanceWelcomeDlg" />
+      <DialogRef Id="MaintenanceTypeDlg" />
       <DialogRef Id="InstallDirNotEmptyDlg" />
       <DialogRef Id="DataDirDlg" />
-      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="DataDirDlg" Order="6">NOT Installed</Publish>
-      <Publish Dialog="DataDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="6">NOT Installed</Publish>
-      <Publish Dialog="DataDirDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="6">NOT Installed</Publish>
-      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="DataDirDlg" Order="6">NOT Installed</Publish>
+      <DialogRef Id="CacheDirDlg" />
+      <DialogRef Id="ResonantBrowseDlg" />
+
+      <!-- 欢迎页 → 用户数据位置 → 缓存位置 → 安装目录 → 准备安装 -->
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999">1</Publish>
+
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="DataDirDlg" Order="1">NOT Installed</Publish>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="1">Installed AND PATCH</Publish>
+
+      <Publish Dialog="DataDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="1">NOT Installed</Publish>
+      <Publish Dialog="DataDirDlg" Control="Next" Event="SetTargetPath" Value="USERDATADIR" Order="1">NOT Installed</Publish>
+      <Publish Dialog="DataDirDlg" Control="Next" Event="NewDialog" Value="CacheDirDlg" Order="2">NOT Installed</Publish>
+
+      <Publish Dialog="CacheDirDlg" Control="Back" Event="NewDialog" Value="DataDirDlg" Order="1">NOT Installed</Publish>
+      <Publish Dialog="CacheDirDlg" Control="Next" Event="SetTargetPath" Value="CACHEDIR" Order="1">NOT Installed</Publish>
+      <Publish Dialog="CacheDirDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="2">NOT Installed</Publish>
+
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="CacheDirDlg" Order="1">NOT Installed</Publish>
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="SetTargetPath" Value="[WIXUI_INSTALLDIR]" Order="1">1</Publish>
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="DoAction" Value="WixUIValidatePath" Order="2">NOT WIXUI_DONTVALIDATEPATH</Publish>
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="SpawnDialog" Value="InvalidDirDlg" Order="3">NOT WIXUI_DONTVALIDATEPATH AND WIXUI_INSTALLDIR_VALID&lt;&gt;"1"</Publish>
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="4">WIXUI_DONTVALIDATEPATH OR WIXUI_INSTALLDIR_VALID="1"</Publish>
+      <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Property="_BrowseProperty" Value="[WIXUI_INSTALLDIR]" Order="1">1</Publish>
+      <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Event="SpawnDialog" Value="ResonantBrowseDlg" Order="2">1</Publish>
+
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="InstallDirDlg" Order="1">NOT Installed</Publish>
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2">Installed AND NOT PATCH</Publish>
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2">Installed AND PATCH</Publish>
+
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" Order="1">1</Publish>
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" Order="1">1</Publish>
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" Order="1">1</Publish>
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" Order="1">1</Publish>
     </UI>
 
     <UI>
-      <Dialog Id="DataDirDlg" Width="370" Height="270" Title="选择用户数据位置">
-        <Control Id="Title" Type="Text" X="15" Y="6" Width="300" Height="15" Transparent="yes" NoPrefix="yes" Text="选择用户数据位置" />
-        <Control Id="Description" Type="Text" X="25" Y="23" Width="320" Height="30" Transparent="yes" NoPrefix="yes" Text="登录状态、缓存和日志会保存在这里。默认 %APPDATA%\ResonantFennec，会展开成当前用户目录下的 AppData\Roaming\ResonantFennec。" />
-        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.InstallDirDlgBannerBitmap)" />
-        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
-        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
-        <Control Id="DataDirLabel" Type="Text" X="20" Y="72" Width="320" Height="15" NoPrefix="yes" Text="用户数据目录：" />
-        <Control Id="DataDirEdit" Type="Edit" X="20" Y="92" Width="320" Height="18" Property="USERDATADIR" />
-        <Control Id="DataDirNote" Type="Text" X="20" Y="116" Width="320" Height="45" NoPrefix="yes" Text="可以改成其他目录（例如 D:\ResonantFennecData）。升级或卸载不会删除这个目录里的账号和缓存。" />
+      <!-- 用户数据目录选择页 -->
+      <Dialog Id="DataDirDlg" Width="370" Height="270" Title="!(loc.InstallDirDlg_Title)">
         <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)" />
         <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
         <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
           <Publish Event="SpawnDialog" Value="CancelDlg">1</Publish>
         </Control>
+
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="300" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}选择用户数据位置" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="320" Height="20" Transparent="yes" NoPrefix="yes" Text="选择用于保存账号登录状态、应用配置与运行日志的文件夹。" />
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.InstallDirDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+
+        <Control Id="DataDirLabel" Type="Text" X="20" Y="60" Width="320" Height="28" NoPrefix="yes" Text="用户数据目录（登录状态、配置、歌单信息与日志）：" />
+        <Control Id="DataDirPath" Type="PathEdit" X="20" Y="96" Width="320" Height="18" Property="USERDATADIR" />
+        <Control Id="ChangeFolder" Type="PushButton" X="20" Y="120" Width="56" Height="17" Text="!(loc.InstallDirDlgChange)">
+          <Publish Property="_BrowseProperty" Value="USERDATADIR" Order="1">1</Publish>
+          <Publish Event="SpawnDialog" Value="ResonantBrowseDlg" Order="2">1</Publish>
+        </Control>
+        <Control Id="DataDirNote" Type="Text" X="20" Y="150" Width="320" Height="55" NoPrefix="yes" Text="默认位于当前用户的 AppData\Roaming\ResonantFennec。升级或卸载软件不会删除此目录里的账号与配置。点击「更改」并在浏览窗口中点击「新建文件夹」会自动在当前目录创建 ResonantFennec 文件夹。" />
+      </Dialog>
+
+      <!-- 本地缓存目录选择页 -->
+      <Dialog Id="CacheDirDlg" Width="370" Height="270" Title="!(loc.InstallDirDlg_Title)">
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg">1</Publish>
+        </Control>
+
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="300" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}选择缓存目录" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="320" Height="20" Transparent="yes" NoPrefix="yes" Text="选择用于存放下载歌曲与专辑封面的本地缓存目录。" />
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.InstallDirDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+
+        <Control Id="CacheDirLabel" Type="Text" X="20" Y="60" Width="320" Height="28" NoPrefix="yes" Text="本地缓存目录（音频文件与封面缓存）：" />
+        <Control Id="CacheDirPath" Type="PathEdit" X="20" Y="96" Width="320" Height="18" Property="CACHEDIR" />
+        <Control Id="ChangeFolder" Type="PushButton" X="20" Y="120" Width="56" Height="17" Text="!(loc.InstallDirDlgChange)">
+          <Publish Property="_BrowseProperty" Value="CACHEDIR" Order="1">1</Publish>
+          <Publish Event="SpawnDialog" Value="ResonantBrowseDlg" Order="2">1</Publish>
+        </Control>
+        <Control Id="CacheDirNote" Type="Text" X="20" Y="150" Width="320" Height="55" NoPrefix="yes" Text="默认位于用户数据目录下的 cache 文件夹。若希望把音频与封面缓存放到非系统盘（如 D 盘），可在此修改；安装完成后也可以在「设置 → 播放」中随时更改或清理。" />
+      </Dialog>
+
+      <!-- 自定义目录浏览框：点击「新建文件夹」时自动在当前目录创建 ResonantFennec 子文件夹并切入。 -->
+      <Dialog Id="ResonantBrowseDlg" Width="370" Height="270" Title="!(loc.BrowseDlg_Title)">
+        <Control Id="PathEdit" Type="PathEdit" X="25" Y="202" Width="320" Height="18" Property="_BrowseProperty" Indirect="yes" />
+        <Control Id="OK" Type="PushButton" X="240" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUIOK)">
+          <Publish Event="SetTargetPath" Value="[_BrowseProperty]" Order="1">1</Publish>
+          <Publish Event="DoAction" Value="WixUIValidatePath" Order="2">_BrowseProperty="INSTALLDIR" AND NOT WIXUI_DONTVALIDATEPATH</Publish>
+          <Publish Event="SpawnDialog" Value="InvalidDirDlg" Order="3">_BrowseProperty="INSTALLDIR" AND NOT WIXUI_DONTVALIDATEPATH AND WIXUI_INSTALLDIR_VALID&lt;&gt;"1"</Publish>
+          <Publish Event="EndDialog" Value="Return" Order="4">_BrowseProperty&lt;&gt;"INSTALLDIR" OR WIXUI_DONTVALIDATEPATH OR WIXUI_INSTALLDIR_VALID="1"</Publish>
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="Reset" Value="0" Order="1">1</Publish>
+          <Publish Event="EndDialog" Value="Return" Order="2">1</Publish>
+        </Control>
+        <Control Id="ComboLabel" Type="Text" X="25" Y="58" Width="44" Height="10" TabSkip="no" Text="!(loc.BrowseDlgComboLabel)" />
+        <Control Id="DirectoryCombo" Type="DirectoryCombo" X="70" Y="55" Width="220" Height="80" Property="_BrowseProperty" Indirect="yes" Fixed="yes" Remote="yes" Removable="yes">
+          <Subscribe Event="IgnoreChange" Attribute="IgnoreChange" />
+        </Control>
+        <Control Id="WixUI_Bmp_Up" Type="PushButton" X="298" Y="55" Width="19" Height="19" ToolTip="!(loc.BrowseDlgWixUI_Bmp_UpTooltip)" Icon="yes" FixedSize="yes" IconSize="16" Text="!(loc.BrowseDlgWixUI_Bmp_Up)">
+          <Publish Event="DirectoryListUp" Value="0">1</Publish>
+        </Control>
+        <Control Id="NewFolder" Type="PushButton" X="325" Y="55" Width="19" Height="19" ToolTip="在当前目录下新建 ResonantFennec 文件夹" Icon="yes" FixedSize="yes" IconSize="16" Text="!(loc.BrowseDlgNewFolder)">
+          <Publish Event="DoAction" Value="CreateResonantFennecFolder" Order="1">1</Publish>
+          <Publish Property="INSTALLDIR" Value="[NEW_FOLDER_TARGET]" Order="2">_BrowseProperty="INSTALLDIR" AND NEW_FOLDER_TARGET</Publish>
+          <Publish Property="USERDATADIR" Value="[NEW_FOLDER_TARGET]" Order="2">_BrowseProperty="USERDATADIR" AND NEW_FOLDER_TARGET</Publish>
+          <Publish Property="CACHEDIR" Value="[NEW_FOLDER_TARGET]" Order="2">_BrowseProperty="CACHEDIR" AND NEW_FOLDER_TARGET</Publish>
+          <Publish Event="SetTargetPath" Value="[_BrowseProperty]" Order="3">NEW_FOLDER_TARGET</Publish>
+          <Publish Property="_BrowseProperty" Value="[_BrowseProperty]" Order="4">NEW_FOLDER_TARGET</Publish>
+        </Control>
+        <Control Id="DirectoryList" Type="DirectoryList" X="25" Y="83" Width="320" Height="98" Property="_BrowseProperty" Sunken="yes" Indirect="yes" TabSkip="no" />
+        <Control Id="PathLabel" Type="Text" X="25" Y="190" Width="320" Height="10" TabSkip="no" Text="!(loc.BrowseDlgPathLabel)" />
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.BrowseDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="!(loc.BrowseDlgDescription)" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15" Transparent="yes" NoPrefix="yes" Text="!(loc.BrowseDlgTitle)" />
       </Dialog>
     </UI>
   </Fragment>
