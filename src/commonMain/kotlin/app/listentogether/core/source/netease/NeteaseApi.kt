@@ -13,6 +13,7 @@ import app.listentogether.core.lyrics.LyricsParser
 import app.listentogether.core.net.CookieJar
 import app.listentogether.core.net.Http
 import app.listentogether.core.net.arr
+import app.listentogether.core.net.bool
 import app.listentogether.core.net.int
 import app.listentogether.core.net.long
 import app.listentogether.core.net.obj
@@ -60,6 +61,13 @@ class NeteaseApi(private val http: Http) {
         private set
 
     val loggedIn: Boolean get() = !cookies.value("MUSIC_U").isNullOrBlank()
+
+    /** 稳定的账号缓存键（仅存哈希，不落明文 Cookie），用于区分不同网易云账号的本地歌单缓存。 */
+    fun accountCacheKey(): String {
+        val musicU = cookies.value("MUSIC_U")?.trim().orEmpty()
+        if (musicU.isBlank()) return ""
+        return "netease:${app.listentogether.core.UserPlaylistsCache.accountHash(musicU)}"
+    }
 
     fun setCookie(raw: String) {
         // 必须整体替换：否则退出时传入空串不会清掉旧 Cookie，登录新账号也会残留旧字段。
@@ -506,6 +514,7 @@ class NeteaseApi(private val http: Http) {
         )
     }
 
+    /** 拉取已登录网易云账号自建歌单（含「我喜欢的音乐」，不含收藏歌单）。 */
     suspend fun userPlaylists(): List<Playlist> {
         if (!loggedIn) return emptyList()
         val uid = ensureUserId()
@@ -518,11 +527,20 @@ class NeteaseApi(private val http: Http) {
         return root.arr("playlist")?.objects()?.mapNotNull { p ->
             val id = p.long("id")
             if (id <= 0) return@mapNotNull null
+            if (p.bool("subscribed", false)) return@mapNotNull null
+            val creatorId = p.obj("creator")?.long("userId") ?: 0L
+            val ownerId = p.long("userId")
+            if ((creatorId > 0L && creatorId != uid) || (creatorId == 0L && ownerId > 0L && ownerId != uid)) {
+                return@mapNotNull null
+            }
+            val name = p.str("name")
+            if (name.isBlank()) return@mapNotNull null
+            val rawCover = p.str("coverImgUrl")
             Playlist(
                 source = MusicSource.NETEASE,
                 id = id.toString(),
-                name = p.str("name"),
-                coverUrl = p.str("coverImgUrl"),
+                name = name,
+                coverUrl = if (rawCover.startsWith("http://")) "https://" + rawCover.removePrefix("http://") else rawCover,
                 trackCount = p.int("trackCount"),
                 creator = p.obj("creator")?.str("nickname").orEmpty(),
             )

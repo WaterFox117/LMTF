@@ -6,15 +6,22 @@ plugins {
     kotlin("plugin.serialization") version "2.1.21"
     id("org.jetbrains.kotlin.plugin.compose") version "2.1.21"
     id("org.jetbrains.compose") version "1.8.2"
+    id("com.android.application") version "8.7.3"
 }
 
 group = "app.listentogether"
-version = "1.9.1"
+version = "1.9.2"
 
 kotlin {
     jvm("desktop") {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_21)
+        }
+    }
+
+    androidTarget {
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
         }
     }
 
@@ -61,6 +68,55 @@ kotlin {
                 implementation(files("libs/JAsioHost.jar"))
             }
         }
+        val androidMain by getting {
+            dependsOn(jvmSharedMain)
+            dependencies {
+                implementation("androidx.activity:activity-compose:1.9.3")
+                implementation("androidx.core:core-ktx:1.15.0")
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+                implementation("androidx.media3:media3-exoplayer:1.5.1")
+                implementation("androidx.media3:media3-common:1.5.1")
+                implementation("androidx.media3:media3-datasource:1.5.1")
+                implementation("androidx.media3:media3-database:1.5.1")
+            }
+        }
+    }
+}
+
+android {
+    namespace = "app.listentogether"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "app.resonantfennec"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 192
+        versionName = "1.9.2"
+    }
+
+    sourceSets["main"].manifest.srcFile("src/androidMain/AndroidManifest.xml")
+    sourceSets["main"].res.srcDirs("src/androidMain/res")
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+        }
+    }
+
+    packaging {
+        resources.excludes += setOf(
+            "META-INF/AL2.0",
+            "META-INF/LGPL2.1",
+            "META-INF/LICENSE.md",
+            "META-INF/LICENSE-notice.md",
+            "META-INF/INDEX.LIST",
+        )
     }
 }
 
@@ -73,7 +129,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb)
             packageName = "ResonantFennec"
-            packageVersion = "1.9.1"
+            packageVersion = "1.9.2"
             description = "同聆屿 · Resonant Fennec - 网易云 / QQ 音乐桌面播放器"
             vendor = "Resonant Fennec"
             modules("java.desktop", "java.net.http", "jdk.unsupported")

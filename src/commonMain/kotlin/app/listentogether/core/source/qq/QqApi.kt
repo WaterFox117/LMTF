@@ -1,5 +1,6 @@
 package app.listentogether.core.source.qq
 
+import app.listentogether.core.Log
 import app.listentogether.core.Lyrics
 import app.listentogether.core.MusicException
 import app.listentogether.core.MusicSource
@@ -8,6 +9,7 @@ import app.listentogether.core.QualityInfo
 import app.listentogether.core.Track
 import app.listentogether.core.TrackMetaCache
 import app.listentogether.core.lyrics.LyricsParser
+import app.listentogether.core.platform.Platform
 import app.listentogether.core.net.CookieJar
 import app.listentogether.core.net.Http
 import app.listentogether.core.net.arr
@@ -49,6 +51,13 @@ class QqApi(private val http: Http) {
     private var renewal: JsonObject? = null
 
     val loggedIn: Boolean get() = uin().isNotBlank() && key().isNotBlank()
+
+    /** 稳定的账号缓存键（基于 uin 哈希，自动续期 musickey 时不变），用于区分不同 QQ 账号的本地歌单缓存。 */
+    fun accountCacheKey(): String {
+        val id = uin().trim()
+        if (id.isBlank()) return ""
+        return "qq:${app.listentogether.core.UserPlaylistsCache.accountHash(id)}"
+    }
 
     fun setCookie(raw: String) {
         // 必须整体替换：否则退出时传入空串不会清掉旧 Cookie，登录新账号也会残留旧字段。
@@ -829,29 +838,200 @@ class QqApi(private val http: Http) {
 
     suspend fun playlistTracks(playlistId: String): List<Track> {
         if (playlistId.startsWith("top:")) return topTracks(playlistId.removePrefix("top:"))
-        val text = http.getText(
-            "https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?type=1&json=1&utf8=1" +
-                "&onlysong=0&disstid=$playlistId&format=json&g_tk=5381",
-            headers() + ("Referer" to "https://y.qq.com/n/ryqq/playlist/$playlistId"),
-        )
-        val root = Json.parseToJsonElement(text).jsonObject
-        val cd = root.arr("cdlist")?.objects()?.firstOrNull() ?: return emptyList()
-        return cd.arr("songlist")?.objects()?.mapNotNull { song ->
-            val mid = song.str("songmid")
-            if (mid.isBlank()) return@mapNotNull null
-            val singers = song.arr("singer")?.objects()?.mapNotNull { it.str("name") }.orEmpty()
-            Track(
-                source = MusicSource.QQ,
-                id = mid,
-                mediaId = song.str("strMediaMid").ifBlank { song.str("media_mid") },
-                name = song.str("songname"),
-                artists = singers.joinToString(" / ").ifEmpty { "未知歌手" },
-                album = song.str("albumname"),
-                coverUrl = cover(song.str("albummid")),
-                durationMs = song.long("interval") * 1000L,
-                fee = song.obj("pay")?.int("payplay") ?: 0,
-                link = "https://y.qq.com/n/ryqq/songDetail/$mid",
+        val gTk = if (loggedIn) gtk() else "5381"
+        val loginUin = uin().ifBlank { "0" }
+        val fromLegacy = runCatching {
+            val text = http.getText(
+                "https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?type=1&json=1&utf8=1" +
+                    "&onlysong=0&disstid=$playlistId&format=json&g_tk=$gTk&loginUin=$loginUin&hostUin=0",
+                headers() + ("Referer" to "https://y.qq.com/n/ryqq/playlist/$playlistId"),
             )
-        }.orEmpty()
+            val root = Json.parseToJsonElement(text).jsonObject
+            val cd = root.arr("cdlist")?.objects()?.firstOrNull() ?: return@runCatching emptyList()
+            cd.arr("songlist")?.objects()?.mapNotNull { song ->
+                val mid = song.str("songmid").ifBlank { song.str("mid") }
+                if (mid.isBlank()) return@mapNotNull null
+                val singers = song.arr("singer")?.objects()?.mapNotNull { it.str("name") }.orEmpty()
+                val albumObj = song.obj("album")
+                val fileObj = song.obj("file")
+                Track(
+                    source = MusicSource.QQ,
+                    id = mid,
+                    mediaId = song.str("strMediaMid")
+                        .ifBlank { song.str("media_mid") }
+                        .ifBlank { fileObj?.str("media_mid").orEmpty() },
+                    name = song.str("songname").ifBlank { song.str("name") }.ifBlank { song.str("title") },
+                    artists = singers.joinToString(" / ").ifEmpty { "未知歌手" },
+                    album = song.str("albumname").ifBlank { albumObj?.str("name").orEmpty() },
+                    coverUrl = cover(song.str("albummid").ifBlank { albumObj?.str("mid").orEmpty() }),
+                    durationMs = song.long("interval") * 1000L,
+                    fee = song.obj("pay")?.int("payplay") ?: song.obj("pay")?.int("pay_play") ?: 0,
+                    link = "https://y.qq.com/n/ryqq/songDetail/$mid",
+                )
+            }.orEmpty()
+        }.getOrDefault(emptyList())
+        if (fromLegacy.isNotEmpty()) return fromLegacy
+
+        // 兜底：部分已登录账号的「我喜欢」或私密歌单走 musicu.fcg 拉取更稳。
+        val disstidLong = playlistId.toLongOrNull() ?: return emptyList()
+        val currentKey = key()
+        val loginType = if (currentKey.startsWith("W_X")) 1 else 2
+        val payload = buildJsonObject {
+            put("comm", buildJsonObject {
+                put("ct", 19)
+                put("cv", 2201)
+                put("uin", loginUin)
+                if (loggedIn) {
+                    put("authst", currentKey)
+                    put("g_tk", gTk)
+                    put("tmeLoginType", loginType)
+                }
+            })
+            put("req_0", buildJsonObject {
+                put("module", "music.srfDissInfo.aiDissInfo")
+                put("method", "uniform_get_Dissinfo")
+                put("param", buildJsonObject {
+                    put("disstid", disstidLong)
+                    put("enc_host_uin", "")
+                    put("tag", 1)
+                    put("userinfo", 1)
+                    put("song_begin", 0)
+                    put("song_num", 300)
+                    put("onlysonglist", 0)
+                })
+            })
+        }
+        return runCatching {
+            val text = http.postJson("https://u.y.qq.com/cgi-bin/musicu.fcg", payload.toString(), headers())
+            val root = Json.parseToJsonElement(text).jsonObject
+            val list = root.obj("req_0")?.obj("data")?.arr("songlist")?.objects().orEmpty()
+            list.mapNotNull { song ->
+                val mid = song.str("mid").ifBlank { song.str("songmid") }
+                if (mid.isBlank()) return@mapNotNull null
+                val singers = song.arr("singer")?.objects()?.mapNotNull { it.str("name") }.orEmpty()
+                val albumObj = song.obj("album")
+                val fileObj = song.obj("file")
+                Track(
+                    source = MusicSource.QQ,
+                    id = mid,
+                    mediaId = song.str("strMediaMid")
+                        .ifBlank { song.str("media_mid") }
+                        .ifBlank { fileObj?.str("media_mid").orEmpty() },
+                    name = song.str("name").ifBlank { song.str("title") }.ifBlank { song.str("songname") },
+                    artists = singers.joinToString(" / ").ifEmpty { "未知歌手" },
+                    album = albumObj?.str("name").orEmpty().ifBlank { song.str("albumname") },
+                    coverUrl = cover(albumObj?.str("mid").orEmpty().ifBlank { song.str("albummid") }),
+                    durationMs = song.long("interval") * 1000L,
+                    fee = song.obj("pay")?.int("pay_play") ?: song.obj("pay")?.int("payplay") ?: 0,
+                    link = "https://y.qq.com/n/ryqq/songDetail/$mid",
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    /** 拉取已登录 QQ 音乐账号自建歌单（含「我喜欢」，不含收藏歌单）。未登录时不发起请求。 */
+    suspend fun userPlaylists(): List<Playlist> {
+        if (!loggedIn) return emptyList()
+        val uid = uin()
+        if (uid.isBlank()) return emptyList()
+        val gTk = gtk()
+        val profileHeaders = headers() + ("Referer" to "https://y.qq.com/portal/profile.html")
+        val found = LinkedHashMap<String, Playlist>()
+
+        fun normalizeCover(raw: String): String {
+            val trimmed = raw.trim()
+            return when {
+                trimmed.startsWith("//") -> "https:$trimmed"
+                trimmed.startsWith("http://") -> "https://" + trimmed.removePrefix("http://")
+                else -> trimmed
+            }
+        }
+
+        // 1. 自建歌单（含 dirid=201「我喜欢」；「我喜欢」本身无独立封面，直接使用内置爱心图标）
+        runCatching {
+            val text = http.getText(
+                "https://c.y.qq.com/rsc/fcgi-bin/fcg_user_created_diss?hostuin=$uid&sin=0&size=200" +
+                    "&r=${Platform.nowEpochMs()}&g_tk=$gTk&loginUin=$uid&hostUin=0&format=json" +
+                    "&inCharset=utf8&outCharset=utf-8&notice=0&platform=yqq.json&needNewCode=0",
+                profileHeaders,
+            )
+            val root = Json.parseToJsonElement(text).jsonObject
+            root.obj("data")?.arr("disslist")?.objects().orEmpty().forEach { p ->
+                val tid = p.long("tid").takeIf { it > 0L }?.toString()
+                    ?: p.str("tid").takeIf { it.isNotBlank() && it != "0" }.orEmpty()
+                if (tid.isBlank()) return@forEach
+                val dirId = p.int("dirid")
+                val name = p.str("diss_name").ifBlank { if (dirId == 201) "我喜欢" else "" }
+                if (name.isBlank()) return@forEach
+                val coverUrl = if (dirId == 201) {
+                    "local:liked"
+                } else {
+                    normalizeCover(p.str("diss_cover"))
+                }
+                found.putIfAbsent(
+                    tid,
+                    Playlist(
+                        source = MusicSource.QQ,
+                        id = tid,
+                        name = name,
+                        coverUrl = coverUrl,
+                        trackCount = p.int("song_cnt"),
+                        creator = nickname.ifBlank { "QQ 音乐" },
+                    ),
+                )
+            }
+        }
+
+        // 2. 兜底：若创建列表为空，回退到个人主页聚合接口（只取「我喜欢」与自建歌单，不含收藏）
+        if (found.isEmpty()) {
+            runCatching {
+                val text = http.getText(
+                    "https://c.y.qq.com/rsc/fcgi-bin/fcg_get_profile_homepage.fcg?cid=205360838&ct=20" +
+                        "&userid=$uid&reqfrom=1&reqtype=0&format=json&g_tk=$gTk&loginUin=$uid&hostUin=0",
+                    profileHeaders,
+                )
+                val data = Json.parseToJsonElement(text).jsonObject.obj("data")
+                data?.arr("mymusic")?.objects().orEmpty().forEach { item ->
+                    val id = item.long("id").takeIf { it > 0L }?.toString()
+                        ?: item.str("id").takeIf { it.isNotBlank() && it != "0" }.orEmpty()
+                    if (id.isBlank()) return@forEach
+                    val title = item.str("title").ifBlank { "我喜欢" }
+                    found.putIfAbsent(
+                        id,
+                        Playlist(
+                            source = MusicSource.QQ,
+                            id = id,
+                            name = title,
+                            coverUrl = "local:liked",
+                            trackCount = item.int("num0"),
+                            creator = nickname.ifBlank { "QQ 音乐" },
+                        ),
+                    )
+                }
+                data?.obj("mydiss")?.arr("list")?.objects().orEmpty().forEach { item ->
+                    val id = item.str("dissid").ifBlank { item.long("dissid").takeIf { it > 0L }?.toString().orEmpty() }
+                    val title = item.str("title").ifBlank { item.str("diss_name") }
+                    if (id.isBlank() || title.isBlank()) return@forEach
+                    val count = item.int("song_cnt").takeIf { it > 0 }
+                        ?: Regex("""\d+""").find(item.str("subtitle"))?.value?.toIntOrNull()
+                        ?: 0
+                    found.putIfAbsent(
+                        id,
+                        Playlist(
+                            source = MusicSource.QQ,
+                            id = id,
+                            name = title,
+                            coverUrl = normalizeCover(item.str("picurl")),
+                            trackCount = count,
+                            creator = nickname.ifBlank { "QQ 音乐" },
+                        ),
+                    )
+                }
+            }
+        }
+
+        val result = found.values.toList()
+        Log.i("qq.userPlaylists count=${result.size}")
+        return result
     }
 }

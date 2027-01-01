@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.listentogether.core.Playlist
 import app.listentogether.ui.LocalApp
+import app.listentogether.ui.LocalIsCompact
 import app.listentogether.ui.components.CircleBackLink
 import app.listentogether.ui.components.CoverArt
 import app.listentogether.ui.components.ErrorState
@@ -80,73 +81,145 @@ fun PlaylistPage(playlist: Playlist) {
         },
     )
 
-    Column(Modifier.fillMaxSize().padding(start = 30.dp, end = 30.dp, top = 20.dp)) {
-        CircleBackLink("歌单", { app.backFromPlaylist() })
-        Spacer(Modifier.height(18.dp))
+    val compact = LocalIsCompact.current
 
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(
+                start = if (compact) 20.dp else 30.dp,
+                end = if (compact) 20.dp else 30.dp,
+                top = if (compact) 16.dp else 20.dp,
+            ),
+    ) {
+        CircleBackLink("歌单", { app.backFromPlaylist() })
+        Spacer(Modifier.height(if (compact) 14.dp else 18.dp))
+
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = if (compact) 156.dp else 120.dp)) {
             item {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    CoverArt(playlist.coverUrl, Modifier.size(184.dp), corner = 24.dp)
-                    Spacer(Modifier.width(24.dp))
-                    Column(Modifier.weight(1f)) {
-                        SourceBadge(playlist.source)
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            playlist.name,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = AppColors.text,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            listOfNotNull(
-                                playlist.creator.takeIf { it.isNotBlank() },
-                                if (playlist.trackCount > 0) "${playlist.trackCount} 首" else null,
-                            ).joinToString(" · "),
-                            color = AppColors.textDim,
-                            fontSize = 12.sp,
-                        )
-                        if (playlist.description.isNotBlank()) {
-                            Spacer(Modifier.height(6.dp))
+                if (compact) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CoverArt(playlist.coverUrl, Modifier.size(116.dp), corner = 20.dp)
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            SourceBadge(playlist.source)
+                            Spacer(Modifier.height(8.dp))
                             Text(
-                                playlist.description,
-                                color = AppColors.textFaint,
-                                fontSize = 11.sp,
+                                playlist.name,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = AppColors.text,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                        }
-                        Spacer(Modifier.height(20.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PrimaryPill(
-                                "播放全部",
-                                { app.playPlaylist(playlist) },
-                                icon = Icons.Rounded.PlayArrow,
-                            )
-                            GhostPill(
-                                "随机播放",
-                                {
-                                    val tracks = ui.tracks
-                                    if (tracks.isNotEmpty()) {
-                                        app.player.playPlaylist(tracks, tracks.indices.random(), shuffle = true)
-                                    }
-                                },
-                                icon = Icons.Rounded.Shuffle,
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                listOfNotNull(
+                                    playlist.creator.takeIf { it.isNotBlank() },
+                                    if (playlist.trackCount > 0) "${playlist.trackCount} 首" else null,
+                                ).joinToString(" · "),
+                                color = AppColors.textDim,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
+                    if (playlist.description.isNotBlank()) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            playlist.description,
+                            color = AppColors.textFaint,
+                            fontSize = 11.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PrimaryPill(
+                            "播放全部",
+                            { app.playPlaylist(playlist) },
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Rounded.PlayArrow,
+                        )
+                        GhostPill(
+                            "随机播放",
+                            {
+                                val tracks = ui.tracks
+                                if (tracks.isNotEmpty()) {
+                                    app.player.playPlaylist(tracks, tracks.indices.random(), shuffle = true)
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Rounded.Shuffle,
+                        )
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(AppColors.borderSoft))
+                    Spacer(Modifier.height(6.dp))
+                } else {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        CoverArt(playlist.coverUrl, Modifier.size(184.dp), corner = 24.dp)
+                        Spacer(Modifier.width(24.dp))
+                        Column(Modifier.weight(1f)) {
+                            SourceBadge(playlist.source)
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                playlist.name,
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = AppColors.text,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                listOfNotNull(
+                                    playlist.creator.takeIf { it.isNotBlank() },
+                                    if (playlist.trackCount > 0) "${playlist.trackCount} 首" else null,
+                                ).joinToString(" · "),
+                                color = AppColors.textDim,
+                                fontSize = 12.sp,
+                            )
+                            if (playlist.description.isNotBlank()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    playlist.description,
+                                    color = AppColors.textFaint,
+                                    fontSize = 11.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(Modifier.height(20.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                PrimaryPill(
+                                    "播放全部",
+                                    { app.playPlaylist(playlist) },
+                                    icon = Icons.Rounded.PlayArrow,
+                                )
+                                GhostPill(
+                                    "随机播放",
+                                    {
+                                        val tracks = ui.tracks
+                                        if (tracks.isNotEmpty()) {
+                                            app.player.playPlaylist(tracks, tracks.indices.random(), shuffle = true)
+                                        }
+                                    },
+                                    icon = Icons.Rounded.Shuffle,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(26.dp))
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                        Text("歌曲", color = AppColors.textFaint, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                        Text("专辑", color = AppColors.textFaint, fontSize = 11.sp, modifier = Modifier.weight(0.66f))
+                        Text("时长", color = AppColors.textFaint, fontSize = 11.sp)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(1.dp).background(AppColors.borderSoft))
+                    Spacer(Modifier.height(6.dp))
                 }
-                Spacer(Modifier.height(26.dp))
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                    Text("歌曲", color = AppColors.textFaint, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                    Text("专辑", color = AppColors.textFaint, fontSize = 11.sp, modifier = Modifier.weight(0.66f))
-                    Text("时长", color = AppColors.textFaint, fontSize = 11.sp)
-                }
-                Spacer(Modifier.height(8.dp))
-                Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(1.dp).background(AppColors.borderSoft))
-                Spacer(Modifier.height(6.dp))
             }
 
             when {

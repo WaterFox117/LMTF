@@ -43,9 +43,6 @@
 
     <Media Id="1" Cabinet="Data.cab" EmbedCab="yes" />
 
-    <!-- 用户数据目录：安装时可改，默认 %APPDATA%\ResonantFennec（运行时按当前用户展开）。 -->
-    <Property Id="USERDATADIR" Value="%APPDATA%\ResonantFennec" />
-
     <Upgrade Id="$(var.JpProductUpgradeCode)">
       <UpgradeVersion
         OnlyDetect="$(var.JpUpgradeVersionOnlyDetectUpgrade)"
@@ -72,22 +69,150 @@
 
     <CustomAction Id="JpFindRelatedProducts" BinaryKey="JpCaDll" DllEntry="FindRelatedProductsEx" />
 
-    <!-- 把安装器选择的数据目录写到安装目录的 data_dir.txt，应用启动时读取。 -->
-    <CustomAction Id="WriteUserDataDir" Script="vbscript" Execute="immediate" Return="ignore">
+    <!-- 在目录浏览对话框点击「新建文件夹」时，于当前目录下自动创建并切入 ResonantFennec 子文件夹。 -->
+    <CustomAction Id="CreateResonantFennecFolder" Script="vbscript" Execute="immediate" Return="ignore">
       <![CDATA[
-        Dim fso, f, dir
-        dir = Session.Property("INSTALLDIR")
-        If Right(dir, 1) <> "\" Then dir = dir & "\"
-        Set fso = CreateObject("Scripting.FileSystemObject")
-        If Not fso.FolderExists(dir) Then fso.CreateFolder(dir)
-        Set f = fso.CreateTextFile(dir & "data_dir.txt", True, True)
-        f.WriteLine Session.Property("USERDATADIR")
-        f.Close
+        Option Explicit
+        Dim propName, curPath, trimmed, slashPos, leaf, targetPath, fso
+        Session.Property("NEW_FOLDER_TARGET") = ""
+        propName = Session.Property("_BrowseProperty")
+        If propName = "" Then propName = "INSTALLDIR"
+        curPath = Trim(Session.Property(propName))
+        If curPath <> "" Then
+          trimmed = curPath
+          Do While Len(trimmed) > 0 And Right(trimmed, 1) = "\"
+            trimmed = Left(trimmed, Len(trimmed) - 1)
+          Loop
+          If trimmed <> "" Then
+            slashPos = InStrRev(trimmed, "\")
+            If slashPos > 0 Then
+              leaf = Mid(trimmed, slashPos + 1)
+            Else
+              leaf = trimmed
+            End If
+            If LCase(leaf) <> "resonantfennec" Then
+              targetPath = trimmed & "\ResonantFennec"
+            Else
+              targetPath = trimmed
+            End If
+            On Error Resume Next
+            Set fso = CreateObject("Scripting.FileSystemObject")
+            EnsureFolder fso, targetPath
+            On Error GoTo 0
+            Session.Property("NEW_FOLDER_TARGET") = targetPath & "\"
+          End If
+        End If
+
+        Sub EnsureFolder(fsoObj, folderPath)
+          Dim parentPath
+          If folderPath = "" Then Exit Sub
+          If Len(folderPath) <= 2 And Right(folderPath, 1) = ":" Then Exit Sub
+          If fsoObj.FolderExists(folderPath) Then Exit Sub
+          parentPath = fsoObj.GetParentFolderName(folderPath)
+          If parentPath <> "" And Not fsoObj.FolderExists(parentPath) Then
+            EnsureFolder fsoObj, parentPath
+          End If
+          fsoObj.CreateFolder folderPath
+        End Sub
       ]]>
     </CustomAction>
 
-    <!-- Standard required root -->
-    <Directory Id="TARGETDIR" Name="SourceDir"/>
+    <!-- 组装提权延迟动作参数，把安装器选择的数据目录与缓存目录以 UTF-8 写入安装目录。 -->
+    <CustomAction Id="SetWriteInstallerDirsData"
+                  Property="WriteInstallerDirs"
+                  Value="[INSTALLDIR]|[USERDATADIR]|[CACHEDIR]|[AppDataFolder]" />
+
+    <CustomAction Id="WriteInstallerDirs" Script="vbscript" Execute="deferred" Impersonate="no" Return="ignore">
+      <![CDATA[
+        Option Explicit
+        Dim parts, installDir, dataDir, cacheDir, appDataDir, fso, defaultData, defaultCache
+        On Error Resume Next
+        parts = Split(Session.Property("CustomActionData"), "|")
+        If UBound(parts) >= 3 Then
+          installDir = parts(0)
+          dataDir = StripTrailSlash(parts(1))
+          cacheDir = StripTrailSlash(parts(2))
+          appDataDir = StripTrailSlash(parts(3))
+          If Right(installDir, 1) <> "\" Then installDir = installDir & "\"
+          Set fso = CreateObject("Scripting.FileSystemObject")
+          EnsureFolder fso, StripTrailSlash(installDir)
+          defaultData = appDataDir & "\ResonantFennec"
+          If dataDir <> "" Then
+            If LCase(dataDir) = LCase(defaultData) Then
+              WriteUtf8File fso, installDir & "data_dir.txt", "%APPDATA%\ResonantFennec"
+            Else
+              EnsureFolder fso, dataDir
+              WriteUtf8File fso, installDir & "data_dir.txt", dataDir
+            End If
+          End If
+          defaultCache = dataDir & "\cache"
+          If cacheDir <> "" And LCase(cacheDir) <> LCase(defaultCache) Then
+            EnsureFolder fso, cacheDir
+            WriteUtf8File fso, installDir & "cache_dir.txt", cacheDir
+          Else
+            If fso.FileExists(installDir & "cache_dir.txt") Then
+              fso.DeleteFile installDir & "cache_dir.txt", True
+            End If
+          End If
+        End If
+
+        Function StripTrailSlash(p)
+          Dim s
+          s = Trim(p)
+          Do While Len(s) > 3 And Right(s, 1) = "\"
+            s = Left(s, Len(s) - 1)
+          Loop
+          StripTrailSlash = s
+        End Function
+
+        Sub EnsureFolder(fsoObj, folderPath)
+          Dim parentPath
+          If folderPath = "" Then Exit Sub
+          If Len(folderPath) <= 3 And Right(folderPath, 2) = ":\" Then Exit Sub
+          If Len(folderPath) <= 2 And Right(folderPath, 1) = ":" Then Exit Sub
+          If fsoObj.FolderExists(folderPath) Then Exit Sub
+          parentPath = fsoObj.GetParentFolderName(folderPath)
+          If parentPath <> "" And Not fsoObj.FolderExists(parentPath) Then
+            EnsureFolder fsoObj, parentPath
+          End If
+          fsoObj.CreateFolder folderPath
+        End Sub
+
+        Sub WriteUtf8File(fsoObj, filePath, content)
+          Dim stream, binStream, f
+          Err.Clear
+          Set stream = CreateObject("ADODB.Stream")
+          If Err.Number = 0 Then
+            stream.Type = 2
+            stream.Charset = "utf-8"
+            stream.Open
+            stream.WriteText content & vbCrLf
+            stream.Position = 3
+            Set binStream = CreateObject("ADODB.Stream")
+            binStream.Type = 1
+            binStream.Open
+            stream.CopyTo binStream
+            binStream.SaveToFile filePath, 2
+            binStream.Close
+            stream.Close
+          Else
+            Err.Clear
+            Set f = fsoObj.CreateTextFile(filePath, True, True)
+            f.WriteLine content
+            f.Close
+          End If
+        End Sub
+      ]]>
+    </CustomAction>
+
+    <!-- Standard required root：同时注册用户数据目录与缓存目录，支持 MSI 原生目录浏览器与路径联动。 -->
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="AppDataFolder">
+        <Directory Id="USERDATADIR" Name="ResonantFennec">
+          <Directory Id="CACHEDIR" Name="cache" />
+        </Directory>
+      </Directory>
+    </Directory>
 
     <Feature Id="DefaultFeature" Title="!(loc.MainFeatureTitle)" Level="1">
       <ComponentGroupRef Id="Shortcuts"/>
@@ -145,7 +270,8 @@
       <?endif?>
       <RemoveExistingProducts Before="CostInitialize"/>
       <Custom Action="JpFindRelatedProducts" After="FindRelatedProducts"/>
-      <Custom Action="WriteUserDataDir" After="InstallFiles">NOT Installed</Custom>
+      <Custom Action="SetWriteInstallerDirsData" After="CostFinalize">NOT Installed</Custom>
+      <Custom Action="WriteInstallerDirs" After="InstallFiles">NOT Installed</Custom>
     </InstallExecuteSequence>
 
     <InstallUISequence>

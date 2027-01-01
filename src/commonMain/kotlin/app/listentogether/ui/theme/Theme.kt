@@ -17,9 +17,9 @@ import app.listentogether.core.platform.Platform
 
 /** 三套主题：浅色（默认）、深色、液态玻璃。 */
 enum class AppTheme(val label: String, val key: String) {
-    GLASS("液态玻璃", "GLASS"),
+    LIGHT("浅色", "LIGHT"),
     DARK("深色", "DARK"),
-    LIGHT("浅色", "LIGHT");
+    GLASS("液态玻璃", "GLASS");
 
     companion object {
         fun fromKey(key: String): AppTheme =
@@ -32,7 +32,7 @@ enum class AppTheme(val label: String, val key: String) {
  * 保留原有字段名，避免满项目改引用。
  */
 object AppColors {
-    var theme by mutableStateOf(AppTheme.GLASS)
+    var theme by mutableStateOf(AppTheme.LIGHT)
         private set
 
     var bg by mutableStateOf(Color(0xFF0B0912))
@@ -93,6 +93,10 @@ object AppColors {
         private set
 
     val isLight: Boolean get() = theme == AppTheme.LIGHT
+
+    init {
+        applyLight()
+    }
 
     fun applyFont(name: String) {
         fontFamily = if (name.isBlank()) {

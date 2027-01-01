@@ -2,18 +2,29 @@ package app.listentogether.platform
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import app.listentogether.core.Log
 import app.listentogether.core.Storage
 import app.listentogether.core.net.Http
+import app.listentogether.core.net.MUSIC_USER_AGENT
 import app.listentogether.core.platform.ImageLoader
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Image
 import java.io.File
+import java.net.URI
+import java.net.http.HttpClient as JavaHttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.resume
 
 /**
  * 封面加载器：按「专辑封面规范 Key」三级去重缓存。
@@ -23,12 +34,17 @@ import java.util.concurrent.ConcurrentHashMap
  *  - L3：并发请求合并（同一张专辑歌单展开时多首曲目共享同一次网络下载）。
  */
 class DesktopImageLoader(
-    private val http: Http,
+    @Suppress("UNUSED_PARAMETER") private val http: Http,
     private val storage: Storage? = null,
 ) : ImageLoader {
 
     private val cache = LinkedHashMap<String, ImageBitmap>(64, 0.75f, true)
     private val inFlight = ConcurrentHashMap<String, CompletableDeferred<ImageBitmap?>>()
+    // 使用 JDK 原生 HttpClient：原生 JSSE TLS + HTTP/2 连接复用 + 独立短超时，避免 Ktor CIO 在图床边缘卡 35 秒。
+    private val imageHttpClient: JavaHttpClient = JavaHttpClient.newBuilder()
+        .connectTimeout(Duration.ofSeconds(4))
+        .followRedirects(JavaHttpClient.Redirect.ALWAYS)
+        .build()
 
     override fun peek(url: String): ImageBitmap? {
         if (url.isBlank()) return null
@@ -47,28 +63,90 @@ class DesktopImageLoader(
         if (existing != null) return existing.await()
 
         return try {
-            val loaded = withContext(Dispatchers.IO) {
-                loadDisk(key)?.let { return@withContext it }
+            val fromDisk = withContext(Dispatchers.IO) { loadDisk(key) }
+            if (fromDisk != null) {
+                created.complete(fromDisk)
+                return fromDisk
+            }
 
-                val headers = mapOf(
-                    "Referer" to if (url.contains("qq.com") || url.contains("gtimg.cn")) "https://y.qq.com/" else "https://music.163.com/",
-                    "Accept" to "image/avif,image/webp,image/*,*/*;q=0.8",
-                )
-                for (candidate in downloadCandidates(url)) {
-                    val bytes = runCatching { http.getBytes(candidate, headers) }.getOrNull() ?: continue
-                    val bitmap = decodeAndCache(key, bytes) ?: continue
-                    saveDisk(key, bytes)
-                    return@withContext bitmap
+            val candidates = downloadCandidates(url)
+            var loaded: ImageBitmap? = null
+            for (candidate in candidates) {
+                val headers = buildHeaders(candidate)
+                val bytes = fetchBytes(candidate, headers) ?: continue
+                val bitmap = withContext(Dispatchers.IO + NonCancellable) {
+                    val decoded = decodeAndCache(key, bytes)
+                    if (decoded != null) saveDisk(key, bytes)
+                    decoded
                 }
-                null
+                if (bitmap != null) {
+                    loaded = bitmap
+                    break
+                } else {
+                    Log.i("cover.decodeFail url=$candidate bytes=${bytes.size}")
+                }
+            }
+            if (loaded == null) {
+                Log.i("cover.allFailed url=$url tried=${candidates.size}")
             }
             created.complete(loaded)
             loaded
+        } catch (ce: CancellationException) {
+            created.complete(null)
+            throw ce
         } catch (t: Throwable) {
+            Log.e("cover.error url=$url", t)
             created.complete(null)
             null
         } finally {
             inFlight.remove(key, created)
+        }
+    }
+
+    private fun buildHeaders(url: String): Map<String, String> {
+        val lower = url.lowercase()
+        val headers = LinkedHashMap<String, String>(2)
+        when {
+            lower.contains("qq.com") || lower.contains("gtimg.cn") || lower.contains("qpic.cn") || lower.contains("qlogo.cn") ->
+                headers["Referer"] = "https://y.qq.com/"
+            lower.contains("126.net") || lower.contains("163.com") ->
+                headers["Referer"] = "https://music.163.com/"
+        }
+        // 不声明 image/avif：避免腾讯等图床协商下发桌面端 Skia 解码失败的 AVIF 格式。
+        headers["Accept"] = "image/webp,image/jpeg,image/png,image/*;q=0.8"
+        return headers
+    }
+
+    private suspend fun fetchBytes(url: String, headers: Map<String, String>): ByteArray? {
+        val uri = runCatching { URI.create(url) }.getOrNull() ?: return null
+        val reqBuilder = HttpRequest.newBuilder()
+            .uri(uri)
+            .timeout(Duration.ofSeconds(6))
+            .GET()
+            .header("User-Agent", MUSIC_USER_AGENT)
+        headers.forEach { (k, v) -> reqBuilder.header(k, v) }
+        val request = reqBuilder.build()
+        return suspendCancellableCoroutine { cont ->
+            val future = imageHttpClient.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray())
+            cont.invokeOnCancellation { future.cancel(true) }
+            future.whenComplete { response, error ->
+                if (!cont.isActive) return@whenComplete
+                if (error != null) {
+                    val cause = error.cause ?: error
+                    Log.i("cover.fetchFail url=$url err=${cause::class.simpleName}: ${cause.message ?: ""}")
+                    cont.resume(null)
+                    return@whenComplete
+                }
+                val code = response.statusCode()
+                val contentType = response.headers().firstValue("content-type").orElse("").lowercase()
+                if (code !in 200..299 || contentType.contains("text/") || contentType.contains("html") || contentType.contains("json")) {
+                    Log.i("cover.fetchFail url=$url status=$code type=$contentType")
+                    cont.resume(null)
+                    return@whenComplete
+                }
+                val body = response.body()
+                cont.resume(if (body != null && body.isNotEmpty()) body else null)
+            }
         }
     }
 
@@ -133,6 +211,8 @@ class DesktopImageLoader(
             tmp.writeBytes(bytes)
             Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
             trimDiskCacheIfNeeded(target.parentFile)
+        }.onFailure {
+            Log.e("cover.saveDiskFail key=$canonicalKey", it)
         }
     }
 
@@ -170,19 +250,36 @@ class DesktopImageLoader(
         /** 为首次下载构造单一最佳清晰度地址，确保同专辑只需下载一次即可兼顾大图舞台与缩略图列表。 */
         private fun downloadCandidates(rawUrl: String): List<String> {
             val trimmed = rawUrl.trim()
-            val https = if (trimmed.startsWith("http://")) "https://" + trimmed.removePrefix("http://") else trimmed
-            if (https.contains("gtimg.cn") && QQ_ALBUM_REGEX.containsMatchIn(https)) {
+            val https = if (trimmed.startsWith("http://", ignoreCase = true)) {
+                "https://" + trimmed.substring(7)
+            } else {
+                trimmed
+            }
+            val httpFallback = if (https.startsWith("https://", ignoreCase = true)) {
+                "http://" + https.substring(8)
+            } else {
+                trimmed
+            }
+            if (https.contains("gtimg.cn", ignoreCase = true) && QQ_ALBUM_REGEX.containsMatchIn(https)) {
                 val base = https.substringBefore('?')
                 val r800 = base.replace(Regex("R\\d+x\\d+"), "R800x800")
                 val r500 = base.replace(Regex("R\\d+x\\d+"), "R500x500")
                 val r300 = base.replace(Regex("R\\d+x\\d+"), "R300x300")
-                return listOf(r800, r500, r300).distinct()
+                return listOf(r800, r500, r300, httpFallback).distinct()
             }
-            if (https.contains(".126.net") || https.contains(".163.com")) {
+            if (https.contains(".126.net", ignoreCase = true) || https.contains(".163.com", ignoreCase = true)) {
                 val base = https.substringBefore('?')
                 return listOf("$base?param=640y640", base).distinct()
             }
-            return listOf(https, trimmed).distinct()
+            val list = mutableListOf(https)
+            if (https.contains("qpic.y.qq.com", ignoreCase = true)) {
+                list += https.replace("qpic.y.qq.com", "p.qpic.cn", ignoreCase = true)
+            } else if (https.contains("p.qpic.cn", ignoreCase = true)) {
+                list += https.replace("p.qpic.cn", "qpic.y.qq.com", ignoreCase = true)
+            }
+            list += httpFallback
+            list += trimmed
+            return list.distinct()
         }
     }
 }

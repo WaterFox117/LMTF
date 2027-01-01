@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.concurrent.Volatile
 import kotlin.math.abs
 
 /**
@@ -71,8 +72,10 @@ class PlaybackController(
 
     private var loadJob: Job? = null
     private var lyricsJob: Job? = null
-    private var generation = 0
-    private var startedGen = -1
+    @Volatile private var generation = 0
+    /** 当前已交给音频引擎播放的世代号；切歌/停止后立即置 -1，拦截旧音频线程晚到的进度与结束回调。 */
+    @Volatile private var activeAudioGen = -1
+    @Volatile private var startedGen = -1
     private var localItemSeq = 0L
     private var pendingPause = false
     private var applyingRemote = false
@@ -447,6 +450,8 @@ class PlaybackController(
         loadJob?.cancel()
         lyricsJob?.cancel()
         ++generation
+        activeAudioGen = -1
+        startedGen = -1
         needsReloadOnResume = false
         audio.stop()
         _state.update {
@@ -494,6 +499,12 @@ class PlaybackController(
         val q = if (queue.isEmpty()) listOf(QueueItem(itemId = effectiveId, track = track)) else queue
         val idx = q.indexOfFirst { it.itemId == effectiveId }.let { if (it < 0) 0 else it }
         val resolvedId = q[idx].itemId
+        // 切歌瞬间先作废世代号并立刻停掉上一首音频，避免新歌解析 URL 期间上一首的进度/总时长/播完事件污染当前状态。
+        loadJob?.cancel()
+        val gen = ++generation
+        activeAudioGen = -1
+        startedGen = -1
+        audio.stop()
         _state.update {
             it.copy(
                 current = track,
@@ -512,7 +523,6 @@ class PlaybackController(
                 qualityOptions = emptyList(),
             )
         }
-        val gen = ++generation
         if (track.name.isBlank()) fillMetadata(track)
         loadLyrics(track, gen)
         scope.launch {
@@ -527,7 +537,6 @@ class PlaybackController(
             }
         }
 
-        loadJob?.cancel()
         loadJob = scope.launch {
             val resolved = try {
                 resolveUrl(track)
@@ -543,6 +552,7 @@ class PlaybackController(
             }
             if (gen != generation) return@launch
             pendingPause = !autoPlay
+            activeAudioGen = gen
             audio.setVolume(_state.value.volume)
             val cache = runCatching { cachePath(track, resolved.format) }.getOrElse { error ->
                 Log.e("cachePath 失败，改用数据目录根路径", error)
@@ -558,6 +568,7 @@ class PlaybackController(
                     val msg = error.message ?: "播放器启动失败"
                     Log.e("audio.play 抛异常", error)
                     if (gen == generation) {
+                        activeAudioGen = -1
                         _state.update { it.copy(buffering = false, playing = false, error = msg) }
                         onNotice(msg)
                     }
@@ -707,86 +718,123 @@ class PlaybackController(
     // ------------------------------------------------------------ 音频回调
 
     override fun onStarted() {
-        startedGen = generation
-        retryDepth = 0
-        remoteSeekPending = false
-        _state.update { it.copy(playing = !pendingPause, buffering = false, bufferProgress = 1f, error = null) }
-        if (pendingPause) {
-            audio.pause()
-            pendingPause = false
-        } else {
-            val anchor = remoteStartAnchorMs
-            remoteStartAnchorMs = null
-            if (anchor != null) {
-                val lag = (Platform.nowEpochMs() - remoteStartAtEpochMs).coerceIn(0L, 8000L)
-                if (lag > 500L) {
-                    val target = anchor + lag
-                    remoteSeekPending = true
-                    remoteSeekTargetMs = target
-                    remoteSeekAtMs = Platform.nowEpochMs()
-                    audio.seekTo(target)
-                    _state.update { it.copy(positionMs = target) }
+        val gen = generation
+        if (activeAudioGen != gen) return
+        scope.launch {
+            if (activeAudioGen != gen || generation != gen) return@launch
+            startedGen = gen
+            retryDepth = 0
+            remoteSeekPending = false
+            _state.update {
+                it.copy(
+                    playing = !pendingPause,
+                    buffering = false,
+                    bufferProgress = 1f,
+                    durationMs = if (it.durationMs > 0L) it.durationMs else (it.current?.durationMs ?: 0L),
+                    error = null,
+                )
+            }
+            if (pendingPause) {
+                audio.pause()
+                pendingPause = false
+            } else {
+                val anchor = remoteStartAnchorMs
+                remoteStartAnchorMs = null
+                if (anchor != null) {
+                    val lag = (Platform.nowEpochMs() - remoteStartAtEpochMs).coerceIn(0L, 8000L)
+                    if (lag > 500L) {
+                        val target = anchor + lag
+                        remoteSeekPending = true
+                        remoteSeekTargetMs = target
+                        remoteSeekAtMs = Platform.nowEpochMs()
+                        audio.seekTo(target)
+                        _state.update { it.copy(positionMs = target) }
+                    }
                 }
             }
         }
     }
 
     override fun onProgress(positionMs: Long, durationMs: Long) {
-        if (remoteSeekPending && abs(positionMs - remoteSeekTargetMs) <= 2500L) {
-            remoteSeekPending = false
-        }
-        _state.update {
-            it.copy(
-                positionMs = positionMs.coerceAtLeast(0L),
-                durationMs = if (durationMs > 0) durationMs else it.durationMs,
-            )
+        val gen = generation
+        if (activeAudioGen != gen) return
+        scope.launch {
+            if (activeAudioGen != gen || generation != gen) return@launch
+            if (remoteSeekPending && abs(positionMs - remoteSeekTargetMs) <= 2500L) {
+                remoteSeekPending = false
+            }
+            _state.update {
+                val nextDuration = when {
+                    durationMs > 0L -> durationMs
+                    it.durationMs > 0L -> it.durationMs
+                    else -> it.current?.durationMs ?: 0L
+                }
+                it.copy(
+                    positionMs = positionMs.coerceAtLeast(0L),
+                    durationMs = nextDuration,
+                )
+            }
         }
     }
 
     override fun onBuffering(progress: Float) {
-        if (startedGen == generation) return
-        _state.update { it.copy(buffering = true, bufferProgress = progress.coerceIn(0f, 1f)) }
+        val gen = generation
+        if (activeAudioGen != gen || startedGen == gen) return
+        scope.launch {
+            if (activeAudioGen != gen || generation != gen || startedGen == gen) return@launch
+            _state.update { it.copy(buffering = true, bufferProgress = progress.coerceIn(0f, 1f)) }
+        }
     }
 
     override fun onEnded() {
-        val ps = party?.state?.value
-        if (ps != null && ps.inRoom) {
-            val finishedItemId = _state.value.currentItemId
-            _state.update { it.copy(playing = false, buffering = false) }
-            // 只有房主向服务端上报自然播完（服务端按 fromItemId 幂等推进，多房主也不会连跳两首）。
-            if (ps.isHost && finishedItemId.isNotBlank()) {
-                party?.roomNext(fromItemId = finishedItemId, auto = true)
+        val gen = generation
+        if (activeAudioGen != gen || startedGen != gen) return
+        scope.launch {
+            if (activeAudioGen != gen || generation != gen || startedGen != gen) return@launch
+            val ps = party?.state?.value
+            if (ps != null && ps.inRoom) {
+                val finishedItemId = _state.value.currentItemId
+                _state.update { it.copy(playing = false, buffering = false) }
+                // 只有房主向服务端上报自然播完（服务端按 fromItemId 幂等推进，多房主也不会连跳两首）。
+                if (ps.isHost && finishedItemId.isNotBlank()) {
+                    party?.roomNext(fromItemId = finishedItemId, auto = true)
+                }
+                return@launch
             }
-            return
+            _state.update { it.copy(buffering = false) }
+            advanceLocal(1, auto = true)
         }
-        _state.update { it.copy(buffering = false) }
-        advanceLocal(1, auto = true)
     }
 
     override fun onError(message: String) {
-        val st = _state.value
-        val track = st.current
-        if (track != null && retryDepth < 4 && looksLikeContentFailure(message)) {
-            retryDepth++
-            if (retryDepth == 1) {
-                urlCache.keys.removeAll { it.startsWith(track.key + "@") }
-                Log.i("audio 失败($message)，清掉地址缓存重试一次 id=${track.id}")
-                playInternal(track, st.queue, st.currentItemId, st.positionMs, autoPlay = true, keepQuality = true, isRetry = true)
-                return
+        val gen = generation
+        if (activeAudioGen != gen) return
+        scope.launch {
+            if (activeAudioGen != gen || generation != gen) return@launch
+            val st = _state.value
+            val track = st.current
+            if (track != null && retryDepth < 4 && looksLikeContentFailure(message)) {
+                retryDepth++
+                if (retryDepth == 1) {
+                    urlCache.keys.removeAll { it.startsWith(track.key + "@") }
+                    Log.i("audio 失败($message)，清掉地址缓存重试一次 id=${track.id}")
+                    playInternal(track, st.queue, st.currentItemId, st.positionMs, autoPlay = true, keepQuality = true, isRetry = true)
+                    return@launch
+                }
+                val next = nextLowerQuality(quality)
+                if (next != null) {
+                    Log.i("audio 失败($message)，音质 $quality -> $next 重试 id=${track.id}")
+                    val was = qualityLabel(quality)
+                    quality = next
+                    _state.update { it.copy(quality = next) }
+                    onNotice("${was}音源不可用，已改用${qualityLabel(next)}")
+                    playInternal(track, st.queue, st.currentItemId, st.positionMs, autoPlay = true, keepQuality = true, isRetry = true)
+                    return@launch
+                }
             }
-            val next = nextLowerQuality(quality)
-            if (next != null) {
-                Log.i("audio 失败($message)，音质 $quality -> $next 重试 id=${track.id}")
-                val was = qualityLabel(quality)
-                quality = next
-                _state.update { it.copy(quality = next) }
-                onNotice("${was}音源不可用，已改用${qualityLabel(next)}")
-                playInternal(track, st.queue, st.currentItemId, st.positionMs, autoPlay = true, keepQuality = true, isRetry = true)
-                return
-            }
+            _state.update { it.copy(playing = false, buffering = false, error = message) }
+            onNotice(message)
         }
-        _state.update { it.copy(playing = false, buffering = false, error = message) }
-        onNotice(message)
     }
 
     private fun looksLikeContentFailure(message: String): Boolean =
@@ -810,70 +858,90 @@ class PlaybackController(
     }
 
     override fun onPaused() {
-        _state.update { it.copy(playing = false) }
+        val gen = generation
+        if (activeAudioGen != gen) return
+        scope.launch {
+            if (activeAudioGen != gen || generation != gen) return@launch
+            _state.update { it.copy(playing = false) }
+        }
     }
 
     // ------------------------------------------------------------ 一起听（服务端权威同步）
 
     override fun onEnterPartyRoom() {
-        val st = _state.value
-        if (localBackup == null) {
-            localBackup = LocalSessionBackup(
-                current = st.current,
-                currentItemId = st.currentItemId,
-                queue = st.queue,
-                index = st.index,
-                durationMs = st.durationMs,
-                repeat = st.repeat,
-                shuffle = st.shuffle,
-            )
-        }
-        lastAppliedPlaySeq = -1L
-        remoteStartAnchorMs = null
-        remoteSeekPending = false
-        stopLocalPlaybackAndClear()
-    }
-
-    override fun onLeavePartyRoom() {
-        loadJob?.cancel()
-        lyricsJob?.cancel()
-        ++generation
-        audio.stop()
-        lastAppliedPlaySeq = -1L
-        remoteStartAnchorMs = null
-        remoteSeekPending = false
-        val backup = localBackup
-        localBackup = null
-        if (backup != null) {
-            needsReloadOnResume = backup.current != null
-            _state.update {
-                it.copy(
-                    current = backup.current,
-                    currentItemId = backup.currentItemId,
-                    queue = backup.queue,
-                    index = backup.index,
-                    playing = false,
-                    positionMs = 0L,
-                    durationMs = backup.durationMs,
-                    buffering = false,
-                    bufferProgress = 0f,
-                    error = null,
-                    repeat = backup.repeat,
-                    shuffle = backup.shuffle,
-                    lyrics = Lyrics(emptyList()),
-                    lyricsLoading = false,
+        scope.launch {
+            val st = _state.value
+            if (localBackup == null) {
+                localBackup = LocalSessionBackup(
+                    current = st.current,
+                    currentItemId = st.currentItemId,
+                    queue = st.queue,
+                    index = st.index,
+                    durationMs = st.durationMs,
+                    repeat = st.repeat,
+                    shuffle = st.shuffle,
                 )
             }
-        } else {
+            lastAppliedPlaySeq = -1L
+            remoteStartAnchorMs = null
+            remoteSeekPending = false
             stopLocalPlaybackAndClear()
         }
     }
 
+    override fun onLeavePartyRoom() {
+        scope.launch {
+            loadJob?.cancel()
+            lyricsJob?.cancel()
+            ++generation
+            activeAudioGen = -1
+            startedGen = -1
+            audio.stop()
+            lastAppliedPlaySeq = -1L
+            remoteStartAnchorMs = null
+            remoteSeekPending = false
+            val backup = localBackup
+            localBackup = null
+            if (backup != null) {
+                needsReloadOnResume = backup.current != null
+                _state.update {
+                    it.copy(
+                        current = backup.current,
+                        currentItemId = backup.currentItemId,
+                        queue = backup.queue,
+                        index = backup.index,
+                        playing = false,
+                        positionMs = 0L,
+                        durationMs = backup.durationMs,
+                        buffering = false,
+                        bufferProgress = 0f,
+                        error = null,
+                        repeat = backup.repeat,
+                        shuffle = backup.shuffle,
+                        lyrics = Lyrics(emptyList()),
+                        lyricsLoading = false,
+                    )
+                }
+            } else {
+                stopLocalPlaybackAndClear()
+            }
+        }
+    }
+
     override fun onPartyNotice(message: String, isError: Boolean) {
-        if (isError) onNotice(message) else onInfo(message)
+        scope.launch {
+            if (isError) onNotice(message) else onInfo(message)
+        }
     }
 
     override fun applyRemoteSnapshot(snapshot: PartySnapshot) {
+        // 统一收口到主线程 FIFO 队列执行，与本地切歌 / loadJob 彻底串行，杜绝跨线程状态竞态。
+        scope.launch {
+            applyRemoteSnapshotOnMain(snapshot)
+        }
+    }
+
+    private fun applyRemoteSnapshotOnMain(snapshot: PartySnapshot) {
         applyingRemote = true
         try {
             val targetQueue = snapshot.queue
@@ -883,6 +951,8 @@ class PlaybackController(
                 loadJob?.cancel()
                 lyricsJob?.cancel()
                 ++generation
+                activeAudioGen = -1
+                startedGen = -1
                 audio.stop()
                 lastAppliedPlaySeq = snapshot.playSeq
                 _state.update {

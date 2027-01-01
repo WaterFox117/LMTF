@@ -37,6 +37,7 @@ class QqQrLogin(
         val qr: ImageBitmap? = null,
         val message: String = "",
         val nickname: String = "",
+        val url: String = "",
     )
 
     private val _state = MutableStateFlow(State())
@@ -66,8 +67,10 @@ class QqQrLogin(
         }
         val serverImage = images.loadBytes(qr.png)
         // 接口只给 150×150 的小图，直接放大到大屏会很糊；解出内容后用本地二维码渲染重画。
+        var qrUrl = ""
         val image = serverImage?.let { bitmap ->
             val content = decodeQrImage(bitmap)
+            if (!content.isNullOrBlank()) qrUrl = content
             if (content.isNullOrBlank()) bitmap else qrRenderer.render(content, 520) ?: bitmap
         }
         val channel = QqQrChannel(http)
@@ -81,6 +84,7 @@ class QqQrLogin(
                             Phase.WAITING,
                             qr = image,
                             message = if (image == null) "二维码图片生成失败，请刷新二维码重试" else "打开 QQ 音乐 App，扫一扫登录",
+                            url = qrUrl,
                         )
                     },
                     onEvent = { event ->

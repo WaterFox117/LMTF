@@ -177,7 +177,13 @@ private fun Lobby(app: AppState, party: PartyUiState) {
         Spacer(Modifier.height(12.dp))
 
         if (!serverReady) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(bottom = if (compact) 0.dp else 116.dp),
+                contentAlignment = Alignment.Center,
+            ) {
                 if (gateChecking) {
                     Text("正在确认房间服务器是否可用…", color = AppColors.textDim, fontSize = 12.sp)
                 } else {

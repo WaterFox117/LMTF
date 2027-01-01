@@ -1,5 +1,11 @@
 package app.listentogether.ui.pages
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,10 +14,14 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,15 +33,20 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.QueuePlayNext
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -40,6 +55,7 @@ import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
@@ -89,8 +105,8 @@ fun SearchPage() {
         Modifier.fillMaxSize().padding(
             start = if (compact) 20.dp else 30.dp,
             end = if (compact) 20.dp else 30.dp,
-            top = 24.dp,
-            bottom = if (compact) 24.dp else 0.dp,
+            top = if (compact) 18.dp else 24.dp,
+            bottom = 0.dp,
         ),
     ) {
         Text("搜索", style = MaterialTheme.typography.headlineLarge, color = AppColors.text)
@@ -141,6 +157,7 @@ fun SearchPage() {
                     placeholder = placeholder,
                     onValueChange = { app.updateSearchQuery(it) },
                     onClear = { app.updateSearchQuery("") },
+                    onSearch = { app.performSearch() },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(10.dp))
@@ -174,7 +191,7 @@ fun SearchPage() {
         when {
             search.loading -> LoadingState(text = "正在搜索 ${search.query}…")
             search.error != null -> ErrorState(search.error) { app.performSearch() }
-            !search.searched && search.query.isBlank() -> SearchSuggestions()
+            !search.searched && search.query.isBlank() -> SearchIdleArea(compact)
             search.kind == SearchKind.PLAYLIST -> {
                 if (search.playlists.isEmpty()) {
                     EmptyState(
@@ -192,7 +209,7 @@ fun SearchPage() {
                         )
                         SourceBadge(search.source)
                     }
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = if (compact) 24.dp else 120.dp)) {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = if (compact) 156.dp else 120.dp)) {
                         itemsIndexed(search.playlists, key = { _, p -> "${p.source}-${p.id}" }) { _, playlist ->
                             PlaylistResultRow(playlist)
                         }
@@ -214,7 +231,7 @@ fun SearchPage() {
                     )
                     SourceBadge(search.source)
                 }
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = if (compact) 24.dp else 120.dp)) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = if (compact) 156.dp else 120.dp)) {
                     itemsIndexed(search.results, key = { index, t -> "${t.key}-$index" }) { index, track ->
                         TrackRow(
                             track = track,
@@ -287,6 +304,7 @@ private fun SearchField(
     placeholder: String,
     onValueChange: (String) -> Unit,
     onClear: () -> Unit,
+    onSearch: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -305,6 +323,8 @@ private fun SearchField(
             onValueChange = onValueChange,
             modifier = Modifier.weight(1f),
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSearch?.invoke() }),
             textStyle = TextStyle(fontFamily = AppColors.fontFamily, color = AppColors.text, fontSize = 14.sp),
             cursorBrush = SolidColor(AppColors.accent),
             decorationBox = { inner ->
@@ -347,19 +367,103 @@ private fun SourceSegment(label: String, selected: Boolean, onClick: () -> Unit)
 }
 
 @Composable
-private fun SearchSuggestions() {
+private fun SearchIdleArea(compact: Boolean) {
     val app = LocalApp.current
+    // 关闭设置开关时彻底不挂载歌单逻辑，零请求、零封面加载。
+    if (!app.config.showSearchUserPlaylists) {
+        SearchSuggestions(Modifier.fillMaxWidth())
+        return
+    }
+    val activeSource = app.search.source
+    val sourceLoggedIn = app.isSourceLoggedIn(activeSource)
+    if (sourceLoggedIn) {
+        LaunchedEffect(activeSource, sourceLoggedIn) {
+            app.ensureSearchUserPlaylistsLoaded(activeSource)
+        }
+    }
+    val playlists = app.userPlaylistsFor(activeSource)
+    // 当前搜索平台未登录或尚未获取到自建歌单数据时，不显示任何占位框或登录提示，保持页面原本留白。
+    if (!sourceLoggedIn || playlists.isEmpty()) {
+        SearchSuggestions(Modifier.fillMaxWidth())
+        return
+    }
+    if (compact) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 156.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            item {
+                SearchSuggestions(Modifier.fillMaxWidth())
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("我的歌单", color = AppColors.textDim, fontSize = 12.sp)
+                    Spacer(Modifier.width(8.dp))
+                    SourceBadge(activeSource)
+                    Spacer(Modifier.width(8.dp))
+                    Text("${playlists.size} 个", color = AppColors.textFaint, fontSize = 11.sp)
+                    Spacer(Modifier.weight(1f))
+                    PlaylistRefreshButton(
+                        loading = app.isUserPlaylistsLoading(activeSource),
+                        onClick = { app.refreshUserPlaylists(source = activeSource, force = true) },
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+            itemsIndexed(playlists, key = { _, p -> "${p.source}-${p.id}" }) { _, playlist ->
+                UserPlaylistTile(playlist, Modifier.fillMaxWidth())
+            }
+        }
+    } else {
+        Row(
+            Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(28.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            SearchSuggestions(Modifier.width(310.dp))
+            SearchUserPlaylistsArea(
+                source = activeSource,
+                playlists = playlists,
+                compact = false,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SearchSuggestions(modifier: Modifier = Modifier) {
+    val app = LocalApp.current
+    val compact = LocalIsCompact.current
     val keywords = listOf("周杰伦", "告五人", "林俊杰", "陈奕迅", "纯音乐", "Taylor Swift", "Lofi", "摇滚")
-    Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
+    Column(modifier.padding(top = if (compact) 4.dp else 20.dp)) {
         Text("试试这些", color = AppColors.textDim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp))
-        Spacer(Modifier.height(14.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            keywords.chunked(4).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { keyword ->
-                        TagChip(keyword) {
-                            app.updateSearchQuery(keyword)
-                            app.performSearch()
+        Spacer(Modifier.height(12.dp))
+        if (compact) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                keywords.forEach { keyword ->
+                    TagChip(keyword) {
+                        app.updateSearchQuery(keyword)
+                        app.performSearch()
+                    }
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                keywords.chunked(4).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { keyword ->
+                            TagChip(keyword) {
+                                app.updateSearchQuery(keyword)
+                                app.performSearch()
+                            }
                         }
                     }
                 }
@@ -373,5 +477,137 @@ private fun SearchSuggestions() {
             lineHeight = 20.sp,
             modifier = Modifier.padding(horizontal = 8.dp),
         )
+    }
+}
+
+@Composable
+private fun SearchUserPlaylistsArea(
+    source: MusicSource,
+    playlists: List<Playlist>,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val app = LocalApp.current
+    // 无外框、无底板：直接铺在搜索页背景中，顶线与左侧「试试这些」对齐，自然向下滚动至播放胶囊后方。
+    Column(modifier.padding(top = if (compact) 4.dp else 20.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "我的歌单",
+                color = AppColors.textDim,
+                fontSize = 12.sp,
+            )
+            Spacer(Modifier.width(8.dp))
+            SourceBadge(source)
+            Spacer(Modifier.width(8.dp))
+            Text("${playlists.size} 个", color = AppColors.textFaint, fontSize = 11.sp)
+            Spacer(Modifier.weight(1f))
+            PlaylistRefreshButton(
+                loading = app.isUserPlaylistsLoading(source),
+                onClick = { app.refreshUserPlaylists(source = source, force = true) },
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val columns = if (maxWidth >= 460.dp) 2 else 1
+            val rows = remember(playlists, columns) { playlists.chunked(columns) }
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(bottom = if (compact) 24.dp else 120.dp),
+            ) {
+                itemsIndexed(rows, key = { idx, row -> "${row.first().source}-${row.first().id}-$idx" }) { _, row ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        row.forEach { playlist ->
+                            UserPlaylistTile(playlist, Modifier.weight(1f))
+                        }
+                        repeat(columns - row.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistRefreshButton(loading: Boolean, onClick: () -> Unit) {
+    val angle = if (loading) {
+        val transition = rememberInfiniteTransition(label = "search-playlist-refresh")
+        val value by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(760, easing = LinearEasing), RepeatMode.Restart),
+            label = "search-playlist-refresh-angle",
+        )
+        value
+    } else {
+        0f
+    }
+    Box(
+        Modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .background(AppColors.hover)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Rounded.Refresh,
+            contentDescription = "刷新歌单",
+            tint = AppColors.textDim,
+            modifier = Modifier
+                .size(15.dp)
+                .rotate(angle),
+        )
+    }
+}
+
+@Composable
+private fun UserPlaylistTile(playlist: Playlist, modifier: Modifier = Modifier) {
+    val app = LocalApp.current
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Row(
+        modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (hovered) AppColors.hover else Color.Transparent)
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null) { app.openPlaylist(playlist) }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CoverArt(playlist.coverUrl, Modifier.size(48.dp), corner = 10.dp, thumbnail = true)
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                playlist.name,
+                color = AppColors.text,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(3.dp))
+            val meta = listOfNotNull(
+                if (playlist.trackCount > 0) "${playlist.trackCount} 首" else null,
+                playlist.creator.takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
+            if (meta.isNotBlank()) {
+                Text(
+                    meta,
+                    color = AppColors.textFaint,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }

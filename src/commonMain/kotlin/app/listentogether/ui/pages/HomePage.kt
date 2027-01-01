@@ -101,7 +101,7 @@ fun HomePage() {
             start = if (compact) 20.dp else 30.dp,
             end = if (compact) 20.dp else 30.dp,
             top = if (compact) 18.dp else 24.dp,
-            bottom = if (compact) 18.dp else 120.dp,
+            bottom = if (compact) 156.dp else 120.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(if (compact) 20.dp else 26.dp),
     ) {
@@ -118,22 +118,50 @@ fun HomePage() {
                     )
                 }
                 val isQq = home.source == MusicSource.QQ
-                Box(
-                    Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(AppColors.hover)
-                        .clickable { app.toggleHomeSource() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Rounded.SwapHoriz,
-                        if (isQq) "切换到网易云发现页" else "切换到 QQ 音乐发现页",
-                        tint = AppColors.textDim,
-                        modifier = Modifier
-                            .size(16.dp)
-                            .rotate(if (home.loading) refreshAngle else 0f),
-                    )
+                if (compact) {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(AppColors.hover)
+                            .border(1.dp, AppColors.borderSoft, RoundedCornerShape(50))
+                            .clickable { app.toggleHomeSource() }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (isQq) "QQ" else "网易云",
+                            color = AppColors.text,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Icon(
+                            Icons.Rounded.SwapHoriz,
+                            if (isQq) "切换到网易云发现页" else "切换到 QQ 音乐发现页",
+                            tint = AppColors.textDim,
+                            modifier = Modifier
+                                .size(15.dp)
+                                .rotate(if (home.loading) refreshAngle else 0f),
+                        )
+                    }
+                } else {
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(AppColors.hover)
+                            .clickable { app.toggleHomeSource() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.SwapHoriz,
+                            if (isQq) "切换到网易云发现页" else "切换到 QQ 音乐发现页",
+                            tint = AppColors.textDim,
+                            modifier = Modifier
+                                .size(16.dp)
+                                .rotate(if (home.loading) refreshAngle else 0f),
+                        )
+                    }
                 }
             }
         }
@@ -197,6 +225,7 @@ fun HomePage() {
 @Composable
 private fun HeroCard(playlist: Playlist?, showVinyl: Boolean = true) {
     val app = LocalApp.current
+    val compact = LocalIsCompact.current
     val loader = LocalImageLoader.current
     val cover by produceState<ImageBitmap?>(initialValue = null, playlist?.coverUrl) {
         value = playlist?.coverUrl?.takeIf { it.isNotBlank() }?.let { runCatching { loader.load(it) }.getOrNull() }
@@ -205,8 +234,8 @@ private fun HeroCard(playlist: Playlist?, showVinyl: Boolean = true) {
     Box(
         Modifier
             .fillMaxWidth()
-            .height(210.dp)
-            .clip(RoundedCornerShape(28.dp))
+            .then(if (compact) Modifier else Modifier.height(210.dp))
+            .clip(RoundedCornerShape(if (compact) 24.dp else 28.dp))
             .background(Color(0xFF1E1226)),
     ) {
         val image = cover
@@ -229,24 +258,31 @@ private fun HeroCard(playlist: Playlist?, showVinyl: Boolean = true) {
                 ),
         )
         Row(
-            Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 28.dp),
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = if (compact) 22.dp else 40.dp, vertical = if (compact) 22.dp else 28.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
                     "挑一首，现在就听",
                     color = Color.White,
-                    fontSize = 34.sp,
+                    fontSize = if (compact) 24.sp else 34.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.8).sp,
+                    letterSpacing = (-0.6).sp,
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(if (compact) 8.dp else 10.dp))
                 Text(
-                    "网易云和 QQ 音乐的曲库都在这儿。想自己听就随便挑一首，想和朋友一起就开个房间，大家同步到同一秒。",
-                    color = Color.White.copy(alpha = 0.72f),
-                    fontSize = 13.sp,
+                    if (compact) {
+                        "网易云和 QQ 音乐曲库都在这儿，随时和朋友同步到同一秒。"
+                    } else {
+                        "网易云和 QQ 音乐的曲库都在这儿。想自己听就随便挑一首，想和朋友一起就开个房间，大家同步到同一秒。"
+                    },
+                    color = Color.White.copy(alpha = 0.74f),
+                    fontSize = if (compact) 12.sp else 13.sp,
+                    lineHeight = if (compact) 18.sp else 20.sp,
                 )
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(if (compact) 18.dp else 24.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PrimaryPill("随便听听", { app.surpriseMe() }, icon = Icons.Rounded.PlayArrow)
                     DarkGhostPill("搜索歌曲", { app.page = Page.Search }, icon = Icons.Rounded.Search)
@@ -379,11 +415,12 @@ private fun PlaylistCard(playlist: Playlist, modifier: Modifier = Modifier) {
 @Composable
 private fun ChartCard(playlist: Playlist) {
     val app = LocalApp.current
+    val compact = LocalIsCompact.current
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     GlassSurface(
         Modifier
-            .width(286.dp)
+            .width(if (compact) 252.dp else 286.dp)
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null) { app.openPlaylist(playlist) },
         shape = RoundedCornerShape(18.dp),

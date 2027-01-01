@@ -40,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -132,6 +133,29 @@ fun CoverArt(
 ) {
     val loader = LocalImageLoader.current
     val imageUrl = url.trim()
+    if (imageUrl == "local:liked") {
+        Box(
+            modifier
+                .clip(RoundedCornerShape(corner))
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            AppColors.accent.copy(alpha = if (AppColors.isLight) 0.92f else 0.88f),
+                            AppColors.violet.copy(alpha = if (AppColors.isLight) 0.82f else 0.78f),
+                        ),
+                    ),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Rounded.Favorite,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.94f),
+                modifier = Modifier.fillMaxSize(0.46f),
+            )
+        }
+        return
+    }
     val cached = remember(imageUrl, loader) {
         if (imageUrl.isBlank()) null else loader.peek(imageUrl)
     }
@@ -464,7 +488,7 @@ fun TrackRow(
             val addAlpha = if (compact || hovered || isCurrent) 1f else 0.32f
             Box(
                 Modifier
-                    .size(28.dp)
+                    .size(if (compact) 42.dp else 28.dp)
                     .alpha(addAlpha)
                     .clip(CircleShape)
                     .background(if (hovered) AppColors.hover else Color.Transparent)
@@ -475,7 +499,7 @@ fun TrackRow(
                     addToQueueIcon,
                     contentDescription = addToQueueDescription,
                     tint = if (hovered) AppColors.textDim else AppColors.textFaint,
-                    modifier = Modifier.size(17.dp),
+                    modifier = Modifier.size(if (compact) 19.dp else 17.dp),
                 )
             }
         }
@@ -503,10 +527,11 @@ fun SeekBar(
 
     fun at(x: Float): Float = if (widthPx <= 1) 0f else (x / widthPx).coerceIn(0f, 1f)
 
+    val compact = LocalIsCompact.current
     Canvas(
         modifier
             .fillMaxWidth()
-            .height(22.dp)
+            .height(if (compact) 32.dp else 22.dp)
             .onSizeChanged { widthPx = it.width }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
