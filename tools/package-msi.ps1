@@ -64,6 +64,7 @@ if (Test-Path $customWix) {
     # chat-plugin.wxs 是 package-msi 自己编译的独立片段，不能作为 jpackage 的资源文件一起塞进去。
     Copy-Item (Join-Path $customWix 'main.wxs') $resourceDir -Force
     Copy-Item (Join-Path $customWix 'ui.wxf') $resourceDir -Force
+    Copy-Item (Join-Path $customWix 'InstallDirNotEmptyDlg.wxs') $resourceDir -Force
 }
 
 # jpackage 的 --input 里不能再有它自己生成的 ResonantFennec.cfg，否则会撞文件名
