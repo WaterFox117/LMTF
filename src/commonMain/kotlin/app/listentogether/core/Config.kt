@@ -91,8 +91,8 @@ data class AppConfig(
     val islandInfoShowArtist: Boolean = false,
     /** 点击穿透：开启后鼠标直接落到灵动岛后面的窗口。 */
     val islandClickThrough: Boolean = false,
-    /** 灵动岛整体缩放，0.8–1.4。 */
-    val islandScale: Float = 1f,
+    /** 灵动岛整体缩放，0.8–1.4（默认 0.85f 对应设置页「小」）。 */
+    val islandScale: Float = 0.85f,
     /** 切歌 / 暂停 / 继续时自动展开成卡片。 */
     val islandNotify: Boolean = true,
     /** 自动展开停留时长（毫秒）。 */
